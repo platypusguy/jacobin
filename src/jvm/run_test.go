@@ -11,7 +11,6 @@ import (
 	"jacobin/src/frames"
 	"jacobin/src/globals"
 	"jacobin/src/object"
-	"jacobin/src/testutil"
 	"testing"
 )
 
