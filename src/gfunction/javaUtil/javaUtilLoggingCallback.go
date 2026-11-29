@@ -65,19 +65,42 @@ func loggingInvokeUserJavaMethod(fs *list.List, obj *object.Object, methodName, 
 				// not user-supplied code, so let the caller apply its own fallback.
 				return nil, false
 			}
+			global := globals.GetGlobalRef()
+			front := fs.Front()
+			if global == nil || global.FuncRunJavaFromG == nil || front == nil {
+				return nil, false
+			}
+			callerFrame, ok := front.Value.(*frames.Frame)
+			if !ok || callerFrame == nil {
+				return nil, false
+			}
+			callerTOS := callerFrame.TOS
 
 			callArgs := make([]interface{}, 0, len(args)+1)
 			callArgs = append(callArgs, obj)
 			callArgs = append(callArgs, args...)
-			globals.GetGlobalRef().FuncRunJavaFromG(fs, currClass, methodName, methodType, callArgs...)
+			global.FuncRunJavaFromG(fs, currClass, methodName, methodType, callArgs...)
 
-			fr, ok := fs.Front().Value.(*frames.Frame)
-			if !ok || fr.TOS < 0 {
+			front = fs.Front()
+			if front == nil {
+				return nil, true
+			}
+			fr, ok := front.Value.(*frames.Frame)
+			if !ok || fr == nil || fr != callerFrame || fr.TOS <= callerTOS || fr.TOS < 0 || fr.TOS >= len(fr.OpStack) {
 				return nil, true
 			}
 			res := fr.OpStack[fr.TOS]
 			fr.TOS--
-			return res, true
+			switch res.Cat {
+			case frames.OpBool, frames.OpByte, frames.OpChar, frames.OpInt, frames.OpLong, frames.OpShort:
+				return res.Int, true
+			case frames.OpFloat, frames.OpDouble:
+				return res.Flt, true
+			case frames.OpRef:
+				return res.Ref, true
+			default:
+				return nil, true
+			}
 		}
 
 		klass := classloader.MethAreaFetch(currClass)

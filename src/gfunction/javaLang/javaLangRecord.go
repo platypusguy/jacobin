@@ -284,18 +284,27 @@ func recordObjectEquals(fs *list.List, left, right *object.Object) (bool, *ghelp
 			}
 			if mtEntry.MType == 'J' && fs != nil {
 				global := globals.GetGlobalRef()
-				if global == nil || global.FuncRunJavaFromG == nil || fs.Front() == nil {
+				front := fs.Front()
+				if global == nil || global.FuncRunJavaFromG == nil || front == nil {
 					return false, nil, false
 				}
+				callerFrame, ok := front.Value.(*frames.Frame)
+				if !ok || callerFrame == nil {
+					return false, nil, false
+				}
+				callerTOS := callerFrame.TOS
 				global.FuncRunJavaFromG(fs, currentClass, methodName, methodType, left, right)
-				fr, ok := fs.Front().Value.(*frames.Frame)
-				if !ok || fr.TOS < 0 || fr.TOS >= len(fr.OpStack) {
+				front = fs.Front()
+				if front == nil {
+					return false, nil, true
+				}
+				fr, ok := front.Value.(*frames.Frame)
+				if !ok || fr == nil || fr != callerFrame || fr.TOS <= callerTOS || fr.TOS < 0 || fr.TOS >= len(fr.OpStack) {
 					return false, nil, true
 				}
 				result := fr.OpStack[fr.TOS]
 				fr.TOS--
 				return result.Int == types.JavaBoolTrue, nil, true
-				// return result == types.JavaBoolTrue, nil, true
 			}
 			return false, nil, false
 		}

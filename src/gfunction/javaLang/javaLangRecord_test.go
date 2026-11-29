@@ -7,8 +7,10 @@
 package javaLang
 
 import (
+	"container/list"
 	"jacobin/src/classloader"
 	"jacobin/src/excNames"
+	"jacobin/src/frames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
@@ -257,6 +259,117 @@ func TestRecordEquals_ReferenceComponentsUseJavaEquals(t *testing.T) {
 	}
 	if got, ok := recordEquals([]any{left, equal}).(*ghelpers.GErrBlk); !ok || got.ExceptionType != excNames.IllegalArgumentException {
 		t.Errorf("expected equals GErrBlk to propagate, got %T (%v)", got, got)
+	}
+}
+
+func TestRecordEquals_JavaEqualsTypedOperandResults(t *testing.T) {
+	globals.InitGlobals("test")
+
+	valueClass := "example/JavaEqualsCallback"
+	signature := valueClass + ".equals(Ljava/lang/Object;)Z"
+	previousMethod := classloader.GetMtableEntry(signature)
+	classloader.AddEntry(&classloader.MTable, signature, classloader.MTentry{
+		Meth:  classloader.JmEntry{},
+		MType: 'J',
+	})
+	t.Cleanup(func() {
+		if previousMethod.Meth != nil {
+			classloader.AddEntry(&classloader.MTable, signature, previousMethod)
+			return
+		}
+		classloader.MTmutex.Lock()
+		delete(classloader.MTable, signature)
+		classloader.MTmutex.Unlock()
+	})
+
+	global := globals.GetGlobalRef()
+	previousRunJavaFromG := global.FuncRunJavaFromG
+	t.Cleanup(func() { global.FuncRunJavaFromG = previousRunJavaFromG })
+
+	leftValueClass := valueClass
+	recordClass := "example/JavaEqualsHolder"
+	leftValue := object.MakeEmptyObjectWithClassName(&leftValueClass)
+	rightValue := object.MakeEmptyObjectWithClassName(&leftValueClass)
+	leftRecord := object.MakeEmptyObjectWithClassName(&recordClass)
+	leftRecord.FieldTable["value"] = object.Field{Ftype: valueClass, Fvalue: leftValue}
+	rightRecord := object.MakeEmptyObjectWithClassName(&recordClass)
+	rightRecord.FieldTable["value"] = object.Field{Ftype: valueClass, Fvalue: rightValue}
+
+	tests := []struct {
+		name             string
+		result           frames.Operand
+		pushResult       bool
+		replaceFrame     bool
+		removeFrame      bool
+		expected         int64
+		expectedFrameTOS int
+	}{
+		{name: "true_boolean_operand", result: frames.SetOpBool(types.JavaBoolTrue), pushResult: true, expected: types.JavaBoolTrue, expectedFrameTOS: 0},
+		{name: "false_boolean_operand", result: frames.SetOpBool(types.JavaBoolFalse), pushResult: true, expected: types.JavaBoolFalse, expectedFrameTOS: 0},
+		{name: "true_integer_operand", result: frames.SetOpInt(1), pushResult: true, expected: types.JavaBoolTrue, expectedFrameTOS: 0},
+		{name: "false_integer_operand", result: frames.SetOpInt(0), pushResult: true, expected: types.JavaBoolFalse, expectedFrameTOS: 0},
+		{name: "no_new_result_preserves_stack", expected: types.JavaBoolFalse, expectedFrameTOS: 0},
+		{name: "replacement_frame_is_not_consumed", replaceFrame: true, expected: types.JavaBoolFalse, expectedFrameTOS: 0},
+		{name: "removed_frame_is_safe", removeFrame: true, expected: types.JavaBoolFalse, expectedFrameTOS: -1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := frames.CreateFrame(4)
+			caller.OpStack[0] = frames.SetOpLong(123)
+			caller.TOS = 0
+			fs := list.New()
+			fs.PushFront(caller)
+
+			replacement := frames.CreateFrame(2)
+			replacement.OpStack[0] = frames.SetOpBool(types.JavaBoolTrue)
+			replacement.TOS = 0
+			global.FuncRunJavaFromG = func(stack *list.List, _, _, _ string, args ...any) {
+				if len(args) != 2 || args[0] != leftValue || args[1] != rightValue {
+					t.Errorf("expected Java equals arguments in receiver/other order, got %#v", args)
+				}
+				if tc.removeFrame {
+					stack.Remove(stack.Front())
+					return
+				}
+				if tc.replaceFrame {
+					stack.Remove(stack.Front())
+					stack.PushFront(replacement)
+					return
+				}
+				if tc.pushResult {
+					frame := stack.Front().Value.(*frames.Frame)
+					frame.TOS++
+					frame.OpStack[frame.TOS] = tc.result
+				}
+			}
+
+			if got := recordEquals([]any{fs, leftRecord, rightRecord}); got != tc.expected {
+				t.Errorf("expected record equals result %d, got %v", tc.expected, got)
+			}
+
+			if tc.removeFrame {
+				if fs.Len() != 0 {
+					t.Fatalf("expected callback to remove the caller frame, found %d frame(s)", fs.Len())
+				}
+				return
+			}
+			if tc.replaceFrame {
+				if fs.Front().Value != replacement {
+					t.Fatalf("expected replacement frame at top of stack, got %T", fs.Front().Value)
+				}
+				if replacement.TOS != tc.expectedFrameTOS {
+					t.Errorf("expected replacement frame TOS %d, got %d", tc.expectedFrameTOS, replacement.TOS)
+				}
+				return
+			}
+			if caller.TOS != tc.expectedFrameTOS {
+				t.Errorf("expected caller frame TOS %d, got %d", tc.expectedFrameTOS, caller.TOS)
+			}
+			if caller.OpStack[0] != frames.SetOpLong(123) {
+				t.Errorf("expected retained caller operand %#v, got %#v", frames.SetOpLong(123), caller.OpStack[0])
+			}
+		})
 	}
 }
 
