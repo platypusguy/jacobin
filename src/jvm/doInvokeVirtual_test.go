@@ -422,6 +422,39 @@ func TestDoInvokeVirtual_NullReceiver(t *testing.T) {
 	}
 }
 
+// INVOKEVIRTUAL: null receiver for a G function -> NullPointerException
+func TestDoInvokeVirtual_NullGFunctionReceiver(t *testing.T) {
+	globals.InitGlobals("test")
+
+	normalStderr := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	if err := classloader.Init(); err != nil {
+		t.Fatalf("Failure to load classes: %s", err.Error())
+	}
+	jacobinSrc.CheckTestGfunctionsLoaded()
+
+	f := newFrame(opcodes.INVOKEVIRTUAL)
+	f.Meth = append(f.Meth, 0x00, 0x01)
+	f.CP = buildInvokeVirtualCP(t, "jacobin/src/test/Object", "test", "()Ljava/lang/Object;")
+
+	push(f, frames.SetOpRef(object.Null))
+
+	fs := frames.CreateFrameStack()
+	fs.PushFront(f)
+	interpret(fs)
+
+	_ = w.Close()
+	msg, _ := io.ReadAll(r)
+	os.Stderr = normalStderr
+
+	errMsg := string(msg)
+	if !strings.Contains(errMsg, "NullPointerException") || !strings.Contains(errMsg, "Stack reference object is nil") {
+		t.Errorf("Expected NullPointerException for nil G-function receiver, got: %s", errMsg)
+	}
+}
+
 // INVOKEVIRTUAL: method caching is triggered on first call (shouldCacheMeth path)
 func TestDoInvokeVirtual_MethodCachingOnFirstCall(t *testing.T) {
 	globals.InitGlobals("test")
