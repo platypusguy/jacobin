@@ -164,7 +164,7 @@ func TestThrowEx_CaughtException(t *testing.T) {
 	if f.TOS != 0 {
 		t.Errorf("expected TOS to be reset to 0, got %d", f.TOS)
 	}
-	if f.OpStack[0] == nil {
+	if f.OpStack[0] == frames.GetOpEmpty() {
 		t.Errorf("expected the exception object reference to be pushed on the op stack")
 	}
 }

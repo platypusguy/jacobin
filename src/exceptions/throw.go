@@ -149,7 +149,7 @@ func ThrowEx(which int, msg string, f *frames.Frame) bool {
 		}
 
 		catchFrame.TOS = 0
-		catchFrame.OpStack[0] = objRef // push the objRef
+		catchFrame.OpStack[0] = frames.SetOpRef(throwObj) // push the objRef
 		catchFrame.PC = catchPC
 
 		// the exception logic might throw another exception, in which case that will be
