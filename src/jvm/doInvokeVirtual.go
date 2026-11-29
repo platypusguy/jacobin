@@ -52,9 +52,10 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 			mtEntry = CP.CachedMethods[entry.Slot]
 			CP.Mutex.RUnlock()
 			goto processMTentry
-		} else { // it's our first time running this method, mark the method for caching
-			shouldCacheMeth = true // and proceed with standard method lookup
 		}
+
+		// it's our first time running this method, mark the method for caching
+		shouldCacheMeth = true // and proceed with standard method lookup
 	}
 
 	/* Determining the method to invoke is a two-step process: method resolution and
@@ -86,7 +87,7 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 			for i := 0; i < len(klass.Data.Interfaces); i++ {
 				index := uint32(klass.Data.Interfaces[i])
 				interfaceName := *stringPool.GetStringPointer(index)
-				mtEntry, err = locateInterfaceMeth(klass, fr, className, interfaceName, methodName, methodType)
+				mtEntry, _ = locateInterfaceMeth(klass, fr, className, interfaceName, methodName, methodType)
 				if mtEntry.Meth != nil {
 					// found a match.
 					break
@@ -164,11 +165,9 @@ processMTentry:
 				"Operand stack underflow locating reference object")
 		}
 
-		refObj, ok := fr.OpStack[refObjSlot].(*object.Object)
-		if !ok {
-			return throwInvokevirtualException(fr, excNames.ClassCastException,
-				"Stack reference object is nil")
-		}
+		// Get the reference object.
+		stkElem := fr.OpStack[refObjSlot]
+		refObj := frames.GetOpRef(stkElem)
 
 		// Get the reference object class name.
 		clNameIdx := refObj.KlassName
@@ -233,7 +232,7 @@ func invokevirtualGfunction(fr *frames.Frame,
 	className, methodName, methodType string) int {
 
 	// Parameter array for G function.
-	var params []any
+	var params []frames.Operand
 
 	// Append the parameters/args off the stack to params.
 	gmethData := mtEntry.Meth.(ghelpers.GMeth)
@@ -248,19 +247,18 @@ func invokevirtualGfunction(fr *frames.Frame,
 
 	// DYNAMIC DISPATCH for G-functions:
 	// Check if the object's actual class has an override for this G-function.
-	if objRef, ok := popped.(*object.Object); ok {
-		objClassName := *(stringPool.GetStringPointer(objRef.KlassName))
-		if objClassName != className {
-			// Try to find a more specific G-function registration.
-			specificFQN := objClassName + "." + methodName + methodType
-			if specificGmeth, ok := ghelpers.MethodSignatures[specificFQN]; ok {
-				// We found a more specific G-function. Use it instead.
-				mtEntry = classloader.MTentry{
-					Meth:  specificGmeth,
-					MType: 'G',
-				}
-				className = objClassName
+	objRef := frames.GetOpRef(popped)
+	objClassName := object.GoStringFromStringPoolIndex(objRef.KlassName)
+	if objClassName != className {
+		// Try to find a more specific G-function registration.
+		specificFQN := objClassName + "." + methodName + methodType
+		if specificGmeth, ok := ghelpers.MethodSignatures[specificFQN]; ok {
+			// We found a more specific G-function. Use it instead.
+			mtEntry = classloader.MTentry{
+				Meth:  specificGmeth,
+				MType: 'G',
 			}
+			className = objClassName
 		}
 	}
 
@@ -282,7 +280,7 @@ func invokevirtualGfunction(fr *frames.Frame,
 				return RESUME_HERE // caught
 			}
 		default: // if it's not an error, then it's a legitimate return value, which we simply push
-			push(fr, ret)
+			push(fr, ret.(frames.Operand))
 		}
 		// any exception will already have been handled.
 	}

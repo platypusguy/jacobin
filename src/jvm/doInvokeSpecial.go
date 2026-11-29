@@ -16,14 +16,13 @@ import (
 	"jacobin/src/gfunction"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
-	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"math"
 	"runtime/debug"
 )
 
-// throwInvokeSpecial records the Go stack, throws excType with msg in frame fr,
+// throwInvokeSpecial records the Go stack, throws excType with msg in the specified frame,
 // and returns the interpreter return code: RESUME_HERE if a Java handler caught
 // the exception, otherwise ERROR_OCCURRED (the uncaught case applies only in tests).
 // NOTE: if the excNames constants are not plain ints, change the type of excType.
@@ -98,7 +97,7 @@ func doInvokeSpecial(fr *frames.Frame, _ int64) int {
 
 			CP.Mutex.Lock()
 			// Re-check under the write lock: another goroutine may have cached this
-			// slot first. Also never overflow the uint16 slot.
+			// slot first. Also, never overflow the uint16 slot.
 			if CP.CpIndex[CPslot].Type != classloader.CachedMeth && len(CP.CachedMethods) <= math.MaxUint16 {
 				CP.CachedMethods = append(CP.CachedMethods, mtEntry)
 				CP.CpIndex[CPslot] = classloader.CpEntry{
@@ -110,7 +109,7 @@ func doInvokeSpecial(fr *frames.Frame, _ int64) int {
 		}
 	}
 
-	if mtEntry.MType == 'G' { // it's a golang method
+	if mtEntry.MType == 'G' { // it's a Golang method
 		return invokeSpecialGfunction(fr, mtEntry, className, methodName, methodType)
 	}
 
@@ -128,14 +127,14 @@ func doInvokeSpecial(fr *frames.Frame, _ int64) int {
 				"INVOKESPECIAL: J class method code is empty: "+className+"."+methodName+methodType)
 		}
 
-		fram, err := createAndInitNewFrame(className, methodName, methodType, &m, true, fr)
+		newFr, err := createAndInitNewFrame(className, methodName, methodType, &m, true, fr)
 		if err != nil {
 			return throwInvokeSpecial(fr, excNames.InvalidStackFrameException,
 				"INVOKESPECIAL: Error creating frame in: "+className+"."+methodName+methodType+", err: "+err.Error())
 		}
 
-		fr.PC += 3                    // 2 for the CP slot operand, plus 1 to move past the opcode; used when we return from the invoked method
-		fr.FrameStack.PushFront(fram) // push the new frame; the next interpreter loop runs it
+		fr.PC += 3                     // 2 for the CP slot operand, plus 1 to move past the opcode; used when we return from the invoked method
+		fr.FrameStack.PushFront(newFr) // push the new frame; the next interpreter loop runs it
 		return 0
 	}
 	return ERROR_OCCURRED // neither G nor J: in theory, unreachable
@@ -155,23 +154,18 @@ func invokeSpecialGfunction(fr *frames.Frame, mtEntry classloader.MTentry,
 
 	// Arguments come off the stack in pop order; the receiver follows them.
 	// Preallocated: arguments plus the receiver.
-	params := make([]any, 0, paramCount+1)
+	params := make([]frames.Operand, 0, paramCount+1)
 	for i := 0; i < paramCount; i++ {
 		params = append(params, pop(fr))
 	}
 
 	// The objectRef (the object whose method we're invoking) sits below the arguments.
-	// JVMS: invokespecial on a null reference throws NullPointerException. The checked
+	// JVMS: INVOKESPECIAL on a null reference throws NullPointerException. The checked
 	// assertion also covers a typed nil *object.Object.
-	objRef, ok := pop(fr).(*object.Object)
-	if !ok || objRef == nil {
-		return throwInvokeSpecial(fr, excNames.NullPointerException,
-			"INVOKESPECIAL: Stack reference object is nil in "+className+"."+methodName+methodType)
-	}
-	params = append(params, objRef)
+	params = append(params, pop(fr))
 
 	if globals.TraceInst {
-		infoMsg := fmt.Sprintf("G-function: class=%s, meth=%s%s", className, methodName, methodType)
+		infoMsg := fmt.Sprintf("INVOKESPECIAL G-function: class=%s, meth=%s%s", className, methodName, methodType)
 		trace.Trace(infoMsg)
 	}
 
@@ -189,7 +183,7 @@ func invokeSpecialGfunction(fr *frames.Frame, mtEntry classloader.MTentry,
 			return ERROR_OCCURRED
 		}
 		// Not an error, so it is a legitimate return value, which we simply push.
-		push(fr, ret)
+		push(fr, ret.(frames.Operand))
 	}
 	// Any exception thrown by the G function has already been handled above.
 	return 3 // 2 for the CP slot operand + 1 for the next bytecode

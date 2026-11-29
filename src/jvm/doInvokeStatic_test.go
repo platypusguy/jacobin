@@ -21,7 +21,7 @@ import (
 
 // helper: build a minimal CP with a single MethodRef or InterfaceMethodRef entry pointing at
 // className.methodName.methodType.
-func buildInvokeStaticCP(className, methodName, methodType string, isInterface bool) *classloader.CPool {
+func buildInvokeStaticCP(t *testing.T, className, methodName, methodType string, isInterface bool) *classloader.CPool {
 	CP := &classloader.CPool{}
 	CP.CpIndex = make([]classloader.CpEntry, 10)
 	CP.CpIndex[0] = classloader.CpEntry{Type: 0, Slot: 0}
@@ -48,7 +48,10 @@ func buildInvokeStaticCP(className, methodName, methodType string, isInterface b
 	CP.Utf8Refs[0] = methodName
 	CP.Utf8Refs[1] = methodType
 
-	classloader.ResolveCPmethRefs(CP)
+	err := classloader.ResolveCPmethRefs(CP)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return CP
 }
 
@@ -86,7 +89,7 @@ func TestDoInvokeStatic_MethodNotFound(t *testing.T) {
 
 	f := newFrame(opcodes.INVOKESTATIC)
 	f.Meth = append(f.Meth, 0x00, 0x01)
-	f.CP = buildInvokeStaticCP(className, "missingMethod", "()V", false)
+	f.CP = buildInvokeStaticCP(t, className, "missingMethod", "()V", false)
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -129,7 +132,7 @@ func TestDoInvokeStatic_NotStaticMethod_ThrowsIncompatibleClassChangeError(t *te
 
 	f := newFrame(opcodes.INVOKESTATIC)
 	f.Meth = append(f.Meth, 0x00, 0x01)
-	f.CP = buildInvokeStaticCP(className, methodName, methodType, false)
+	f.CP = buildInvokeStaticCP(t, className, methodName, methodType, false)
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -171,7 +174,7 @@ func TestDoInvokeStatic_AbstractMethod_ThrowsAbstractMethodError(t *testing.T) {
 
 	f := newFrame(opcodes.INVOKESTATIC)
 	f.Meth = append(f.Meth, 0x00, 0x01)
-	f.CP = buildInvokeStaticCP(className, methodName, methodType, false)
+	f.CP = buildInvokeStaticCP(t, className, methodName, methodType, false)
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -213,7 +216,7 @@ func TestDoInvokeStatic_NativeMethod_ThrowsUnsatisfiedLinkError(t *testing.T) {
 
 	f := newFrame(opcodes.INVOKESTATIC)
 	f.Meth = append(f.Meth, 0x00, 0x01)
-	f.CP = buildInvokeStaticCP(className, methodName, methodType, false)
+	f.CP = buildInvokeStaticCP(t, className, methodName, methodType, false)
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
