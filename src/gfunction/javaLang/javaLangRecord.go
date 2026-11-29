@@ -294,7 +294,8 @@ func recordObjectEquals(fs *list.List, left, right *object.Object) (bool, *ghelp
 				}
 				result := fr.OpStack[fr.TOS]
 				fr.TOS--
-				return result == types.JavaBoolTrue, nil, true
+				return result.Int == types.JavaBoolTrue, nil, true
+				// return result == types.JavaBoolTrue, nil, true
 			}
 			return false, nil, false
 		}

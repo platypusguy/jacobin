@@ -121,16 +121,15 @@ func convertInterfaceToInt64(arg interface{}) int64 {
 }
 
 // pop from the operand stack.
-func pop(f *frames.Frame) interface{} {
-	// if globals.TraceVerbose {
-	var value interface{}
+func pop(f *frames.Frame) frames.Operand {
+	var value frames.Operand
 
 	if f.TOS == -1 {
 		errMsg := fmt.Sprintf("stack underflow in pop() in %s.%s%s",
 			util.ConvertInternalClassNameToUserFormat(f.ClName), f.MethName, f.MethType)
 		status := exceptions.ThrowEx(excNames.InternalException, errMsg, f)
 		if status != exceptions.Caught {
-			return nil // applies only if in test
+			return frames.GetOpEmpty() // applies only if in test
 		}
 	} else {
 		value = f.OpStack[f.TOS]
@@ -144,33 +143,32 @@ func pop(f *frames.Frame) interface{} {
 			traceInfo = fmt.Sprintf("%74s", "POP           TOS:  -")
 			trace.Trace(traceInfo)
 		} else {
-			if value == nil {
+			if value.Cat == 0x00 {
 				traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
 					fmt.Sprintf("%3d <nil>", f.TOS)
 				trace.Trace(traceInfo)
 			} else {
-				switch value.(type) {
-				case *object.Object:
-					obj := value.(*object.Object)
-					TraceObject(f, "POP", obj)
-				case *[]uint8:
-					strPtr := value.(*[]byte)
-					str := string(*strPtr)
-					traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-						fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
-					trace.Trace(traceInfo)
-				case []uint8:
-					bytes := value.([]byte)
-					str := string(bytes)
-					traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-						fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
-					trace.Trace(traceInfo)
-				case []types.JavaByte:
-					bytes := value.([]types.JavaByte)
-					str := object.GoStringFromJavaByteArray(bytes)
-					traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-						fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
-					trace.Trace(traceInfo)
+				switch value.Cat {
+				case 'L':
+					TraceObject(f, "POP", value.Ref)
+				// case *[]uint8:
+				// 	strPtr := value.(*[]byte)
+				// 	str := string(*strPtr)
+				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
+				// 		fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
+				// 	trace.Trace(traceInfo)
+				// case []uint8:
+				// 	bytes := value.([]byte)
+				// 	str := string(bytes)
+				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
+				// 		fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
+				// 	trace.Trace(traceInfo)
+				// case []types.JavaByte:
+				// 	bytes := value.([]types.JavaByte)
+				// 	str := object.GoStringFromJavaByteArray(bytes)
+				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
+				// 		fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
+				// 	trace.Trace(traceInfo)
 				default:
 					traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
 						fmt.Sprintf("%3d %T %v", f.TOS, value, value)
@@ -184,35 +182,29 @@ func pop(f *frames.Frame) interface{} {
 	if globals.TraceVerbose {
 		LogTraceStack(f)
 	} // trace the resultant stack
-
-	// Return value to caller.
 	return value
-	// } else {
-	// 	value := f.OpStack[f.TOS]
-	// 	f.TOS -= 1
-	// 	return value
-	// }
-
 }
 
 // returns the value at the top of the stack without popping it off.
-func peek(f *frames.Frame) interface{} {
+func peek(f *frames.Frame) frames.Operand {
 	if f.TOS == -1 {
 		errMsg := fmt.Sprintf("stack underflow in peek() in %s.%s%s",
 			util.ConvertInternalClassNameToUserFormat(f.ClName), f.MethName, f.MethType)
 		status := exceptions.ThrowEx(excNames.InternalException, errMsg, f)
 		if status != exceptions.Caught {
-			return nil // applies only if in test
+			return frames.GetOpEmpty() // applies only if in test
 		}
 	}
 
 	if globals.TraceVerbose {
 		var traceInfo string
 		value := f.OpStack[f.TOS]
-		switch value.(type) {
-		case *object.Object:
-			obj := value.(*object.Object)
-			TraceObject(f, "PEEK", obj)
+		switch value.Cat {
+		case 'L':
+			TraceObject(f, "PEEK", value.Ref)
+		// case *object.Object:
+		// 	obj := value.(*object.Object)
+		// 	TraceObject(f, "PEEK", obj)
 		default:
 			traceInfo = fmt.Sprintf("                                                  "+
 				"PEEK          TOS:%3d %T %v", f.TOS, value, value)
@@ -225,7 +217,8 @@ func peek(f *frames.Frame) interface{} {
 }
 
 // push onto the operand stack
-func push(f *frames.Frame, x interface{}) {
+// func push(f *frames.Frame, x interface{}) {
+func push(f *frames.Frame, value frames.Operand) {
 	// if globals.TraceVerbose {
 	if f.TOS == len(f.OpStack)-1 {
 		errMsg := fmt.Sprintf("in %s.%s%s, exceeded op stack size of %d",
@@ -245,42 +238,49 @@ func push(f *frames.Frame, x interface{}) {
 			traceInfo = fmt.Sprintf("%77s", "PUSH          TOS:  -")
 			trace.Trace(traceInfo)
 		} else {
-			if x == nil {
+			if value.Cat == 0x00 {
 				traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
 					fmt.Sprintf("%3d <nil>", f.TOS)
 				trace.Trace(traceInfo)
 			} else {
-				if x == object.Null {
+				if value.Cat == frames.OpRef && value.Ref == object.Null {
 					traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
 						fmt.Sprintf("%3d null", f.TOS)
 					trace.Trace(traceInfo)
 				} else {
-					switch x.(type) {
-					case *object.Object:
-						obj := x.(*object.Object)
+					switch value.Cat {
+					case frames.OpRef:
+						obj := value.Ref
 						TraceObject(f, "PUSH", obj)
-					case *[]uint8:
-						strPtr := x.(*[]byte)
-						str := string(*strPtr)
-						traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-							fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
-						trace.Trace(traceInfo)
-					case []uint8:
-						bytes := x.([]byte)
-						str := string(bytes)
-						traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-							fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
-						trace.Trace(traceInfo)
-					case []types.JavaByte:
-						bytes := x.([]types.JavaByte)
-						str := object.GoStringFromJavaByteArray(bytes)
-						traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-							fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
-						trace.Trace(traceInfo)
+					// case *[]uint8:
+					// 	strPtr := x.(*[]byte)
+					// 	str := string(*strPtr)
+					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
+					// 		fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
+					// 	trace.Trace(traceInfo)
+					// case []uint8:
+					// 	bytes := x.([]byte)
+					// 	str := string(bytes)
+					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
+					// 		fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
+					// 	trace.Trace(traceInfo)
+					// case []types.JavaByte:
+					// 	bytes := x.([]types.JavaByte)
+					// 	str := object.GoStringFromJavaByteArray(bytes)
+					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
+					// 		fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
+					// 	trace.Trace(traceInfo)
 					default:
-						traceInfo = fmt.Sprintf("%56s", " ") +
-							fmt.Sprintf("PUSH          TOS:%3d %T %v", f.TOS, x, x)
-						trace.Trace(traceInfo)
+						var valToShow interface{}
+						switch value.Cat {
+						case frames.OpDouble, frames.OpFloat:
+							valToShow = value.Flt
+						default:
+							valToShow = value.Int
+							traceInfo = fmt.Sprintf("%56s", " ") +
+								fmt.Sprintf("PUSH          TOS:%3d %c %v", f.TOS, value.Cat, valToShow)
+							trace.Trace(traceInfo)
+						}
 					}
 				}
 			}
@@ -289,7 +289,7 @@ func push(f *frames.Frame, x interface{}) {
 
 	// the actual push
 	f.TOS += 1
-	f.OpStack[f.TOS] = x
+	f.OpStack[f.TOS] = value
 	if globals.TraceVerbose {
 		LogTraceStack(f)
 	} // trace the resultant stack
@@ -951,13 +951,14 @@ func EmitTraceData(f *frames.Frame) string {
 	var stackTop = ""
 	if f.TOS != -1 {
 		tos = fmt.Sprintf("%2d", f.TOS)
-		switch f.OpStack[f.TOS].(type) {
+		operand := f.OpStack[f.TOS]
+		switch operand.Cat {
 		// if the value at TOS is a string, say so and print the first 10 chars of the string
-		case *object.Object:
-			if object.IsNull(f.OpStack[f.TOS].(*object.Object)) {
+		case frames.OpRef, frames.OpNil:
+			if object.IsNull(operand.Ref) {
 				stackTop = fmt.Sprintf("<null>")
 			} else {
-				objPtr := f.OpStack[f.TOS].(*object.Object)
+				objPtr := frames.GetOpRef(operand)
 				if objPtr.KlassName == types.StringPoolStringIndex {
 					str := object.GoStringFromStringObject(objPtr)
 					stackTop = fmt.Sprintf("String: %-10s", str)
@@ -965,23 +966,29 @@ func EmitTraceData(f *frames.Frame) string {
 					stackTop = objPtr.FormatField("")
 				}
 			}
-		case *[]uint8:
-			value := f.OpStack[f.TOS]
-			strPtr := value.(*[]byte)
-			str := string(*strPtr)
-			stackTop = fmt.Sprintf("*[]byte: %-10s", str)
-		case []uint8:
-			value := f.OpStack[f.TOS]
-			bytes := value.([]byte)
-			str := string(bytes)
-			stackTop = fmt.Sprintf("[]byte: %-10s", str)
-		case []types.JavaByte:
-			value := f.OpStack[f.TOS]
-			bytes := value.([]types.JavaByte)
-			str := object.GoStringFromJavaByteArray(bytes)
-			stackTop = fmt.Sprintf("[]JavaByte: %-10s", str)
+		// case *[]uint8:
+		// 	value := f.OpStack[f.TOS]
+		// 	strPtr := value.(*[]byte)
+		// 	str := string(*strPtr)
+		// 	stackTop = fmt.Sprintf("*[]byte: %-10s", str)
+		// case []uint8:
+		// 	value := f.OpStack[f.TOS]
+		// 	bytes := value.([]byte)
+		// 	str := string(bytes)
+		// 	stackTop = fmt.Sprintf("[]byte: %-10s", str)
+		// case []types.JavaByte:
+		// 	value := f.OpStack[f.TOS]
+		// 	bytes := value.([]types.JavaByte)
+		// 	str := object.GoStringFromJavaByteArray(bytes)
+		// 	stackTop = fmt.Sprintf("[]JavaByte: %-10s", str)
 		default:
-			stackTop = fmt.Sprintf("%T %v ", f.OpStack[f.TOS], f.OpStack[f.TOS])
+			var valToShow any
+			if operand.Cat == frames.OpDouble || operand.Cat == frames.OpFloat {
+				valToShow = operand.Flt
+			} else {
+				valToShow = operand.Int
+			}
+			stackTop = fmt.Sprintf("%c %v ", operand.Cat, valToShow)
 		}
 	}
 
@@ -1005,32 +1012,40 @@ func LogTraceStack(f *frames.Frame) {
 		trace.Trace(traceInfo)
 		return
 	}
+
 	for ii := 0; ii <= f.TOS; ii++ {
-		switch f.OpStack[ii].(type) {
-		case *object.Object:
-			if object.IsNull(f.OpStack[ii].(*object.Object)) {
+		operand := f.OpStack[ii]
+		switch operand.Cat {
+		case frames.OpNil, frames.OpRef:
+			if operand.Cat == frames.OpNil || object.IsNull(frames.GetOpRef(operand)) {
 				output = fmt.Sprintf("<null>")
 			} else {
-				objPtr := f.OpStack[ii].(*object.Object)
-				output = objPtr.FormatField("")
+				objPtr := frames.GetOpRef(operand)
+				output = objPtr.FormatField("") // TODO: @rjelkins is this correct behavior?
 			}
-		case *[]uint8:
-			value := f.OpStack[ii]
-			strPtr := value.(*[]byte)
-			str := string(*strPtr)
-			output = fmt.Sprintf("*[]byte: %-10s", str)
-		case []uint8:
-			value := f.OpStack[ii]
-			bytes := value.([]byte)
-			str := string(bytes)
-			output = fmt.Sprintf("[]byte: %-10s", str)
-		case []types.JavaByte:
-			value := f.OpStack[ii]
-			bytes := value.([]types.JavaByte)
-			str := object.GoStringFromJavaByteArray(bytes)
-			output = fmt.Sprintf("[]javaByte: %-10s", str)
+		// case *[]uint8:
+		// 	value := f.OpStack[ii]
+		// 	strPtr := value.(*[]byte)
+		// 	str := string(*strPtr)
+		// 	output = fmt.Sprintf("*[]byte: %-10s", str)
+		// case []uint8:
+		// 	value := f.OpStack[ii]
+		// 	bytes := value.([]byte)
+		// 	str := string(bytes)
+		// 	output = fmt.Sprintf("[]byte: %-10s", str)
+		// case []types.JavaByte:
+		// 	value := f.OpStack[ii]
+		// 	bytes := value.([]types.JavaByte)
+		// 	str := object.GoStringFromJavaByteArray(bytes)
+		// 	output = fmt.Sprintf("[]javaByte: %-10s", str)
 		default:
-			output = fmt.Sprintf("%T %v ", f.OpStack[ii], f.OpStack[ii])
+			var valToShow any
+			if operand.Cat == frames.OpDouble || operand.Cat == frames.OpFloat {
+				valToShow = operand.Flt
+			} else {
+				valToShow = operand.Int
+			}
+			output = fmt.Sprintf("%c %v ", operand.Cat, valToShow)
 		}
 		if f.TOS == ii {
 			traceInfo = fmt.Sprintf("%55s %s.%s TOS   [%d] %s", "", f.ClName, f.MethName, ii, output)
