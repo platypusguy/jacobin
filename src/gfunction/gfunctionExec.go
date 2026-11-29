@@ -45,7 +45,7 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	operands *[]frames.Operand, objRef bool, tracing bool) any {
 
 	// Parameters for the called G function.
-	var params *[]any
+	var params []any
 
 	// GMeth struct.
 	gmeth := mt.Meth.(ghelpers.GMeth)
@@ -53,28 +53,25 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	// Get the frame pointer.
 	fr := fs.Front().Value.(*frames.Frame)
 
-	// If the method needs context (i.e., if mt.Meth.NeedsContext == true),
-	// then add the pointer to the JVM frame stack to the parameter list here.
-	if gmeth.NeedsContext {
-		*params = append(*params, fs)
-	}
-
 	// Convert the []frames.Operand to []any.
-	for ix := 0; ix < len(*operands); ix++ {
-		op := (*operands)[ix]
-		*params = append(*params, op)
-		// TODO: v0.9.3: if op.Cat == frames.OpDouble || op.Cat == frames.OpLong {
-		// TODO: v0.9.3: 	ix++ // throw away the next op value
-		// TODO: v0.9.3: }
+	if operands != nil {
+		for _, op := range *operands {
+			switch op.Cat {
+			case frames.OpFloat, frames.OpDouble:
+				params = append(params, op.Flt)
+			case frames.OpRef:
+				params = append(params, op.Ref)
+			default:
+				params = append(params, op.Int)
+			}
+		}
+	}
+	if gmeth.NeedsContext {
+		params = append(params, fs)
 	}
 
 	// Compute the parameter count.
-	var paramCount int
-	if params == nil {
-		paramCount = 0
-	} else {
-		paramCount = len(*params)
-	}
+	paramCount := len(params)
 
 	// Form the full method name.
 	if tracing {
@@ -89,7 +86,7 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 
 	// Reverse the parameter order. The last appended will be fetched first.
 	if paramCount > 1 {
-		slices.Reverse(*params)
+		slices.Reverse(params)
 	}
 
 	// No matter what, ret = the result from the G function.
@@ -99,7 +96,7 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	if paramCount == 0 {
 		retAny = gmeth.GFunction(nil)
 	} else {
-		retAny = gmeth.GFunction(*params)
+		retAny = gmeth.GFunction(params)
 	}
 
 	// What was returned from the G function?
@@ -122,6 +119,8 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 
 		// if the exception was caught, tell calling function to execute the catching logic
 		return CaughtGfunctionException
+	case error:
+		return retAny
 
 	}
 
@@ -138,6 +137,7 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 			errMsg := mkGErrMsg(fr, mt, threadName, "nil return value from G function contradicts FQN")
 			return errors.New(errMsg)
 		}
+		return nil
 	}
 	if expectedCat == frames.OpVoid {
 		errMsg := mkGErrMsg(fr, mt, threadName, "non-nil return value from G function contradicts FQN")
