@@ -750,18 +750,35 @@ func invokeVisitor(fs *list.List, visitor *object.Object, methodName, methodType
 				if mtEntry.MType == 'J' {
 					// It's a Java method.
 					// Call the Java method from G-function using RunJavaFromG
-					globals.GetGlobalRef().FuncRunJavaFromG(fs, currClass, methodName, methodType, params...)
+					global := globals.GetGlobalRef()
+					if global == nil || global.FuncRunJavaFromG == nil || fs == nil || fs.Front() == nil {
+						return nil
+					}
+					callerFrame, ok := fs.Front().Value.(*frames.Frame)
+					if !ok || callerFrame == nil {
+						return nil
+					}
+					callerTOS := callerFrame.TOS
+
+					global.FuncRunJavaFromG(fs, currClass, methodName, methodType, params...)
 
 					// Retrieve the return value from the top frame's operand stack.
 					// After RunJavaFromG returns, the frame it created has been popped,
 					// and the return value was pushed to the operand stack of the frame below it.
-					fr := fs.Front().Value.(*frames.Frame)
-					if fr.TOS >= 0 {
-						res := fr.OpStack[fr.TOS]
-						fr.TOS--
-						return res
+					front := fs.Front()
+					if front == nil {
+						return nil
 					}
-					return nil
+					fr, ok := front.Value.(*frames.Frame)
+					if !ok || fr == nil || fr != callerFrame || fr.TOS <= callerTOS || fr.TOS < 0 || fr.TOS >= len(fr.OpStack) {
+						return nil
+					}
+					res := fr.OpStack[fr.TOS]
+					fr.TOS--
+					if res.Cat != frames.OpRef {
+						return nil
+					}
+					return res.Ref
 				}
 			}
 

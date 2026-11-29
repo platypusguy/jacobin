@@ -23,12 +23,12 @@ func setupConcatTest(t *testing.T) {
 	t.Helper()
 	globals.InitGlobals("test")
 	trace.Init()
-	classloader.Init()
+	_ = classloader.Init()
 	classloader.LoadBaseClasses()
 }
 
 // helper to build a minimal valid CPool and Frame for ConcatStringElements
-func buildValidConcatFrame(callerClass, invdynType, recipe string, opStackArgs []any) (*frames.Frame, *list.List) {
+func buildValidConcatFrame(callerClass, invdynType, recipe string, opStackArgs []frames.Operand) (*frames.Frame, *list.List) {
 	cp := &classloader.CPool{}
 	// CpIndex layout:
 	// 0: Dummy
@@ -283,12 +283,14 @@ func TestConcatStringElements_ExecutionPaths_Table(t *testing.T) {
 	classloader.MethAreaInsert(callerClass, &classloader.Klass{Status: 'N', Data: &classloader.ClData{Name: callerClass}})
 
 	tests := []struct {
-		name         string
-		invdynType   string
-		recipe       string
-		opStackArgs  []any
-		expectedTOS  int
-		expectedText string
+		name             string
+		invdynType       string
+		recipe           string
+		opStackArgs      []frames.Operand
+		expectedTOS      int
+		expectedText     string
+		expectedRetained frames.Operand
+		checkRetained    bool
 	}{
 		{
 			name:         "literal_only_recipe",
@@ -310,7 +312,7 @@ func TestConcatStringElements_ExecutionPaths_Table(t *testing.T) {
 			name:         "dynamic_byte_argument_ascii",
 			invdynType:   "(B)Ljava/lang/String;",
 			recipe:       "Char: \x01",
-			opStackArgs:  []any{int64(42)}, // ASCII 42 = '*'
+			opStackArgs:  []frames.Operand{frames.SetOpByte(42)}, // ASCII 42 = '*'
 			expectedTOS:  -1,
 			expectedText: "Char: *",
 		},
@@ -318,7 +320,7 @@ func TestConcatStringElements_ExecutionPaths_Table(t *testing.T) {
 			name:         "dynamic_byte_argument_letter",
 			invdynType:   "(B)Ljava/lang/String;",
 			recipe:       "ByteLetter: \x01!",
-			opStackArgs:  []any{int64(65)}, // ASCII 65 = 'A'
+			opStackArgs:  []frames.Operand{frames.SetOpByte(65)}, // ASCII 65 = 'A'
 			expectedTOS:  -1,
 			expectedText: "ByteLetter: A!",
 		},
@@ -326,41 +328,85 @@ func TestConcatStringElements_ExecutionPaths_Table(t *testing.T) {
 			name:         "dynamic_int_argument",
 			invdynType:   "(I)Ljava/lang/String;",
 			recipe:       "Count: \x01",
-			opStackArgs:  []any{int64(12345)},
+			opStackArgs:  []frames.Operand{frames.SetOpInt(12345)},
 			expectedTOS:  -1,
 			expectedText: "Count: 12345",
+		},
+		{
+			name:         "dynamic_long_argument",
+			invdynType:   "(J)Ljava/lang/String;",
+			recipe:       "Count: \x01",
+			opStackArgs:  []frames.Operand{frames.SetOpLong(9876543210)},
+			expectedTOS:  -1,
+			expectedText: "Count: 9876543210",
+		},
+		{
+			name:         "dynamic_float_argument",
+			invdynType:   "(F)Ljava/lang/String;",
+			recipe:       "Value: \x01",
+			opStackArgs:  []frames.Operand{frames.SetOpFloat(1.25)},
+			expectedTOS:  -1,
+			expectedText: "Value: 1.25",
+		},
+		{
+			name:         "dynamic_double_argument",
+			invdynType:   "(D)Ljava/lang/String;",
+			recipe:       "Value: \x01",
+			opStackArgs:  []frames.Operand{frames.SetOpDouble(3.125)},
+			expectedTOS:  -1,
+			expectedText: "Value: 3.125",
 		},
 		{
 			name:         "dynamic_string_reference_argument",
 			invdynType:   "(Ljava/lang/String;)Ljava/lang/String;",
 			recipe:       "Hello \x01!",
-			opStackArgs:  []any{object.StringObjectFromGoString("Jacobin")},
+			opStackArgs:  []frames.Operand{frames.SetOpRef(object.StringObjectFromGoString("Jacobin"))},
 			expectedTOS:  -1,
 			expectedText: "Hello Jacobin!",
 		},
 		{
-			name:         "multiple_dynamic_arguments_popping_order",
-			invdynType:   "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-			recipe:       "[\x01, \x01]",
-			opStackArgs:  []any{object.StringObjectFromGoString("First"), object.StringObjectFromGoString("Second")},
+			name:         "dynamic_null_reference_argument",
+			invdynType:   "(Ljava/lang/String;)Ljava/lang/String;",
+			recipe:       "Hello \x01!",
+			opStackArgs:  []frames.Operand{frames.SetOpRef(object.Null)},
+			expectedTOS:  -1,
+			expectedText: "Hello null!",
+		},
+		{
+			name:       "multiple_dynamic_arguments_popping_order",
+			invdynType: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+			recipe:     "[\x01, \x01]",
+			opStackArgs: []frames.Operand{
+				frames.SetOpRef(object.StringObjectFromGoString("First")),
+				frames.SetOpRef(object.StringObjectFromGoString("Second")),
+			},
 			expectedTOS:  -1,
 			expectedText: "[First, Second]",
 		},
 		{
-			name:         "multiple_mixed_dynamic_arguments",
-			invdynType:   "(Ljava/lang/String;IB)Ljava/lang/String;",
-			recipe:       "\x01 has ID \x01 and grade \x01",
-			opStackArgs:  []any{object.StringObjectFromGoString("Alice"), int64(1001), int64(65)},
+			name:       "multiple_mixed_dynamic_arguments",
+			invdynType: "(Ljava/lang/String;IB)Ljava/lang/String;",
+			recipe:     "\x01 has ID \x01 and grade \x01",
+			opStackArgs: []frames.Operand{
+				frames.SetOpRef(object.StringObjectFromGoString("Alice")),
+				frames.SetOpInt(1001),
+				frames.SetOpByte(65),
+			},
 			expectedTOS:  -1,
 			expectedText: "Alice has ID 1001 and grade A",
 		},
 		{
-			name:         "surplus_items_on_opstack_remain_intact",
-			invdynType:   "(Ljava/lang/String;)Ljava/lang/String;",
-			recipe:       "Result: \x01",
-			opStackArgs:  []any{"base-item", object.StringObjectFromGoString("popped-item")},
-			expectedTOS:  0, // "base-item" remains at index 0, TOS = 0
-			expectedText: "Result: popped-item",
+			name:       "surplus_items_on_opstack_remain_intact",
+			invdynType: "(Ljava/lang/String;)Ljava/lang/String;",
+			recipe:     "Result: \x01",
+			opStackArgs: []frames.Operand{
+				frames.SetOpLong(99),
+				frames.SetOpRef(object.StringObjectFromGoString("popped-item")),
+			},
+			expectedTOS:      0, // base item remains at index 0, TOS = 0
+			expectedText:     "Result: popped-item",
+			expectedRetained: frames.SetOpLong(99),
+			checkRetained:    true,
 		},
 	}
 
@@ -378,6 +424,9 @@ func TestConcatStringElements_ExecutionPaths_Table(t *testing.T) {
 			}
 			if fr.TOS != tc.expectedTOS {
 				t.Errorf("%s: expected fr.TOS %d, got %d", tc.name, tc.expectedTOS, fr.TOS)
+			}
+			if tc.checkRetained && fr.OpStack[0] != tc.expectedRetained {
+				t.Errorf("%s: expected retained operand %#v, got %#v", tc.name, tc.expectedRetained, fr.OpStack[0])
 			}
 		})
 	}

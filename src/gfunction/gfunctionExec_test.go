@@ -55,7 +55,7 @@ func TestRunGfunction_ParamOrderAndContext(t *testing.T) {
 	}
 
 	// params in forward order as they would be pushed by bytecode: last arg at top
-	p := []interface{}{int64(1), int64(2)}
+	p := []frames.Operand{frames.SetOpInt(1), frames.SetOpInt(2)}
 	objRef := false
 
 	_ = RunGfunction(mt, fs, &p, objRef, false)
@@ -81,11 +81,12 @@ func TestRunGfunction_ReturnsValue_NonThreadSafe(t *testing.T) {
 	globals.InitGlobals("test")
 
 	fs := makeFrameStack()
+	arg := object.StringObjectFromGoString("x")
 
 	gm := ghelpers.GMeth{
 		ParamSlots: 1,
 		GFunction: func(in []interface{}) interface{} {
-			if len(in) != 1 || in[0] != "x" {
+			if len(in) != 1 || in[0] != arg {
 				t.Fatalf("unexpected params to GFunction: %#v", in)
 			}
 			return int64(42)
@@ -99,11 +100,11 @@ func TestRunGfunction_ReturnsValue_NonThreadSafe(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("(Ljava/lang/String;)I"),
 	}
 
-	p := []interface{}{"x"}
+	p := []frames.Operand{frames.SetOpRef(arg)}
 	ret := RunGfunction(mt, fs, &p, false, false)
 
-	if v, ok := ret.(int64); !ok || v != 42 {
-		t.Fatalf("expected int64(42) return, got %v (%T)", ret, ret)
+	if v, ok := ret.(frames.Operand); !ok || v != frames.SetOpInt(42) {
+		t.Fatalf("expected int operand 42, got %v (%T)", ret, ret)
 	}
 }
 
@@ -123,7 +124,7 @@ func TestRunGfunction_ReturnsError_PassesThrough(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("()V"),
 	}
 
-	var nilParams []interface{}
+	var nilParams []frames.Operand
 	ret := RunGfunction(mt, fs, &nilParams, false, false)
 
 	if err, ok := ret.(error); !ok {
@@ -151,7 +152,7 @@ func TestRunGfunction_GErrBlk_ReturnsErrorInTestMode(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("()V"),
 	}
 
-	params := []interface{}{}
+	params := []frames.Operand{}
 	ret := RunGfunction(mt, fs, &params, false, false)
 
 	switch ret.(type) {
@@ -187,10 +188,10 @@ func TestRunGfunction_Tracing(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("(I)I"),
 	}
 
-	params := []interface{}{int64(-100)}
+	params := []frames.Operand{frames.SetOpInt(-100)}
 	ret := RunGfunction(mt, fs, &params, true, true)
-	if v, ok := ret.(int64); !ok || v != 100 {
-		t.Fatalf("expected int64(100) return with tracing enabled, got %v (%T)", ret, ret)
+	if v, ok := ret.(frames.Operand); !ok || v != frames.SetOpInt(100) {
+		t.Fatalf("expected int operand 100 with tracing enabled, got %v (%T)", ret, ret)
 	}
 }
 
@@ -218,7 +219,7 @@ func TestRunGfunction_ThreadNonMain(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("()V"),
 	}
 
-	var params []interface{}
+	var params []frames.Operand
 	ret := RunGfunction(mt, fs, &params, false, false)
 
 	err, ok := ret.(error)
@@ -242,7 +243,7 @@ func TestRunGfunction_NilAndZeroParams(t *testing.T) {
 			if in != nil {
 				t.Fatalf("expected nil args passed to GFunction when paramCount == 0, got %v", in)
 			}
-			return "success"
+			return nil
 		},
 	}
 	mt := classloader.MTentry{
@@ -250,21 +251,37 @@ func TestRunGfunction_NilAndZeroParams(t *testing.T) {
 		MType:     'G',
 		MethClass: object.StringPoolIndexFromGoString("TestClass"),
 		MethName:  object.StringPoolIndexFromGoString("noArgs"),
-		MethType:  object.StringPoolIndexFromGoString("()Ljava/lang/String;"),
+		MethType:  object.StringPoolIndexFromGoString("()V"),
 	}
 
 	// 1. params == nil
 	res := RunGfunction(mt, fs, nil, false, false)
-	if !called || res != "success" {
-		t.Fatalf("expected 'success' for nil params, got %v (called=%t)", res, called)
+	if !called || res != nil {
+		t.Fatalf("expected void return for nil params, got %v (called=%t)", res, called)
 	}
 
 	// 2. empty params slice
 	called = false
-	emptyParams := []interface{}{}
+	emptyParams := []frames.Operand{}
 	res = RunGfunction(mt, fs, &emptyParams, false, false)
-	if !called || res != "success" {
-		t.Fatalf("expected 'success' for empty params, got %v (called=%t)", res, called)
+	if !called || res != nil {
+		t.Fatalf("expected void return for empty params, got %v (called=%t)", res, called)
+	}
+
+	// An empty operand slice must not prevent the context from being passed.
+	gm.NeedsContext = true
+	gm.GFunction = func(in []interface{}) interface{} {
+		called = true
+		if len(in) != 1 || in[0] != fs {
+			t.Fatalf("expected only the frame stack context, got %v", in)
+		}
+		return nil
+	}
+	mt.Meth = gm
+	called = false
+	res = RunGfunction(mt, fs, &emptyParams, false, false)
+	if !called || res != nil {
+		t.Fatalf("expected void return for empty params with context, got %v (called=%t)", res, called)
 	}
 }
 
@@ -279,7 +296,7 @@ func TestRunGfunction_SingleParamNoReverse(t *testing.T) {
 			if len(in) == 1 {
 				receivedArg = in[0]
 			}
-			return true
+			return int64(1)
 		},
 	}
 	mt := classloader.MTentry{
@@ -290,9 +307,9 @@ func TestRunGfunction_SingleParamNoReverse(t *testing.T) {
 		MethType:  object.StringPoolIndexFromGoString("(I)Z"),
 	}
 
-	params := []interface{}{int64(777)}
+	params := []frames.Operand{frames.SetOpInt(777)}
 	res := RunGfunction(mt, fs, &params, false, false)
-	if res != true || receivedArg != int64(777) {
+	if res != frames.SetOpBool(1) || receivedArg != int64(777) {
 		t.Fatalf("expected single arg 777, got %v with res %v", receivedArg, res)
 	}
 }

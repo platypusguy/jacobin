@@ -147,7 +147,7 @@ func ConcatStringElements(params []any) any {
 	)
 
 	argCount := bytes.Count(recipeBytes, []byte{tagArg})
-	dynamicArgs := make([]any, 0, argCount)
+	dynamicArgs := make([]frames.Operand, 0, argCount)
 	for k := 0; k < argCount; k++ {
 		dynamicArgs = append(dynamicArgs, fr.OpStack[fr.TOS])
 		fr.TOS -= 1
@@ -161,10 +161,19 @@ func ConcatStringElements(params []any) any {
 	for i := 0; i < len(recipeBytes); i++ {
 		switch recipeBytes[i] {
 		case tagArg: // these arguments are pulled off op stack of the present frame
-			arg := dynamicArgs[dynamicArgsIndex]
+			operand := dynamicArgs[dynamicArgsIndex]
 			dynamicArgsIndex++
 			argType := invdynArgs[argIndex]
 			argIndex++
+			var arg any
+			switch operand.Cat {
+			case frames.OpFloat, frames.OpDouble:
+				arg = operand.Flt
+			case frames.OpRef:
+				arg = operand.Ref
+			default:
+				arg = operand.Int
+			}
 			if argType == "B" {
 				concatBytes = append(concatBytes, byte(arg.(int64)))
 			} else {

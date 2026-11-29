@@ -25,6 +25,7 @@ const ( // possible values for Operand.Cat
 	OpLong   byte = 'J'
 	OpRef    byte = 'L'
 	OpShort  byte = 'S'
+	OpVoid   byte = 'V'
 	OpNil    byte = 0 // nil or uninitialized
 )
 

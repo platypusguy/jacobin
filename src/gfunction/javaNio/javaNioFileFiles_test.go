@@ -7,6 +7,7 @@
 package javaNio
 
 import (
+	"container/list"
 	"os"
 	"path/filepath"
 	"testing"
@@ -482,4 +483,173 @@ func Test_Files_Walk_And_WalkFileTree(t *testing.T) {
 	if !visited {
 		t.Fatalf("dynamic dispatch failed: MyVisitor.visitFile was not called")
 	}
+}
+
+func TestInvokeVisitor_JavaCallbackTypedReferenceResults(t *testing.T) {
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
+
+	visitorClassName := "org/jacobin/test/JavaVisitor"
+	methodName := "visitFile"
+	methodType := "(Ljava/lang/Object;Ljava/nio/file/attribute/BasicFileAttributes;)Ljava/nio/file/FileVisitResult;"
+	registerJavaMethodInMTableForTest(t, visitorClassName+"."+methodName+methodType)
+
+	global := globals.GetGlobalRef()
+	previousRunJavaFromG := global.FuncRunJavaFromG
+	t.Cleanup(func() { global.FuncRunJavaFromG = previousRunJavaFromG })
+
+	visitor := object.MakeEmptyObjectWithClassName(&visitorClassName)
+	path := newPath("/tmp/visitor-path")
+	attrs := object.MakeEmptyObject()
+	result := object.MakeEmptyObject()
+	replacement := frames.CreateFrame(2)
+	replacement.OpStack[0] = frames.SetOpLong(456)
+	replacement.TOS = 0
+
+	tests := []struct {
+		name              string
+		result            *object.Object
+		pushResult        bool
+		replaceFrame      bool
+		removeFrame       bool
+		expected          any
+		expectedCallerTOS int
+	}{
+		{name: "reference_operand_result", result: result, pushResult: true, expected: result, expectedCallerTOS: 0},
+		{name: "null_reference_operand_result", result: object.Null, pushResult: true, expected: object.Null, expectedCallerTOS: 0},
+		{name: "no_new_result_preserves_existing_operand", expectedCallerTOS: 0},
+		{name: "replacement_frame_is_not_consumed", replaceFrame: true, expectedCallerTOS: 0},
+		{name: "removed_caller_frame_is_safe", removeFrame: true, expectedCallerTOS: -1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := frames.CreateFrame(4)
+			caller.OpStack[0] = frames.SetOpLong(123)
+			caller.TOS = 0
+			stack := list.New()
+			stack.PushFront(caller)
+
+			global.FuncRunJavaFromG = func(fs *list.List, _, _, _ string, args ...any) {
+				if len(args) != 3 || args[0] != visitor || args[1] != path || args[2] != attrs {
+					t.Errorf("expected visitor/path/attributes callback arguments, got %#v", args)
+				}
+				if tc.removeFrame {
+					fs.Remove(fs.Front())
+					return
+				}
+				if tc.replaceFrame {
+					fs.Remove(fs.Front())
+					fs.PushFront(replacement)
+					return
+				}
+				if tc.pushResult {
+					frame := fs.Front().Value.(*frames.Frame)
+					frame.TOS++
+					frame.OpStack[frame.TOS] = frames.SetOpRef(tc.result)
+				}
+			}
+
+			got := invokeVisitor(stack, visitor, methodName, methodType, []any{visitor, path, attrs})
+			if got != tc.expected {
+				t.Errorf("expected callback result %#v, got %T %v", tc.expected, got, got)
+			}
+
+			if tc.removeFrame {
+				if stack.Len() != 0 {
+					t.Fatalf("expected callback to remove the caller frame, found %d frame(s)", stack.Len())
+				}
+				return
+			}
+			if tc.replaceFrame {
+				if stack.Front().Value != replacement {
+					t.Fatalf("expected replacement frame at top of stack, got %T", stack.Front().Value)
+				}
+				if replacement.TOS != tc.expectedCallerTOS || replacement.OpStack[0] != frames.SetOpLong(456) {
+					t.Errorf("replacement frame was modified: TOS=%d operand=%#v", replacement.TOS, replacement.OpStack[0])
+				}
+				return
+			}
+			if caller.TOS != tc.expectedCallerTOS {
+				t.Errorf("expected caller TOS %d, got %d", tc.expectedCallerTOS, caller.TOS)
+			}
+			if caller.OpStack[0] != frames.SetOpLong(123) {
+				t.Errorf("expected retained caller operand %#v, got %#v", frames.SetOpLong(123), caller.OpStack[0])
+			}
+		})
+	}
+}
+
+func Test_Files_WalkFileTree_JavaVisitorTerminateStopsTraversal(t *testing.T) {
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
+	Load_Nio_File_FileVisitResult()
+	Load_Nio_File_FileVisitor()
+
+	visitorClassName := "org/jacobin/test/TerminatingJavaVisitor"
+	methodType := "(Ljava/lang/Object;Ljava/nio/file/attribute/BasicFileAttributes;)Ljava/nio/file/FileVisitResult;"
+	registerJavaMethodInMTableForTest(t, visitorClassName+".visitFile"+methodType)
+
+	resultArray, ok := fvResultValues(nil).(*object.Object)
+	if !ok || resultArray == nil {
+		t.Fatal("expected FileVisitResult enum array")
+	}
+	results := resultArray.FieldTable["value"].Fvalue.([]*object.Object)
+	terminate := results[1]
+
+	global := globals.GetGlobalRef()
+	previousRunJavaFromG := global.FuncRunJavaFromG
+	defer func() { global.FuncRunJavaFromG = previousRunJavaFromG }()
+
+	dir := t.TempDir()
+	for _, name := range []string{"first.txt", "second.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
+			t.Fatalf("create test file %s: %v", name, err)
+		}
+	}
+
+	visitor := object.MakeEmptyObjectWithClassName(&visitorClassName)
+	caller := frames.CreateFrame(4)
+	caller.TOS = -1
+	stack := list.New()
+	stack.PushFront(caller)
+	visitCount := 0
+	global.FuncRunJavaFromG = func(fs *list.List, _, method, _ string, args ...any) {
+		if method != "visitFile" {
+			t.Errorf("expected visitFile callback, got %q", method)
+		}
+		if len(args) != 3 || args[0] != visitor {
+			t.Errorf("expected visitor/path/attributes callback arguments, got %#v", args)
+		}
+		visitCount++
+		frame := fs.Front().Value.(*frames.Frame)
+		frame.TOS++
+		frame.OpStack[frame.TOS] = frames.SetOpRef(terminate)
+	}
+
+	startPath := newPath(dir)
+	if got := filesWalkFileTree([]any{stack, startPath, visitor}); got != startPath {
+		t.Fatalf("expected walkFileTree to return its start path, got %T %v", got, got)
+	}
+	if visitCount != 1 {
+		t.Fatalf("expected TERMINATE to stop after one file, visitor called %d times", visitCount)
+	}
+}
+
+func registerJavaMethodInMTableForTest(t *testing.T, signature string) {
+	t.Helper()
+	previousMethod := classloader.GetMtableEntry(signature)
+	classloader.AddEntry(&classloader.MTable, signature, classloader.MTentry{
+		Meth:  classloader.JmEntry{},
+		MType: 'J',
+	})
+	t.Cleanup(func() {
+		if previousMethod.Meth != nil {
+			classloader.AddEntry(&classloader.MTable, signature, previousMethod)
+			return
+		}
+		classloader.MTmutex.Lock()
+		delete(classloader.MTable, signature)
+		classloader.MTmutex.Unlock()
+	})
 }
