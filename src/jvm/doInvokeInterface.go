@@ -16,7 +16,6 @@ import (
 	"jacobin/src/gfunction"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
-	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"runtime/debug"
@@ -72,7 +71,8 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	// described just previously. It is located on the f.OpStack below the args to
 	// be passed to the method.
 	// The objRef object has previously been instantiated and its constructor called.
-	objRef := fr.OpStack[fr.TOS-int(count)+1]
+	stkElem := fr.OpStack[fr.TOS-int(count)+1]
+	objRef := frames.GetOpRef(stkElem)
 	if objRef == nil {
 		errMsg := fmt.Sprintf("INVOKEINTERFACE: object whose method, %s, is invoked is null",
 			interfaceName+interfaceMethodName+interfaceMethodType)
@@ -83,20 +83,8 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 		return RESUME_HERE // caught
 	}
 
-	// Make sure that the reference is truly an object.
-	switch objRef.(type) {
-	case *object.Object:
-	default:
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: objRef is not an object, observed type: %T", objRef)
-		status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
-
 	// get the name of the objectRef's class, and make sure it's loaded
-	objRefClassName := *(stringPool.GetStringPointer(objRef.(*object.Object).KlassName))
+	objRefClassName := *(stringPool.GetStringPointer(objRef.KlassName))
 	if err := classloader.LoadClassFromNameOnly(objRefClassName); err != nil {
 		// in this case, LoadClassFromNameOnly() will have already thrown the exception
 		if globals.JacobinHome() == "test" {
@@ -132,7 +120,7 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 			className = (*class.Data).Name
 		}
 		// the args and the objRef are popped off the stack by following call
-		fram, err := createAndInitNewFrame(
+		newFr, err := createAndInitNewFrame(
 			className, interfaceMethodName, interfaceMethodType, &entry, true, fr)
 		if err != nil {
 			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
@@ -143,54 +131,45 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 				return ERROR_OCCURRED // applies only if in test
 			}
 		}
-		fr.PC += 5                    // 2 for CP slot, 1 for count, 1 for zero byte, 1 for next bytecode
-		fr.FrameStack.PushFront(fram) // push the new frame
-		return 0                      // forcing execution of the new frame
-	} else if mtEntry.MType == 'G' { // it's a gfunction (i.e., a native function implemented in golang)
-		gmethData := mtEntry.Meth.(ghelpers.GMeth)
-		paramCount := gmethData.ParamSlots
-		var params []any
-		for i := 0; i < paramCount; i++ {
-			params = append(params, pop(fr))
-		}
+		fr.PC += 5                     // 2 for CP slot, 1 for count, 1 for zero byte, 1 for next bytecode
+		fr.FrameStack.PushFront(newFr) // push the new frame
+		return 0                       // forcing execution of the new frame
+	}
 
-		// now push the objectRef (the object whose method we're invoking)
-		params = append(params, objRef)
-		_ = pop(fr) // the objRef is still on the stack, so pop it off now
+	// It's a G function.
+	gmethData := mtEntry.Meth.(ghelpers.GMeth)
+	paramCount := gmethData.ParamSlots
+	var params []frames.Operand
+	for i := 0; i < paramCount; i++ {
+		params = append(params, pop(fr))
+	}
 
-		if globals.TraceInst {
-			infoMsg := fmt.Sprintf("G-function: interface=%s, meth=%s%s", interfaceName, interfaceName, interfaceMethodType)
-			trace.Trace(infoMsg)
-		}
-		ret := gfunction.RunGfunction(
-			mtEntry, fr.FrameStack, &params, true,
-			globals.TraceVerbose)
-		if ret != nil {
-			switch ret.(type) {
-			case error:
-				if globals.GetGlobalRef().JacobinName == "test" {
-					return ERROR_OCCURRED
-				} else if errors.Is(ret.(error), gfunction.CaughtGfunctionException) {
-					return ERROR_OCCURRED
-				}
-			default: // if it's not an error, then it's a legitimate return value, which we simply push
-				push(fr, ret)
-				return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
+	// now push the objectRef (the object whose method we're invoking)
+	params = append(params, frames.SetOpRef(objRef))
+	_ = pop(fr) // the objRef is still on the stack, so pop it off now
+
+	if globals.TraceInst {
+		infoMsg := fmt.Sprintf("G-function: interface=%s, meth=%s%s", interfaceName, interfaceName, interfaceMethodType)
+		trace.Trace(infoMsg)
+	}
+	ret := gfunction.RunGfunction(mtEntry, fr.FrameStack, &params, true, globals.TraceVerbose)
+	if ret != nil {
+		switch ret.(type) {
+		case error:
+			if globals.GetGlobalRef().JacobinName == "test" {
+				return ERROR_OCCURRED
+			} else if errors.Is(ret.(error), gfunction.CaughtGfunctionException) {
+				return ERROR_OCCURRED
 			}
+		default: // if it's not an error, then it's a legitimate return value, which we simply push
+			retValue := ret.(frames.Operand)
+			push(fr, retValue)
+			return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
 		}
-		// Normal nil return.
-		return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
 	}
+	// Normal nil return.
+	return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
 
-	// Impossible return point unless there is a preceding software error.
-	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-	errMsg := "INVOKEINTERFACE: Logic error creating frame in: " + (*class.Data).Name + "." +
-		interfaceMethodName + interfaceMethodType
-	status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
-	if status != exceptions.Caught {
-		return ERROR_OCCURRED // applies only if in test
-	}
-	return notImplemented(fr, 0) // in theory, unreachable code
 }
 
 // searchForDefaultInterfaceFunction searches for a default method in all interfaces
@@ -210,8 +189,7 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 // Note: this function is similar in many aspects to locateInterfaceMeth() in run.go.
 // The two functions might eventually be integrated into one.
 func searchForDefaultInterfaceFunction(
-	fr *frames.Frame, className, methodName, methodType string,
-) (any, classloader.MTentry) {
+	fr *frames.Frame, className, methodName, methodType string) (any, classloader.MTentry) {
 
 	var mtEntry classloader.MTentry
 

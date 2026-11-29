@@ -45,7 +45,7 @@ func doInvokeDynamic(fr *frames.Frame, _ int64) int {
 		}
 
 		// Push resulting String object onto the caller frame's operand stack
-		push(fr, res)
+		push(fr, frames.SetOpRef(res.(*object.Object)))
 		return 5 // 2 bytes CP slot + 2 zero bytes + 1 next bytecode
 	}
 
@@ -65,7 +65,7 @@ func doInvokeDynamic(fr *frames.Frame, _ int64) int {
 	// presently, all callsite method handles point to gfunctions
 	gmethData := mtEntry.Meth.(ghelpers.GMeth)
 	paramCount := gmethData.ParamSlots
-	var params []any
+	var params []frames.Operand
 	for range paramCount {
 		params = append(params, pop(fr))
 	}
@@ -80,11 +80,12 @@ func doInvokeDynamic(fr *frames.Frame, _ int64) int {
 				return RESUME_HERE // resume at the present PC, which points to the exception code
 			}
 		default:
+			retValue := ret.(frames.Operand)
 			methodType := *stringPool.GetStringPointer(mtEntry.MethType)
 			if !strings.HasSuffix(methodType, "V") { // if it's not an error,
 				// then it's a legitimate return value, which we push provided
 				// the method does not return void
-				push(fr, ret)
+				push(fr, retValue)
 			}
 		}
 	}

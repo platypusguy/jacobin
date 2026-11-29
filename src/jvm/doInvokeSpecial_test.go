@@ -24,7 +24,7 @@ import (
 
 // helper: build a minimal CP with a single MethodRef entry pointing at
 // className.methodName.methodType, plus the surrounding ClassRef/NameAndType/UTF8 entries.
-func buildInvokeSpecialCP(className, methodName, methodType string) *classloader.CPool {
+func buildInvokeSpecialCP(t *testing.T, className, methodName, methodType string) *classloader.CPool {
 	CP := &classloader.CPool{}
 	CP.CpIndex = make([]classloader.CpEntry, 10)
 	CP.CpIndex[0] = classloader.CpEntry{Type: 0, Slot: 0}
@@ -47,7 +47,10 @@ func buildInvokeSpecialCP(className, methodName, methodType string) *classloader
 	CP.Utf8Refs[0] = methodName
 	CP.Utf8Refs[1] = methodType
 
-	classloader.ResolveCPmethRefs(CP)
+	err := classloader.ResolveCPmethRefs(CP)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return CP
 }
 
@@ -94,10 +97,11 @@ func TestDoInvokeSpecial_MethodNotFound(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", "noSuchMethodAtAll", "()V")
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", "noSuchMethodAtAll", "()V")
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -141,10 +145,11 @@ func TestDoInvokeSpecial_NativeMethod(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", methName, methType)
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", methName, methType)
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -188,10 +193,11 @@ func TestDoInvokeSpecial_AbstractMethod(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", methName, methType)
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", methName, methType)
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -238,10 +244,11 @@ func TestDoInvokeSpecial_SuccessfulJMethod(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", methName, methType)
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", methName, methType)
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -312,7 +319,8 @@ func TestDoInvokeSpecial_InterfaceRefPath(t *testing.T) {
 
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -345,11 +353,12 @@ func TestDoInvokeSpecial_GFunctionNullObjectRef(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", "test", "()Ljava/lang/Object;")
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", "test", "()Ljava/lang/Object;")
 	f.CP = CP
 
 	// push a nil reference, instead of a valid *object.Object
-	push(f, nil)
+	nullObj := object.Null
+	push(f, frames.SetOpRef(nullObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -396,7 +405,7 @@ func TestDoInvokeSpecial_CachedMethFastPath(t *testing.T) {
 	f := newFrame(opcodes.INVOKESPECIAL)
 	f.Meth = append(f.Meth, 0x00, 0x01)
 
-	CP := buildInvokeSpecialCP("jacobin/src/test/Object", methName, methType)
+	CP := buildInvokeSpecialCP(t, "jacobin/src/test/Object", methName, methType)
 
 	// Pre-populate the CachedMethods slot and mark CP.CpIndex[1] as CachedMeth,
 	// simulating a previous resolution for this call site.
@@ -413,7 +422,8 @@ func TestDoInvokeSpecial_CachedMethFastPath(t *testing.T) {
 
 	f.CP = CP
 
-	push(f, object.MakeEmptyObject())
+	emptyObj := object.MakeEmptyObject()
+	push(f, frames.SetOpRef(emptyObj))
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)

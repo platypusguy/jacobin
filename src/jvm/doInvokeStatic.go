@@ -125,7 +125,7 @@ processMTentry: // at this point, we have the mtEntry
 	if mtEntry.MType == 'G' {
 		gmethData := mtEntry.Meth.(ghelpers.GMeth)
 		paramCount := gmethData.ParamSlots
-		var params []any
+		var params []frames.Operand
 		for range paramCount {
 			params = append(params, pop(fr))
 		}
@@ -135,10 +135,11 @@ processMTentry: // at this point, we have the mtEntry
 			if entry.Type == classloader.CachedMeth {
 				cachedStatus = "(cached)"
 			}
-			infoMsg := fmt.Sprintf("G-function: %s.%s%s %s",
+			infoMsg := fmt.Sprintf("INVOKESTATIC G-function: %s.%s%s %s",
 				className,
 				methodName,
-				methodType, cachedStatus)
+				methodType,
+				cachedStatus)
 			trace.Trace(infoMsg)
 		}
 
@@ -155,7 +156,7 @@ processMTentry: // at this point, we have the mtEntry
 				if !strings.HasSuffix(methodType, "V") { // if it's not an error,
 					// then it's a legitimate return value, which we push provided
 					// the method does not return void
-					push(fr, ret)
+					push(fr, ret.(frames.Operand))
 				}
 			}
 		}
