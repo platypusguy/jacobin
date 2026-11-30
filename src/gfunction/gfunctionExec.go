@@ -17,7 +17,9 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
+	"jacobin/src/types"
 	"slices"
+	"strings"
 )
 
 var CaughtGfunctionException = errors.New("caught gfunction exception")
@@ -128,11 +130,30 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	// No errors.
 	// Return int64, float64, *object.Object, or nil.
 
-	// Get method type which has a one-character terminator indicating the returned value type.
-	methodType := *(stringPool.GetStringPointer(mt.MethType))
-	expectedCat := methodType[len(methodType)-1]
-	if expectedCat == ';' { // Of the form L...; ?
-		expectedCat = frames.OpRef // yes
+	// Get method type.
+	var expectedCat uint8
+	methodType := object.GoStringFromStringPoolIndex(mt.MethType)
+
+	// Must have a right parentheses.
+	ix := strings.Index(methodType, ")")
+	if ix < 0 {
+		errMsg := mkGErrMsg(fr, mt, threadName, "FQN missing \")\"")
+		return errors.New(errMsg)
+	}
+
+	// Must have a return value after the right parentheses.
+	fqnRetType := methodType[ix+1:]
+	if len(fqnRetType) < 1 {
+		errMsg := mkGErrMsg(fr, mt, threadName, "FQN specifies no return value after \")\"")
+		return errors.New(errMsg)
+	}
+
+	// Check for a reference (object) or an array encapsulated by an object.
+	// If neither is the case, just grab the first character.
+	if strings.HasPrefix(fqnRetType, types.Ref) || strings.HasPrefix(fqnRetType, types.Array) {
+		expectedCat = frames.OpRef
+	} else {
+		expectedCat = uint8(rune(fqnRetType[0]))
 	}
 
 	// Validate nil value or lack thereof.
@@ -143,6 +164,9 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 		}
 		return nil
 	}
+
+	// Got a non-nil value returned.
+	// Make sure that it agrees.
 	if expectedCat == frames.OpVoid {
 		errMsg := mkGErrMsg(fr, mt, threadName, "non-nil return value from G function contradicts FQN")
 		return errors.New(errMsg)

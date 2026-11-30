@@ -106,7 +106,7 @@ func createAndInitNewFrame(
 			// almost invariably are single-dimension arrays. So we test for these here and
 			// return the corresponding object entity.
 			value := pop(fr)
-			obj := object.MakeArrayFromRawArray(value)
+			obj := object.MakeArrayFromRawArray(frames.GetOpRef(value))
 			argList = append(argList, frames.SetOpRef(obj))
 			continue
 		}
