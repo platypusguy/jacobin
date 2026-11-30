@@ -493,7 +493,7 @@ func systemClearProperty(params []interface{}) interface{} {
 	return object.StringObjectFromGoString(value)
 }
 
-// Get a system property - high-level function.
+// SystemGetProperty - Get a system property - high-level function.
 // Supports both getProperty(key) and getProperty(key, def).
 func SystemGetProperty(params []interface{}) interface{} {
 	if len(params) == 0 || params[0] == nil || object.IsNull(params[0]) {
@@ -533,7 +533,7 @@ func systemGetPropertyDefault(params []interface{}) interface{} {
 	return SystemGetProperty(params)
 }
 
-// SystemGetProperties: Create a Properties object and set its map elements to system properties.
+// SystemGetProperties - Create a Properties object and set its map elements to system properties.
 func SystemGetProperties([]interface{}) interface{} {
 	var propMap types.DefProperties
 	propMap = make(types.DefProperties)
@@ -611,7 +611,14 @@ func systemSetIn(params []any) any {
 	if len(params) < 1 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetIn: missing InputStream parameter")
 	}
-	_ = statics.AddStatic("java/lang/System.in", statics.Static{Type: "GS", Value: params[0]})
+	obj, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetIn: parameter is not an InputStream")
+	}
+	err := statics.AddStatic("java/lang/System.in", statics.Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "systemSetIn: AddStatic failed, err: "+err.Error())
+	}
 	return nil
 }
 
@@ -620,7 +627,14 @@ func systemSetOut(params []any) any {
 	if len(params) < 1 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetOut: missing PrintStream parameter")
 	}
-	_ = statics.AddStatic("java/lang/System.out", statics.Static{Type: "GS", Value: params[0]})
+	obj, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetOut: parameter is not a PrintStream")
+	}
+	err := statics.AddStatic("java/lang/System.out", statics.Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "systemSetOut: AddStatic failed, err: "+err.Error())
+	}
 	return nil
 }
 
@@ -629,6 +643,13 @@ func systemSetErr(params []any) any {
 	if len(params) < 1 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetErr: missing PrintStream parameter")
 	}
-	_ = statics.AddStatic("java/lang/System.err", statics.Static{Type: "GS", Value: params[0]})
+	obj, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "systemSetErr: parameter is not a PrintStream")
+	}
+	err := statics.AddStatic("java/lang/System.err", statics.Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "systemSetErr: AddStatic failed, err: "+err.Error())
+	}
 	return nil
 }
