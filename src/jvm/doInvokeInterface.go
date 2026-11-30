@@ -186,7 +186,7 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 //
 // Reference: https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html#jvms-5.4.3.4
 //
-// Note: this function is similar in many aspects to locateInterfaceMeth() in run.go.
+// Note: this function is similar in many aspects to locateInterfaceMeth() in runJavaThread.go.
 // The two functions might eventually be integrated into one.
 func searchForDefaultInterfaceFunction(
 	fr *frames.Frame, className, methodName, methodType string) (any, classloader.MTentry) {

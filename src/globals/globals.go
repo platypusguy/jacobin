@@ -387,7 +387,7 @@ func fakeMinimalAbort(whichEx int, msg string) {
 	fmt.Fprintf(os.Stderr, "%s", errMsg)
 }
 
-// Fake RunThread() in jvm/run.go
+// Fake RunThread() in jvm/runJavaThread.go
 func fakeRunThread(_ []interface{}) {
 	errMsg := fmt.Sprintf("\n*Attempt to access uninitialized RunThread pointer func\n")
 	fmt.Fprintf(os.Stderr, "%s", errMsg)

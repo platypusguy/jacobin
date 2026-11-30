@@ -1141,3 +1141,13 @@ func isStringConcatBSM(cp *classloader.CPool, cpSlot int) bool {
 	return className == "java/lang/invoke/StringConcatFactory" &&
 		(methName == "makeConcatWithConstants" || methName == "makeConcat")
 }
+
+// multiply two numbers
+func multiply[N frames.Number](num1, num2 N) N {
+	return num1 * num2
+}
+
+// subtract one number from another
+func subtract[N frames.Number](num1, num2 N) N {
+	return num1 - num2
+}
