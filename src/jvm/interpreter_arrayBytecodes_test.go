@@ -1,3 +1,5 @@
+//go:build ignore
+
 /*
  * Jacobin VM - A Java virtual machine
  * Copyright (c) 2023-4 by Jacobin Authors. All rights reserved.
