@@ -160,9 +160,12 @@ func invokeSpecialGfunction(fr *frames.Frame, mtEntry classloader.MTentry,
 	}
 
 	// The objectRef (the object whose method we're invoking) sits below the arguments.
-	// JVMS: INVOKESPECIAL on a null reference throws NullPointerException. The checked
-	// assertion also covers a typed nil *object.Object.
-	params = append(params, pop(fr))
+	recv := pop(fr)
+	if frames.GetOpRef(recv) == nil {
+		return throwInvokeSpecial(fr, excNames.NullPointerException,
+			"INVOKESPECIAL: Stack reference object is nil in "+className+"."+methodName+methodType)
+	}
+	params = append(params, recv)
 
 	if globals.TraceInst {
 		infoMsg := fmt.Sprintf("INVOKESPECIAL G-function: class=%s, meth=%s%s", className, methodName, methodType)

@@ -14,7 +14,6 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/opcodes"
 	"jacobin/src/stringPool"
-	"jacobin/src/testutil"
 	"jacobin/src/trace"
 	"jacobin/src/types"
 	"strings"
@@ -313,7 +312,7 @@ func TestPushPeekPop(t *testing.T) {
 
 	testutil.UTinit(t)
 	globals.TraceVerbose = false
-	var ret, thing interface{}
+	var ret, thing frames.Operand
 	flagDeepTracing := false
 
 	// Let verbose trace messages go into a pipe that we will never see.
@@ -331,88 +330,88 @@ func TestPushPeekPop(t *testing.T) {
 
 	// Try a nil stack.
 	ret = pop(fr)
-	if ret != nil {
+	if ret != frames.GetOpEmpty() {
 		t.Errorf("TestPushPeekPop(nil): fr.TOS = -1. Expected nil returned from pop(), got %v", ret)
 	}
 
 	// Setup loop.
 	globals.TraceVerbose = true
 	objstr42 := object.StringObjectFromGoString("42")
-	barray := []byte{'A', 'B', 'C'}
-	jba := []types.JavaByte{'A', 'B', 'C'}
-	rubbish := "rubbish"
+	// barray := []byte{'A', 'B', 'C'}
+	// jba := []types.JavaByte{'A', 'B', 'C'}
+	// rubbish := "rubbish"
 
 	// Push 8 / pop 8 in a loop.
 	for ix := 0; ix < 3; ix++ {
-		push(fr, nil)
-		push(fr, int64(42))
-		push(fr, float64(42.0))
-		push(fr, objstr42)
-		push(fr, &barray)
-		push(fr, barray)
-		push(fr, jba)
-		push(fr, rubbish)
+		push(fr, frames.SetOpEmpty())
+		push(fr, frames.SetOpLong(int64(42)))
+		push(fr, frames.SetOpDouble(42.0))
+		push(fr, frames.SetOpRef(objstr42))
+		// push(fr, &barray)
+		// push(fr, barray)
+		// push(fr, jba)
+		// push(fr, rubbish)
 
-		// rubbish
-		thing = peek(fr)
-		ret = pop(fr)
-		if ret != thing {
-			t.Errorf("TestPushPeekPop(rubbish): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		}
-		if ret != rubbish {
-			t.Errorf("TestPushPeekPop(rubbish): Loop %d. Expected \"rubbish\" returned from pop(), got %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#7 rubbish ok")
-		}
-
-		// jba
-		thing = peek(fr)
-		thingString := object.GoStringFromJavaByteArray(thing.([]types.JavaByte))
-		ret = pop(fr)
-		retString := object.GoStringFromJavaByteArray(ret.([]types.JavaByte))
-		if retString != thingString {
-			t.Errorf("TestPushPeekPop(jba): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		}
-		if retString != "ABC" {
-			t.Errorf("TestPushPeekPop(jba): Loop %d. Expected \"ABC\" in a []types.JavaByte returned from pop(), got %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#6 jba ok")
-		}
-
-		// barray
-		thing = peek(fr)
-		thingString = string(thing.([]uint8))
-		ret = pop(fr)
-		retString = string(ret.([]uint8))
-		if retString != thingString {
-			t.Errorf("TestPushPeekPop(barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		}
-		if retString != "ABC" {
-			t.Errorf("TestPushPeekPop(barray): Loop %d. Expected \"ABC\" in a []uint8 returned from pop(), got %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#5 barray ok")
-		}
-
-		// &barray
-		thing = peek(fr)
-		ret = pop(fr)
-		if ret != thing {
-			t.Errorf("TestPushPeekPop(&barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		}
-		retString = string(*ret.(*[]byte))
-		if retString != "ABC" {
-			t.Errorf("TestPushPeekPop(&barray): Loop %d. Expected \"ABC\" in a *[]uint8 returned from pop(), got %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#4 &barray ok")
-		}
+		// thing = peek(fr)
+		// ret = pop(fr)
+		// if ret != thing {
+		// 	t.Errorf("TestPushPeekPop: Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
+		// }
+		//
+		// if ret != rubbish {
+		// 	t.Errorf("TestPushPeekPop(rubbish): Loop %d. Expected \"rubbish\" returned from pop(), got %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#7 rubbish ok")
+		// }
+		//
+		// // jba
+		// thing = peek(fr)
+		// thingString := object.GoStringFromJavaByteArray(thing.([]types.JavaByte))
+		// ret = pop(fr)
+		// retString := object.GoStringFromJavaByteArray(ret.([]types.JavaByte))
+		// if retString != thingString {
+		// 	t.Errorf("TestPushPeekPop(jba): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
+		// }
+		// if retString != "ABC" {
+		// 	t.Errorf("TestPushPeekPop(jba): Loop %d. Expected \"ABC\" in a []types.JavaByte returned from pop(), got %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#6 jba ok")
+		// }
+		//
+		// // barray
+		// thing = peek(fr)
+		// thingString = string(thing.([]uint8))
+		// ret = pop(fr)
+		// retString = string(ret.([]uint8))
+		// if retString != thingString {
+		// 	t.Errorf("TestPushPeekPop(barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
+		// }
+		// if retString != "ABC" {
+		// 	t.Errorf("TestPushPeekPop(barray): Loop %d. Expected \"ABC\" in a []uint8 returned from pop(), got %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#5 barray ok")
+		// }
+		//
+		// // &barray
+		// thing = peek(fr)
+		// ret = pop(fr)
+		// if ret != thing {
+		// 	t.Errorf("TestPushPeekPop(&barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
+		// }
+		// retString = string(*ret.(*[]byte))
+		// if retString != "ABC" {
+		// 	t.Errorf("TestPushPeekPop(&barray): Loop %d. Expected \"ABC\" in a *[]uint8 returned from pop(), got %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#4 &barray ok")
+		// }
 
 		// objstr42
 		thing = peek(fr)
@@ -420,7 +419,7 @@ func TestPushPeekPop(t *testing.T) {
 		if ret != thing {
 			t.Errorf("TestPushPeekPop(objstr42): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
 		}
-		retString = object.GoStringFromStringObject(ret.(*object.Object))
+		retString := object.GoStringFromStringObject(frames.GetOpRef(ret))
 		if retString != "42" {
 			t.Errorf("TestPushPeekPop(objstr42): Loop %d. Expected \"42\" in a String object returned from pop(), got %v", ix, ret)
 			break
@@ -435,7 +434,7 @@ func TestPushPeekPop(t *testing.T) {
 		if ret != thing {
 			t.Errorf("TestPushPeekPop(float64): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
 		}
-		if ret.(float64) != 42.0 {
+		if ret.Flt != 42.0 {
 			t.Errorf("TestPushPeekPop(float64): Loop %d. Expected 42.0 in a float64 from pop(), got %v", ix, ret)
 			break
 		}
@@ -449,7 +448,7 @@ func TestPushPeekPop(t *testing.T) {
 		if ret != thing {
 			t.Errorf("TestPushPeekPop(int64): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
 		}
-		if ret.(int64) != 42 {
+		if ret.Int != 42 {
 			t.Errorf("TestPushPeekPop(int64): Loop %d. Expected 42 in an int64 from pop(), got %v", ix, ret)
 			break
 		}
@@ -463,7 +462,7 @@ func TestPushPeekPop(t *testing.T) {
 		if ret != thing {
 			t.Errorf("TestPushPeekPop(nil): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
 		}
-		if ret != nil {
+		if ret.Cat != frames.OpNil {
 			t.Errorf("TestPushPeekPop(nil): Loop %d. Expected nil returned from pop(), got %v", ix, ret)
 			break
 		}
@@ -506,8 +505,8 @@ func TestEmitTraceData(t *testing.T) {
 
 	// Setup loop.
 	objstr42 := object.StringObjectFromGoString("42")
-	barray := []byte{'A', 'B', 'C'}
-	jba := []types.JavaByte{'A', 'B', 'C'}
+	// barray := []byte{'A', 'B', 'C'}
+	// jba := []types.JavaByte{'A', 'B', 'C'}
 	rubbish := "rubbish"
 
 	// EmitTraceData in a loop for 8 different top of stack variables.
@@ -516,7 +515,7 @@ func TestEmitTraceData(t *testing.T) {
 		start := time.Now()
 
 		// rubbish
-		push(fr, object.StringObjectFromGoString(rubbish))
+		push(fr, frames.SetOpRef(object.StringObjectFromGoString(rubbish)))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
 		if !strings.Contains(ret.(string), "String: rubbish") {
@@ -527,42 +526,42 @@ func TestEmitTraceData(t *testing.T) {
 		if flagDeepTracing {
 			t.Log("#7 rubbish ok")
 		}
-
-		// jba
-		push(fr, jba)
-		ret = EmitTraceData(fr)
-		_ = pop(fr)
-		if !strings.Contains(ret.(string), "[]JavaByte: ABC") {
-			t.Errorf("TestEmitTraceData(jba): Loop %d. Expected \"[]JavaByte: ABC\", got: %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#6 jba ok")
-		}
-
-		// barray
-		push(fr, barray)
-		ret = EmitTraceData(fr)
-		_ = pop(fr)
-		if !strings.Contains(ret.(string), "[]byte: ABC") {
-			t.Errorf("TestEmitTraceData(barray): Loop %d. Expected \"[]byte: ABC\", got %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#5 barray ok")
-		}
-
-		// &barray
-		push(fr, &barray)
-		ret = EmitTraceData(fr)
-		_ = pop(fr)
-		if !strings.Contains(ret.(string), "[]byte: ABC") {
-			t.Errorf("TestEmitTraceData(&barray): Loop %d. Expected \"[]byte: ABC\", got: %v", ix, ret)
-			break
-		}
-		if flagDeepTracing {
-			t.Log("#4 &barray ok")
-		}
+		//
+		// // jba
+		// push(fr, jba)
+		// ret = EmitTraceData(fr)
+		// _ = pop(fr)
+		// if !strings.Contains(ret.(string), "[]JavaByte: ABC") {
+		// 	t.Errorf("TestEmitTraceData(jba): Loop %d. Expected \"[]JavaByte: ABC\", got: %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#6 jba ok")
+		// }
+		//
+		// // barray
+		// push(fr, barray)
+		// ret = EmitTraceData(fr)
+		// _ = pop(fr)
+		// if !strings.Contains(ret.(string), "[]byte: ABC") {
+		// 	t.Errorf("TestEmitTraceData(barray): Loop %d. Expected \"[]byte: ABC\", got %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#5 barray ok")
+		// }
+		//
+		// // &barray
+		// push(fr, &barray)
+		// ret = EmitTraceData(fr)
+		// _ = pop(fr)
+		// if !strings.Contains(ret.(string), "[]byte: ABC") {
+		// 	t.Errorf("TestEmitTraceData(&barray): Loop %d. Expected \"[]byte: ABC\", got: %v", ix, ret)
+		// 	break
+		// }
+		// if flagDeepTracing {
+		// 	t.Log("#4 &barray ok")
+		// }
 
 		// objstr42
 		push(fr, objstr42)

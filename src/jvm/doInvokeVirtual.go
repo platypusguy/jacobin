@@ -168,6 +168,10 @@ processMTentry:
 		// Get the reference object.
 		stkElem := fr.OpStack[refObjSlot]
 		refObj := frames.GetOpRef(stkElem)
+		if refObj == nil {
+			return throwInvokevirtualException(fr, excNames.NullPointerException,
+				"Stack reference object is nil: "+fqn)
+		}
 
 		// Get the reference object class name.
 		clNameIdx := refObj.KlassName
@@ -243,11 +247,15 @@ func invokevirtualGfunction(fr *frames.Frame,
 
 	// now get the objectRef (the object whose method we're invoking)
 	popped := pop(fr)
+	objRef := frames.GetOpRef(popped)
+	if objRef == nil {
+		return throwInvokevirtualException(fr, excNames.NullPointerException,
+			"Stack reference object is nil: "+className+"."+methodName+methodType)
+	}
 	params = append(params, popped)
 
 	// DYNAMIC DISPATCH for G-functions:
 	// Check if the object's actual class has an override for this G-function.
-	objRef := frames.GetOpRef(popped)
 	objClassName := object.GoStringFromStringPoolIndex(objRef.KlassName)
 	if objClassName != className {
 		// Try to find a more specific G-function registration.

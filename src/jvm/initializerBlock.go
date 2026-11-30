@@ -136,7 +136,7 @@ func runJavaInitializer(m classloader.MData, k *classloader.Klass, fs *list.List
 
 	// allocate the local variables
 	for j := 0; j < meth.MaxLocals; j++ {
-		f.Locals = append(f.Locals, 0)
+		f.Locals = append(f.Locals, frames.GetOpEmpty())
 	}
 
 	k.Data.ClInit = types.ClInitInProgress
