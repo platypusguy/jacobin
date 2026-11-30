@@ -2305,27 +2305,7 @@ func doGetStatic(fr *frames.Frame, _ int64) int {
 	// (float64, *object.Object, ...) pass through unchanged. The stored
 	// static is never modified: a write-back would race with concurrent
 	// GETSTATIC/PUTSTATIC.
-	switch prevLoaded.Value.(type) {
-	case bool:
-
-		push(fr, frames.SetOpInt64(types.ConvertGoBoolToJavaBool(prevLoaded.Value.(bool))))
-	case byte:
-		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(byte))))
-	case int8:
-		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int8))))
-	case int16:
-		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int16))))
-	case int32:
-		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int32))))
-	case int64:
-		push(fr, frames.SetOpInt64(prevLoaded.Value.(int64)))
-	case float32, float64:
-
-		push(fr, frames.SetOpFloat64(prevLoaded.Value.(float64)))
-	default:
-		push(fr, frames.SetOpRef(prevLoaded.Value.(*object.Object)))
-	}
-	// push(fr, statics.NormalizeForStack(prevLoaded.Value))
+	push(fr, frames.GetOpFromAny(prevLoaded.Value))
 
 	return 3 // 2 for the CP slot + 1 for the next bytecode
 }

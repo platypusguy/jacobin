@@ -6,7 +6,10 @@
 
 package frames
 
-import "jacobin/src/object"
+import (
+	"jacobin/src/object"
+	"jacobin/src/types"
+)
 
 type Operand struct {
 	Int int64          // booleans, integers (8-, 16-, 32-, and 64-bits)
@@ -74,3 +77,29 @@ func GetOpInt16(slot Operand) int16     { return int16(slot.Int) }
 func GetOpInt8(slot Operand) int8       { return int8(slot.Int) }
 func GetOpFloat64(slot Operand) float64 { return slot.Flt }
 func GetOpFloat32(slot Operand) float32 { return float32(slot.Flt) }
+
+// Convert interface{} to Operand
+func GetOpFromAny(it any) Operand {
+	switch it.(type) {
+	case bool:
+		return SetOpInt64(types.ConvertGoBoolToJavaBool(it.(bool)))
+	case byte:
+		return SetOpInt64(int64(it.(byte)))
+	case types.JavaByte:
+		return SetOpInt64(int64(it.(types.JavaByte)))
+	case int16:
+		return SetOpInt64(int64(it.(int16)))
+	case int32:
+		return SetOpInt64(int64(it.(int32)))
+	case int:
+		return SetOpInt64(int64(it.(int)))
+	case int64:
+		return SetOpInt64(it.(int64))
+	case float32:
+		return SetOpFloat32(it.(float32))
+	case float64:
+		return SetOpFloat64(it.(float64))
+	default:
+		return SetOpRef(it.(*object.Object))
+	}
+}

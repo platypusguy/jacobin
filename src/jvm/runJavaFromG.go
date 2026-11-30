@@ -68,7 +68,7 @@ func RunJavaFromG(fs *list.List, clName, methName, methType string, args ...any)
 	f.MethName = methName
 	f.MethType = methType
 	f.AccessFlags = meth.AccessFlags
-	f.Locals = make([]any, 0, meth.MaxLocals)
+	f.Locals = make([]frames.Operand, 0, meth.MaxLocals)
 
 	// Add the Mtable pointer to the class CP.
 	f.CP = meth.Cp
@@ -77,12 +77,12 @@ func RunJavaFromG(fs *list.List, clName, methName, methType string, args ...any)
 
 	// Populate the method's local variables for this frame with args.
 	for k := 0; k < len(args); k++ {
-		f.Locals = append(f.Locals, args[k])
+		f.Locals = append(f.Locals, frames.GetOpFromAny(args[k]))
 	}
 
 	// Allocate the remaining method's local variables.
 	for k := len(args); k < meth.MaxLocals; k++ {
-		f.Locals = append(f.Locals, int64(0))
+		f.Locals = append(f.Locals, frames.GetOpEmpty())
 	}
 
 	// Push the frame onto the frame stack.
