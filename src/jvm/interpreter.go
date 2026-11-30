@@ -2305,7 +2305,27 @@ func doGetStatic(fr *frames.Frame, _ int64) int {
 	// (float64, *object.Object, ...) pass through unchanged. The stored
 	// static is never modified: a write-back would race with concurrent
 	// GETSTATIC/PUTSTATIC.
-	push(fr, statics.NormalizeForStack(prevLoaded.Value))
+	switch prevLoaded.Value.(type) {
+	case bool:
+
+		push(fr, frames.SetOpInt64(types.ConvertGoBoolToJavaBool(prevLoaded.Value.(bool))))
+	case byte:
+		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(byte))))
+	case int8:
+		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int8))))
+	case int16:
+		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int16))))
+	case int32:
+		push(fr, frames.SetOpInt64(int64(prevLoaded.Value.(int32))))
+	case int64:
+		push(fr, frames.SetOpInt64(prevLoaded.Value.(int64)))
+	case float32, float64:
+
+		push(fr, frames.SetOpFloat64(prevLoaded.Value.(float64)))
+	default:
+		push(fr, frames.SetOpRef(prevLoaded.Value.(*object.Object)))
+	}
+	// push(fr, statics.NormalizeForStack(prevLoaded.Value))
 
 	return 3 // 2 for the CP slot + 1 for the next bytecode
 }
@@ -2387,19 +2407,19 @@ func doPutStatic(fr *frames.Frame, _ int64) int {
 	case types.Byte:
 		// Narrow back down to int8 range for storage, even though the
 		// value arrives widened from the uniform 64-bit operand stack.
-		var value int64
-		v := pop(fr)
-		switch v.(type) { // could be passed a byte or an integral type for a value
-		case int64:
-			value = v.(int64)
-		case uint8:
-			value = int64(v.(uint8))
-		case types.JavaByte:
-			value = int64(v.(types.JavaByte))
-		}
+		// var value int64
+		v := pop(fr).Int
+		// switch v.(type) { // could be passed a byte or an integral type for a value
+		// case int64:
+		// 	value = v.(int64)
+		// case uint8:
+		// 	value = int64(v.(uint8))
+		// case types.JavaByte:
+		// 	value = int64(v.(types.JavaByte))
+		// }
 		statics.AddStatic(fieldName, statics.Static{
 			Type:  prevLoaded.Type,
-			Value: value,
+			Value: v,
 		})
 	case types.Float, types.Double:
 		value = pop(fr).Flt
@@ -2597,8 +2617,18 @@ func doPutfield(fr *frames.Frame, _ int64) int {
 	CP.Mutex.RUnlock()
 	fieldName := fullFieldEntry.FldName
 
-	value := pop(fr).Int // the value we're placing in the field
-	ref := pop(fr).Ref   // reference to the object we're updating
+	var value any // the value we're placing in the field
+	val := pop(fr)
+	switch val.Cat {
+	case frames.OpRef:
+		value = val.Ref
+	case frames.OpFloat, frames.OpDouble:
+		value = val.Flt
+	default:
+		value = val.Int
+	}
+	// value := pop(fr).Int
+	ref := pop(fr).Ref // reference to the object we're updating
 
 	// switch ref.(type) {
 	// case *object.Object:
@@ -3163,23 +3193,23 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 
 	var obj *object.Object
 	var objName string
-	switch ref.(type) {
-	case *object.Object:
-		if object.IsNull(ref) { // if ref is null, just carry on
-			return 3
-		} else {
-			obj = (ref).(*object.Object)
-			objName = *(stringPool.GetStringPointer(obj.KlassName))
-		}
-	default: // objectRef must be a reference to an object
-		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-		errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
-		status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
+	// switch ref.(type) {
+	// case *object.Object:
+	if object.IsNull(ref) { // if ref is null, just carry on
+		return 3
+	} else {
+		obj = ref
+		objName = *(stringPool.GetStringPointer(obj.KlassName))
 	}
+	// default: // objectRef must be a reference to an object
+	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+	// 	errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
+	// 	status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// at this point, we know we have a non-nil/non-null pointer to an object;
 	// now, get the class we're casting the object to.

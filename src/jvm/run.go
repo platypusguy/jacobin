@@ -84,7 +84,7 @@ func RunJavaThread(args []any) {
 
 	// Allocate the method's local variables for this frame.
 	for k := 0; k < meth.MaxLocals; k++ {
-		f.Locals = append(f.Locals, int64(0))
+		f.Locals = append(f.Locals, frames.GetOpEmpty())
 	}
 
 	// If this is the program entry point `main(String[] args)`, initialize local 0
@@ -106,7 +106,7 @@ func RunJavaThread(args []any) {
 			}
 		}
 		// Assign to local variable 0
-		f.Locals[0] = strArrayObj
+		f.Locals[0].Ref = strArrayObj
 	} else {
 		// Not the main thread.
 		// Try for a runnable object in the thread's field table.
@@ -116,11 +116,11 @@ func RunJavaThread(args []any) {
 		if ok {
 			// Got a target field (runnable object).
 			// Initialize local 0 with the runnable object so that it can be accessed within the interpreter
-			f.Locals[0] = fld.Fvalue
+			f.Locals[0].Ref = fld.Fvalue.(*object.Object)
 		} else {
 			// Not target field present.
 			// Initialize local 0 with the thread object so that it can be accessed within the interpreter
-			f.Locals[0] = t
+			f.Locals[0].Ref = t
 		}
 	}
 
@@ -277,7 +277,7 @@ func createAndInitNewFrame(
 			// passing in a pointer to an array of references
 			// to objects (lower arrays) regardless of the
 			// lowest level of primitive in the array
-			arg := pop(f).(*object.Object)
+			arg := pop(f).Ref
 			argList = append(argList, arg)
 			continue
 		}
@@ -295,23 +295,24 @@ func createAndInitNewFrame(
 
 		switch primitive { // it's not an array
 		case 'D': // double
-			arg := pop(f).(float64)
+			// arg := pop(f).(float64)
+			arg := pop(f).Flt
 			argList = append(argList, arg)
 		case 'F': // float
-			arg := pop(f).(float64)
+			arg := pop(f).Flt
 			argList = append(argList, arg)
 		case 'B', 'C', 'I', 'S': // byte, char, integer, short
-			arg := pop(f)
-			switch arg.(type) {
-			case int: // the arg should be int64, but is occasionally int. Tracking this down.
-				arg = int64(arg.(int))
-			}
+			arg := pop(f).Int
+			// switch arg.(type) {
+			// case int: // the arg should be int64, but is occasionally int. Tracking this down.
+			// 	arg = int64(arg.(int))
+			// }
 			argList = append(argList, arg)
 		case 'J': // long
-			arg := pop(f).(int64)
+			arg := pop(f).Int
 			argList = append(argList, arg)
 		case 'L': // pointer/reference
-			arg := pop(f) // can't be *Object b/c the arg could be nil, which would panic
+			arg := pop(f).Int // can't be *Object b/c the arg could be nil, which would panic
 			argList = append(argList, arg)
 		default:
 			arg := pop(f)
@@ -331,20 +332,21 @@ func createAndInitNewFrame(
 
 	// allocate the local variables
 	for k := 0; k < lenLocals; k++ {
-		fram.Locals = append(fram.Locals, int64(0))
+		fram.Locals = append(fram.Locals, frames.SetOpInt(0))
 	}
 
 	destLocal := 0
 	if includeObjectRef {
 		// Since includeObjectRef is true, this is a non-static case: invokevirtual, invokespecial, and invokeinterface.
-		obj := pop(f).(*object.Object)
-		fram.Locals[0] = obj
-		fram.Locals = append(fram.Locals, int64(0)) // add the slot taken up by objectRef
-		destLocal = 1                               // The first parameter starts at index 1
-		lenLocals++                                 // There is 1 more local needed
+		// obj := pop(f).Ref
+		fram.Locals[0] = pop(f)
+		fram.Locals = append(fram.Locals, frames.SetOpInt(0)) // add the slot taken up by objectRef
+		destLocal = 1                                         // The first parameter starts at index 1
+		lenLocals++                                           // There is 1 more local needed
 
 		// Lock the instance-object if the method is synchronized.
 		if fram.AccessFlags&classloader.ACC_SYNCHRONIZED > 0 {
+			obj := pop(f).Ref
 			err := obj.ObjLock(int32(fram.Thread))
 			if err != nil {
 				fqn := fram.ClName + "." + fram.MethName + fram.MethType
@@ -378,7 +380,7 @@ func createAndInitNewFrame(
 
 	ptpx := 0
 	for j := lenArgList - 1; j >= 0; j-- {
-		fram.Locals[destLocal] = argList[j]
+		fram.Locals[destLocal] = argList[j].(frames.Operand)
 		switch paramsToPass[ptpx] {
 		case "D", "J":
 			destLocal += 2
@@ -413,6 +415,5 @@ func CkSyncStaticMeth(fram *frames.Frame) error {
 			trace.Trace(traceInfo)
 		}
 	}
-
 	return nil
 }
