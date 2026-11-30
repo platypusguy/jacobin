@@ -1810,73 +1810,75 @@ func doLcmp(fr *frames.Frame, _ int64) int {
 	value2 := pop(fr).Int
 	value1 := pop(fr).Int
 	if value1 == value2 {
-		push(fr, frames.SetOpLong(int64(0)))
+		push(fr, frames.SetOpInt(0))
 	} else if value1 > value2 {
-		push(fr, frames.SetOpLong(int64(1)))
+		push(fr, frames.SetOpInt(1))
 	} else {
-		push(fr, frames.SetOpLong(int64(-1)))
+		push(fr, frames.SetOpInt(-1))
 	}
 	return 1
 }
 
-// 0x95, 0x96 FCMPL, FCMPG float comparison differing only in handling NaN
+// 0x95, 0x96 FCMPL float comparison differing from FCMPG only in handling NaN
 func doFcmpl(fr *frames.Frame, _ int64) int {
 	value2 := float32(pop(fr).Flt)
 	value1 := float32(pop(fr).Flt)
 	if math.IsNaN(float64(value1)) || math.IsNaN(float64(value2)) {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpLong(int64(-1)))
 	} else if value1 > value2 {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 < value2 {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpInt(-1))
 	} else {
-		push(fr, int64(0))
+		push(fr, frames.SetOpInt(0))
 	}
 	return 1
 }
 
+// 0x96 FCMPG float comparison differing from FCMPL only in handling NaN
 func doFcmpg(fr *frames.Frame, _ int64) int {
 	value2 := float32(pop(fr).Flt)
 	value1 := float32(pop(fr).Flt)
 	if math.IsNaN(float64(value1)) || math.IsNaN(float64(value2)) {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 > value2 {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 < value2 {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpInt(-1))
 	} else {
-		push(fr, int64(0))
+		push(fr, frames.SetOpInt(0))
 	}
 	return 1
 }
 
-// 0x97, 0x98 DCMPL, DCMPG double comparison differing only in handling NaN
+// 0x97 DCMPG double comparison differing from DCMPL only in handling NaN
 func doDcmpl(fr *frames.Frame, _ int64) int {
 	value2 := pop(fr).Flt
 	value1 := pop(fr).Flt
 	if math.IsNaN(value1) || math.IsNaN(value2) {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpLong(int64(-1)))
 	} else if value1 > value2 {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 < value2 {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpInt(-1))
 	} else {
-		push(fr, int64(0))
+		push(fr, frames.SetOpInt(0))
 	}
 	return 1
 }
 
+// 0x98 DCMPG double comparison differing from DCMPL only in handling NaN
 func doDcmpg(fr *frames.Frame, _ int64) int {
 	value2 := pop(fr).Flt
 	value1 := pop(fr).Flt
 	if math.IsNaN(value1) || math.IsNaN(value2) {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 > value2 {
-		push(fr, int64(1))
+		push(fr, frames.SetOpInt(1))
 	} else if value1 < value2 {
-		push(fr, int64(-1))
+		push(fr, frames.SetOpInt(-1))
 	} else {
-		push(fr, int64(0))
+		push(fr, frames.SetOpInt(0))
 	}
 	return 1
 }
@@ -2472,19 +2474,19 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 	}
 
 	// Get object reference from stack.
-	ref := pop(fr)
-	switch ref.(type) {
-	case *object.Object:
-		break
-	default:
-		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-		errMsg := fmt.Sprintf("GETFIELD: Invalid type of object ref: %T, fieldName: %s.%s", ref, fr.ClName, fieldName)
-		status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
+	ref := pop(fr).Ref
+	// switch ref.(type) {
+	// case *object.Object:
+	// 	break
+	// default:
+	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+	// 	errMsg := fmt.Sprintf("GETFIELD: Invalid type of object ref: %T, fieldName: %s.%s", ref, fr.ClName, fieldName)
+	// 	status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// Check reference for a nil pointer.
 	if object.IsNull(ref) {
@@ -2497,9 +2499,9 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 	}
 
 	// Extract field.
-	obj := ref.(*object.Object)
+	obj := ref
 	var fieldType string
-	var fieldValue any
+	var fieldValue *object.Object
 
 	obj.ThMutex.RLock()
 	objField, ok := obj.FieldTable[fieldName]
@@ -2526,7 +2528,7 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 		case []byte: // used to occur ... still does?
 			fieldValue = object.StringObjectFromByteArray(objField.Fvalue.([]byte))
 		case *object.Object: // occurs and I don't know why ... correction inserted by Junie on 20260707
-			fieldValue = objField.Fvalue
+			fieldValue = objField.Fvalue.(*object.Object)
 		default: // none of the above --> exception
 			errMsg := fmt.Sprintf("GETFIELD: fieldType = types.StringClassRef; expected fieldValue to be a "+
 				"Java byte array but observed type %T\n", fieldValue)
@@ -2570,15 +2572,15 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 			klassName := "[Ljava/lang/Object;"
 			o.KlassName = stringPool.GetStringIndex(&klassName) // "[Ljava/lang/Object;"
 			fieldValue = o
-		} else {
-			fieldValue = objField.Fvalue
+			// } else {
+			// 	fieldValue = objField.Fvalue
 		}
 	} else { // not an index to the string pool, nor a String pointer with a byte array
 		// The field is another kind of Object.
-		fieldValue = objField.Fvalue
+		fieldValue = objField.Fvalue.(*object.Object)
 	}
 
-	push(fr, fieldValue)
+	push(fr, frames.SetOpRef(fieldValue))
 	return 3 // 2 for CPslot + 1 for next bytecode
 }
 
@@ -2595,26 +2597,26 @@ func doPutfield(fr *frames.Frame, _ int64) int {
 	CP.Mutex.RUnlock()
 	fieldName := fullFieldEntry.FldName
 
-	value := pop(fr) // the value we're placing in the field
-	ref := pop(fr)   // reference to the object we're updating
+	value := pop(fr).Int // the value we're placing in the field
+	ref := pop(fr).Ref   // reference to the object we're updating
 
-	switch ref.(type) {
-	case *object.Object:
-		// Handle the Object after this switch
-	default:
-		// *** unexpected type of ref ***
-		errMsg := fmt.Sprintf("PUTFIELD: Expected an object ref, but observed type %T in "+
-			"location %d in method %s of class %s, previously popped a value(type %T):\n%v\n",
-			ref, fr.PC, fr.MethName, fr.ClName, value, value)
-		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
+	// switch ref.(type) {
+	// case *object.Object:
+	// 	// Handle the Object after this switch
+	// default:
+	// 	// *** unexpected type of ref ***
+	// 	errMsg := fmt.Sprintf("PUTFIELD: Expected an object ref, but observed type %T in "+
+	// 		"location %d in method %s of class %s, previously popped a value(type %T):\n%v\n",
+	// 		ref, fr.PC, fr.MethName, fr.ClName, value, value)
+	// 	status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// Get Object struct.
-	obj := ref.(*object.Object)
+	obj := ref
 
 	// if the value we're inserting is a reference to an array object, we need to modify it
 	// to point directly to the array of primitives, rather than to the array object
@@ -2723,7 +2725,7 @@ func doNew(fr *frames.Frame, _ int64) int {
 		}
 		return RESUME_HERE // caught
 	}
-	push(fr, ref.(*object.Object))
+	push(fr, frames.SetOpRef(ref.(*object.Object)))
 	return 3 // 2 for CPslot + 1 for next bytecode
 }
 
@@ -2747,7 +2749,7 @@ func doNewarray(fr *frames.Frame, _ int64) int {
 	g.ArrayAddressLock.Lock()
 	g.ArrayAddressList.PushFront(arrayPtr)
 	g.ArrayAddressLock.Unlock()
-	push(fr, arrayPtr)
+	push(fr, frames.SetOpRef(arrayPtr))
 	return 2 // 1 for the array type + 1 for next byte
 }
 
@@ -2781,13 +2783,13 @@ func doAnewarray(fr *frames.Frame, _ int64) int {
 	g.ArrayAddressLock.Lock()
 	g.ArrayAddressList.PushFront(arrayPtr)
 	g.ArrayAddressLock.Unlock()
-	push(fr, arrayPtr)
+	push(fr, frames.SetOpRef(arrayPtr))
 	return 3 // 2 for RefTypeSlot + 1 for next bytecode
 }
 
 // 0xBE ARRAYLENGTH get size of an array
 func doArraylength(fr *frames.Frame, _ int64) int {
-	ref := pop(fr) // pointer to the array
+	ref := pop(fr).Ref // pointer to the array
 	if ref == nil {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 		errMsg := "ARRAYLENGTH: Invalid (null) reference to an array"
@@ -2798,84 +2800,85 @@ func doArraylength(fr *frames.Frame, _ int64) int {
 	}
 
 	var size int64
-	switch ref.(type) {
-	// the type of array reference can vary. For many instances,
-	// it will be a pointer to an array object. In other cases,
-	// such as inside Java String class, the actual primitive
-	// array of bytes will be extracted as a field and passed
-	// to this function, so we need to accommodate all types--
-	// hence, the switch on type.
-	case []byte:
-		array := ref.([]uint8)
-		size = int64(len(array))
-	case []types.JavaByte:
-		array := ref.([]types.JavaByte)
-		size = int64(len(array))
-	case []float64:
-		array := ref.([]float64)
-		size = int64(len(array))
-	case []int64:
-		array := ref.([]int64)
-		size = int64(len(array))
-	case *[]byte:
-		array := *ref.(*[]uint8)
-		size = int64(len(array))
-	case *[]types.JavaByte:
-		array := *ref.(*[]types.JavaByte)
-		size = int64(len(array))
-	case []*object.Object:
-		array := ref.([]*object.Object)
-		size = int64(len(array))
-	case *object.Object:
-		r := ref.(*object.Object)
-		if object.IsNull(r) {
-			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-			errMsg := "ARRAYLENGTH: Invalid (null) value for *object.Object"
-			status := exceptions.ThrowEx(excNames.NullPointerException, errMsg, fr)
-			if status != exceptions.Caught {
-				return ERROR_OCCURRED // applies only if in test
-			}
-			return RESUME_HERE // caught
-		}
-		r.ThMutex.RLock()
-		field, ok := r.FieldTable["value"]
-		r.ThMutex.RUnlock()
-		if !ok {
-			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-			errMsg := "ARRAYLENGTH: Value field missing for *object.Object"
-			status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
-			if status != exceptions.Caught {
-				return ERROR_OCCURRED // applies only if in test
-			}
-			return RESUME_HERE // caught
-		}
-		if !strings.HasPrefix(field.Ftype, types.Array) {
-			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-			errMsg := fmt.Sprintf("ARRAYLENGTH: Value field for *object.Object is not an array, got: %s", field.Ftype)
-			status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
-			if status != exceptions.Caught {
-				return ERROR_OCCURRED // applies only if in test
-			}
-			return RESUME_HERE // caught
-		}
-		size = object.ArrayLength(r)
-	default:
+	// switch ref.(type) {
+	// // the type of array reference can vary. For many instances,
+	// // it will be a pointer to an array object. In other cases,
+	// // such as inside Java String class, the actual primitive
+	// // array of bytes will be extracted as a field and passed
+	// // to this function, so we need to accommodate all types--
+	// // hence, the switch on type.
+	// case []byte:
+	// 	array := ref.([]uint8)
+	// 	size = int64(len(array))
+	// case []types.JavaByte:
+	// 	array := ref.([]types.JavaByte)
+	// 	size = int64(len(array))
+	// case []float64:
+	// 	array := ref.([]float64)
+	// 	size = int64(len(array))
+	// case []int64:
+	// 	array := ref.([]int64)
+	// 	size = int64(len(array))
+	// case *[]byte:
+	// 	array := *ref.(*[]uint8)
+	// 	size = int64(len(array))
+	// case *[]types.JavaByte:
+	// 	array := *ref.(*[]types.JavaByte)
+	// 	size = int64(len(array))
+	// case []*object.Object:
+	// 	array := ref.([]*object.Object)
+	// 	size = int64(len(array))
+	// case *object.Object:
+	// 	r := ref.(*object.Object)
+	r := ref
+	if object.IsNull(r) {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-		errMsg := fmt.Sprintf("ARRAYLENGTH: Invalid ref.(type): %T", ref)
-		status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
+		errMsg := "ARRAYLENGTH: Invalid (null) value for *object.Object"
+		status := exceptions.ThrowEx(excNames.NullPointerException, errMsg, fr)
 		if status != exceptions.Caught {
 			return ERROR_OCCURRED // applies only if in test
 		}
 		return RESUME_HERE // caught
 	}
-	push(fr, size)
+	r.ThMutex.RLock()
+	field, ok := r.FieldTable["value"]
+	r.ThMutex.RUnlock()
+	if !ok {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := "ARRAYLENGTH: Value field missing for *object.Object"
+		status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+	if !strings.HasPrefix(field.Ftype, types.Array) {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("ARRAYLENGTH: Value field for *object.Object is not an array, got: %s", field.Ftype)
+		status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+	size = object.ArrayLength(r)
+	// default:
+	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+	// 	errMsg := fmt.Sprintf("ARRAYLENGTH: Invalid ref.(type): %T", ref)
+	// 	status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
+	push(fr, frames.SetOpInt64(size))
 	return 1
 }
 
 // 0xBF ATHROW throw an exception
 func doAthrow(fr *frames.Frame, _ int64) int {
 	// objRef points to an instance of the error/exception class that's being thrown
-	objectRef := pop(fr).(*object.Object)
+	objectRef := pop(fr).Ref
 	if object.IsNull(objectRef) {
 		errMsg := "ATHROW: Invalid (null) reference to an exception/error class to throw"
 		status := exceptions.ThrowEx(excNames.NullPointerException, errMsg, fr)
@@ -3015,7 +3018,7 @@ func doAthrow(fr *frames.Frame, _ int64) int {
 			var wframe = listElem.Value.(*frames.Frame)
 			if wframe == catchFrame {
 				wframe.TOS = -1
-				push(wframe, objectRef)
+				push(wframe, frames.SetOpRef(objectRef))
 				wframe.PC = handlerBytecode
 				return 0
 			}
@@ -3048,30 +3051,30 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	// Because doCheckcast() uses the same middle logic as doInstanceof(),
 	// any change here should probably be made to doInstanceof() and vice versa
 
-	ref := peek(fr) // peek b/c the objectRef is *not* removed from the op stack
-	if ref == nil { // if ref is nil, just carry on
+	ref := peek(fr).Ref // peek b/c the objectRef is *not* removed from the op stack
+	if ref == nil {     // if ref is nil, just carry on
 		return 3 // move past two bytes pointing to comp object + 1 for next bytecode
 	}
 
 	var obj *object.Object
 	var objName string
-	switch ref.(type) {
-	case *object.Object:
-		if object.IsNull(ref) { // if ref is null, just carry on
-			return 3
-		} else {
-			obj = (ref).(*object.Object)
-			objName = *(stringPool.GetStringPointer(obj.KlassName))
-		}
-	default: // objectRef must be a reference to an object
-		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-		errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
-		status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
+	// switch ref.(type) {
+	// case *object.Object:
+	if object.IsNull(ref) { // if ref is null, just carry on
+		return 3
+	} else {
+		obj = ref
+		objName = *(stringPool.GetStringPointer(obj.KlassName))
 	}
+	// default: // objectRef must be a reference to an object
+	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+	// 	errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
+	// 	status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// at this point, we know we have a non-nil/non-null pointer to an object;
 	// now, get the class we're casting the object to.
@@ -3115,9 +3118,9 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	case types.Interface:
 		checkcastStatus = checkcastInterface(obj, targetClassName)
 		if checkcastStatus {
-			stObj := pop(fr).(*object.Object)
+			stObj := pop(fr).Ref
 			stObj.KlassName = object.StringPoolIndexFromGoString(targetClassName)
-			push(fr, stObj)
+			push(fr, frames.SetOpRef(stObj))
 		}
 	default:
 		errMsg := fmt.Sprintf("CHECKCAST: expected to verify class or interface, but got: %s", objClassType)
@@ -3149,12 +3152,12 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 	//
 	// Because doInstanceof() uses the same middle logic as doCheckcast(),
 	// any change here should probably be made to doCheckcast() and vice versa.
-	ref := pop(fr)
+	ref := pop(fr).Ref
 	if ref == nil || object.IsNull(ref) {
 		if globals.TraceVerbose {
 			trace.Trace("INSTANCEOF: null reference -> false")
 		}
-		push(fr, types.JavaBoolFalse)
+		push(fr, frames.SetOpInt64(types.JavaBoolFalse))
 		return 3 // 2 bytes for CP index + 1 for next bytecode
 	}
 
@@ -3230,12 +3233,12 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 		if globals.TraceVerbose {
 			trace.Trace("INSTANCEOF: result = true")
 		}
-		push(fr, types.JavaBoolTrue)
+		push(fr, frames.SetOpInt64(types.JavaBoolTrue))
 	} else {
 		if globals.TraceVerbose {
 			trace.Trace("INSTANCEOF: result = false")
 		}
-		push(fr, types.JavaBoolFalse)
+		push(fr, frames.SetOpInt64(types.JavaBoolFalse))
 	}
 
 	return 3 // 2 bytes for CP slot + 1 for next byte
@@ -3256,15 +3259,15 @@ func doMonitorenter(fr *frames.Frame, _ int64) int {
 	}
 
 	// Get object reference from stack.
-	obj, ok := pop(fr).(*object.Object)
-	if !ok {
-		errMsg := fmt.Sprintf("MONITORENTRY: expected an object but encountered: %v", obj)
-		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
+	obj := pop(fr).Ref
+	// if !ok {
+	// 	errMsg := fmt.Sprintf("MONITORENTRY: expected an object but encountered: %v", obj)
+	// 	status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// DEBUG if configured to do so.
 	if mtrdebug {
@@ -3322,15 +3325,15 @@ func doMonitorexit(fr *frames.Frame, _ int64) int {
 	}
 
 	// Get object reference from stack.
-	obj, ok := pop(fr).(*object.Object)
-	if !ok {
-		errMsg := fmt.Sprintf("MONITOREXIT: expected an object but encountered: %v", obj)
-		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
+	obj := pop(fr).Ref
+	// if !ok {
+	// 	errMsg := fmt.Sprintf("MONITOREXIT: expected an object but encountered: %v", obj)
+	// 	status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+	// 	if status != exceptions.Caught {
+	// 		return ERROR_OCCURRED // applies only if in test
+	// 	}
+	// 	return RESUME_HERE // caught
+	// }
 
 	// DEBUG if configured to do so.
 	if mtrdebug {
@@ -3518,16 +3521,16 @@ func doMultinewarray(fr *frames.Frame, _ int64) int {
 			actualArray[i], _ = object.Make2DimArray(dimSizes[1],
 				dimSizes[2], arrayType)
 		}
-		push(fr, multiArr)
+		push(fr, frames.SetOpRef(multiArr))
 
 	} else if len(dimSizes) == 2 { // 2-dim array is a special, trivial case
 		multiArr, _ := object.Make2DimArray(dimSizes[0], dimSizes[1], arrayType)
-		push(fr, multiArr)
+		push(fr, frames.SetOpRef(multiArr))
 		// It's possible due to a zero-length dimension, that we
 		// need to create a single-dimension array.
 	} else if len(dimSizes) == 1 {
 		oneDimArr := object.Make1DimArray(arrayType, dimSizes[0])
-		push(fr, oneDimArr)
+		push(fr, frames.SetOpRef(oneDimArr))
 
 	}
 	return 4 // 2 for CPslot + 1 for dimensions + 1 for next bytecode
@@ -3567,7 +3570,7 @@ func doGotow(fr *frames.Frame, _ int64) int {
 func doJsrw(fr *frames.Frame, _ int64) int {
 	jumpTo := types.FourBytesToInt64(
 		fr.Meth[fr.PC+1], fr.Meth[fr.PC+2], fr.Meth[fr.PC+3], fr.Meth[fr.PC+4])
-	push(fr, jumpTo) // JSR and JSR_W both push the jump offset and jump to it
+	push(fr, frames.SetOpInt64(jumpTo)) // JSR and JSR_W both push the jump offset and jump to it
 	return int(jumpTo)
 }
 
@@ -3630,16 +3633,17 @@ func ldc(fr *frames.Frame, width int) int {
 	// if no error
 	switch CPe.RetType {
 	case classloader.IS_INT64:
-		push(fr, CPe.IntVal)
+		push(fr, frames.SetOpInt64(CPe.IntVal))
 	case classloader.IS_FLOAT64:
-		push(fr, CPe.FloatVal)
+		push(fr, frames.SetOpFloat64(CPe.FloatVal))
 	case classloader.IS_STRUCT_ADDR:
-		push(fr, CPe.AddrVal)
+		// push(fr, CPe.AddrVal)
+		fmt.Fprintln(os.Stderr, "LDC: struct addr -- needs to be handled within new OpStack")
 	case classloader.IS_STRING_ADDR: // returns a string object whose "value" field is a byte array
 		// Watch out for the special 0xC0 0x80 sequence of bytes.
 		mutf8 := util.DecodeModifiedUTF8([]byte(*CPe.StringVal))
 		stringAddr := object.StringObjectFromGoString(string(mutf8))
-		push(fr, stringAddr)
+		push(fr, frames.SetOpRef(stringAddr))
 	case classloader.IS_CLASS_REF:
 		// Loading a class reference via LDC is always a push of a reference to
 		// the java/lang/Class instance for the given class.
@@ -3656,7 +3660,7 @@ func ldc(fr *frames.Frame, width int) int {
 		}
 		// every loaded class has a corresponding java/lang/Class instance
 		cl := classloader.MethAreaFetch(className)
-		push(fr, cl.Data.ClassObject)
+		push(fr, frames.SetOpRef(cl.Data.ClassObject))
 	}
 
 	if width == 1 {
@@ -3667,12 +3671,12 @@ func ldc(fr *frames.Frame, width int) int {
 }
 
 func pushInt(fr *frames.Frame, intToPush int64) int {
-	push(fr, intToPush)
+	push(fr, frames.SetOpInt64(intToPush))
 	return 1
 }
 
 func pushFloat(fr *frames.Frame, intToPush int64) int {
-	push(fr, float64(intToPush))
+	push(fr, frames.SetOpFloat64(float64(intToPush)))
 	return 1
 }
 
@@ -3682,8 +3686,10 @@ func store(fr *frames.Frame, local int64) int {
 }
 
 func storeInt(fr *frames.Frame, local int64) int {
+	// TODO: Determine whether this function is still needed, given JACOBIN-1018
 	// because we could be storing a byte, boolean, short, etc.
 	// we must convert the interface to an int64.
-	fr.Locals[local] = convertInterfaceToInt64(pop(fr))
+	// fr.Locals[local] = convertInterfaceToInt64(pop(fr).Int)
+	fr.Locals[local] = frames.SetOpInt64(pop(fr).Int)
 	return 1
 }
