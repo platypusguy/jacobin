@@ -39,6 +39,10 @@ func adNewFrame(opcode byte) *frames.Frame {
 	return fr
 }
 
+func newFrame(opcode byte) *frames.Frame {
+	return adNewFrame(opcode)
+}
+
 func adRunFrame(fr *frames.Frame) *list.List {
 	fs := frames.CreateFrameStack()
 	fs.PushFront(fr)

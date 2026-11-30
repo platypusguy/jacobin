@@ -2412,8 +2412,10 @@ func doPutStatic(fr *frames.Frame, _ int64) int {
 		// if it's not a primitive or a pointer to a class,
 		// then it should be a pointer to an object or to
 		// a loaded class or an *os.File
-		value = pop(fr)
-		if value == nil {
+		op := pop(fr)
+		if op.Ref != nil {
+			value = op.Ref
+		} else {
 			value = object.Null
 		}
 		switch value.(type) {
