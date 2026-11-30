@@ -43,23 +43,24 @@ func TestSubtractFloat64(t *testing.T) {
 // ---------- CkSyncStaticMeth ----------
 
 func TestCkSyncStaticMeth_NotSynchronized(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
 
-	fram := frames.CreateFrame(2)
-	fram.ClName = "SomeClass"
-	fram.AccessFlags = 0 // not synchronized
+	frame := frames.CreateFrame(2)
+	frame.ClName = "SomeClass"
+	frame.AccessFlags = 0 // not synchronized
 
-	err := CkSyncStaticMeth(fram)
+	err := CkSyncStaticMeth(frame)
 	if err != nil {
 		t.Errorf("expected nil error, got %v", err)
 	}
-	if fram.ObjSync != nil {
-		t.Errorf("expected ObjSync to remain nil, got %v", fram.ObjSync)
+	if frame.ObjSync != nil {
+		t.Errorf("expected ObjSync to remain nil, got %v", frame.ObjSync)
 	}
 }
 
 func TestCkSyncStaticMeth_Synchronized_Success(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
 	classloader.InitMethodArea()
 
 	className := "TestCkSyncStaticMethClass"
@@ -76,16 +77,16 @@ func TestCkSyncStaticMeth_Synchronized_Success(t *testing.T) {
 	}
 	classloader.MethAreaInsert(className, k)
 
-	fram := frames.CreateFrame(2)
-	fram.ClName = className
-	fram.AccessFlags = classloader.ACC_SYNCHRONIZED
-	fram.Thread = 1
+	frame := frames.CreateFrame(2)
+	frame.ClName = className
+	frame.AccessFlags = classloader.ACC_SYNCHRONIZED
+	frame.Thread = 1
 
-	err := CkSyncStaticMeth(fram)
+	err := CkSyncStaticMeth(frame)
 	if err != nil {
 		t.Fatalf("expected nil error, got %v", err)
 	}
-	if fram.ObjSync != classObj {
+	if frame.ObjSync != classObj {
 		t.Errorf("expected ObjSync to point to the class object")
 	}
 
@@ -111,90 +112,97 @@ func buildJmEntry(accessFlags, maxStack, maxLocals int) *classloader.JmEntry {
 }
 
 func TestCreateAndInitNewFrame_StaticNoParams(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
 
-	m := buildJmEntry(0, 2, 0)
+	jme := buildJmEntry(0, 2, 0)
 
-	curr := frames.CreateFrame(2)
-	curr.Thread = 0
-	curr.FrameStack = frames.CreateFrameStack()
+	curFr := frames.CreateFrame(2)
+	curFr.Thread = 0
+	curFr.FrameStack = frames.CreateFrameStack()
 
-	fram, err := createAndInitNewFrame("SomeClass", "someMethod", "()V", m, false, curr)
+	newFr, err := createAndInitNewFrame("SomeClass", "someMethod", "()V", jme, false, curFr)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fram.ClName != "SomeClass" || fram.MethName != "someMethod" || fram.MethType != "()V" {
-		t.Errorf("frame fields not set as expected: %+v", fram)
+	if newFr.ClName != "SomeClass" || newFr.MethName != "someMethod" || newFr.MethType != "()V" {
+		t.Errorf("frame fields not set as expected: %+v", newFr)
 	}
-	if fram.TOS != -1 {
-		t.Errorf("expected TOS = -1, got %d", fram.TOS)
+	if newFr.TOS != -1 {
+		t.Errorf("expected TOS = -1, got %d", newFr.TOS)
 	}
 }
 
 func TestCreateAndInitNewFrame_StaticWithIntParams(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
 
-	m := buildJmEntry(0, 4, 0)
+	elem5 := frames.SetOpInt64(5)
+	elem10 := frames.SetOpInt64(10)
+	jme := buildJmEntry(0, 4, 0)
 
-	curr := frames.CreateFrame(4)
-	curr.Thread = 0
-	curr.FrameStack = frames.CreateFrameStack()
+	curFr := frames.CreateFrame(4)
+	curFr.Thread = 0
+	curFr.FrameStack = frames.CreateFrameStack()
 	// push two ints, in reverse order (as the interpreter would prior to invocation)
-	push(curr, int64(5))
-	push(curr, int64(10))
+	push(curFr, elem5)
+	push(curFr, elem10)
 
-	fram, err := createAndInitNewFrame("SomeClass", "addTwo", "(II)I", m, false, curr)
+	newFr, err := createAndInitNewFrame("SomeClass", "addTwo", "(II)I", jme, false, curFr)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(fram.Locals) < 2 {
-		t.Fatalf("expected at least 2 locals, got %d", len(fram.Locals))
+	if len(newFr.Locals) < 2 {
+		t.Fatalf("expected at least 2 locals, got %d", len(newFr.Locals))
 	}
-	if fram.Locals[0] != int64(5) || fram.Locals[1] != int64(10) {
-		t.Errorf("expected locals[0]=5, locals[1]=10, got %v, %v", fram.Locals[0], fram.Locals[1])
+	if frames.GetOpInt(newFr.Locals[0]) != 5 || frames.GetOpInt(newFr.Locals[1]) != 10 {
+		t.Errorf("expected locals[0]=5, locals[1]=10, got %v, %v", newFr.Locals[0], newFr.Locals[1])
 	}
 }
 
 func TestCreateAndInitNewFrame_NonStaticWithObjectRef(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
 
-	m := buildJmEntry(0, 4, 0)
+	jme := buildJmEntry(0, 4, 0)
 
-	curr := frames.CreateFrame(4)
-	curr.Thread = 0
-	curr.FrameStack = frames.CreateFrameStack()
+	curFr := frames.CreateFrame(4)
+	curFr.Thread = 0
+	curFr.FrameStack = frames.CreateFrameStack()
 
 	className := "SomeInstanceClass"
 	obj := object.MakeEmptyObjectWithClassName(&className)
-	push(curr, obj) // the "this" reference, popped first since includeObjectRef=true
+	push(curFr, frames.SetOpRef(obj)) // the "this" reference, popped first since includeObjectRef=true
 
-	fram, err := createAndInitNewFrame(className, "instMethod", "()V", m, true, curr)
+	newFr, err := createAndInitNewFrame(className, "instMethod", "()V", jme, true, curFr)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("unexpected createAndInitNewFrame error: %v", err)
 	}
-	if fram.Locals[0] != obj {
+	obj2 := frames.GetOpRef(newFr.Locals[0])
+	if obj2.KlassName != obj.KlassName {
 		t.Errorf("expected locals[0] to be the popped object reference")
 	}
 }
 
 func TestCreateAndInitNewFrame_NonStaticSynchronized_LocksObject(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
 
-	m := buildJmEntry(classloader.ACC_SYNCHRONIZED, 4, 0)
+	jme := buildJmEntry(classloader.ACC_SYNCHRONIZED, 4, 0)
 
-	curr := frames.CreateFrame(4)
-	curr.Thread = 2
-	curr.FrameStack = frames.CreateFrameStack()
+	curFr := frames.CreateFrame(4)
+	curFr.Thread = 2
+	curFr.FrameStack = frames.CreateFrameStack()
 
 	className := "SyncInstanceClass"
 	obj := object.MakeEmptyObjectWithClassName(&className)
-	push(curr, obj)
+	push(curFr, frames.SetOpRef(obj))
 
-	fram, err := createAndInitNewFrame(className, "syncMethod", "()V", m, true, curr)
+	newFr, err := createAndInitNewFrame(className, "syncMethod", "()V", jme, true, curFr)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fram.ObjSync != obj {
+	if newFr.ObjSync != obj {
 		t.Errorf("expected ObjSync to be set to the instance object")
 	}
 	if obj.GetMonitorOwner() != 2 {
@@ -205,7 +213,7 @@ func TestCreateAndInitNewFrame_NonStaticSynchronized_LocksObject(t *testing.T) {
 }
 
 func TestCreateAndInitNewFrame_StaticSynchronized_ReturnsError(t *testing.T) {
-	testutil.UTinit(t)
+	globals.InitGlobals("test")
 	classloader.InitMethodArea()
 	// Note: no class registered in the method area under this name, so
 	// CkSyncStaticMeth's MethAreaFetch will return nil, and dereferencing
@@ -218,17 +226,17 @@ func TestCreateAndInitNewFrame_StaticSynchronized_ReturnsError(t *testing.T) {
 	k := &classloader.Klass{Status: 'L', Loader: "bootstrap", Data: kd}
 	classloader.MethAreaInsert(className, k)
 
-	m := buildJmEntry(classloader.ACC_SYNCHRONIZED, 2, 0)
+	mje := buildJmEntry(classloader.ACC_SYNCHRONIZED, 2, 0)
 
-	curr := frames.CreateFrame(2)
-	curr.Thread = 3
-	curr.FrameStack = frames.CreateFrameStack()
+	curFr := frames.CreateFrame(2)
+	curFr.Thread = 3
+	curFr.FrameStack = frames.CreateFrameStack()
 
-	fram, err := createAndInitNewFrame(className, "staticSyncMethod", "()V", m, false, curr)
+	newFr, err := createAndInitNewFrame(className, "staticSyncMethod", "()V", mje, false, curFr)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fram.ObjSync != classObj {
+	if newFr.ObjSync != classObj {
 		t.Errorf("expected ObjSync to be the class object")
 	}
 	if classObj.GetMonitorOwner() != 3 {

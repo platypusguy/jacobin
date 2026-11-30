@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/globals"
+	"jacobin/src/object"
 	"jacobin/src/types"
 	"os"
 	"runtime/debug"
@@ -106,16 +107,40 @@ func PreloadStatics() {
 // LoadProgramStatics loads static fields that the JVM expects to have
 // loaded as execution begins.
 func LoadProgramStatics() {
-	// No idea why assertions are disabled in Hotspot!!
-	_ = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolTrue})
-	// Add System in out err to statics.
-	_ = AddStatic("java/lang/System.in", Static{Type: "GS", Value: os.Stdin})
-	_ = AddStatic("java/lang/System.err", Static{Type: "GS", Value: os.Stderr})
-	_ = AddStatic("java/lang/System.out", Static{Type: "GS", Value: os.Stdout})
+	var err error
+
+	// Sort out assertions.
+	if globals.GetGlobalRef().StrictJDK {
+		// No idea why assertions are disabled in Hotspot!!
+		err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolTrue})
+	} else {
+		// Default: allow assertions
+		err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolFalse})
+	}
+	if err != nil {
+		panic(err)
+	}
+
+	// Add System in, out, and err to statics.
+	obj := object.MakeOneFieldObject(types.ClassNameFileInputStream, "value", types.FileHandle, os.Stdin)
+	err = AddStatic("java/lang/System.in", Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		panic(err)
+	}
+	obj = object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.FileHandle, os.Stdout)
+	err = AddStatic("java/lang/System.out", Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		panic(err)
+	}
+	obj = object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.FileHandle, os.Stderr)
+	err = AddStatic("java/lang/System.err", Static{Type: types.Ref, Value: obj})
+	if err != nil {
+		panic(err)
+	}
 
 }
 
-// LoadStaticsString loads the statics from java/lang/String directly
+// LoadStaticsString - loads the statics from java/lang/String directly
 // into the Statics table as part of the setup operations of Jacobin.
 // This is done primarily for speed.
 func LoadStaticsString() {
@@ -140,7 +165,7 @@ func LoadStaticsString() {
 		Static{Type: types.Ref, Value: nil})
 }
 
-// GetStaticValue: Given the class name and field name,
+// GetStaticValue - Given the class name and field name,
 // return the field contents.
 // If successful, return the field value and a nil error;
 // Else (error), return errors.New(errMsg).
@@ -162,7 +187,7 @@ func GetStaticValue(className string, fieldName string) any {
 	return NormalizeForStack(prevLoaded.Value)
 }
 
-// Query a static value.
+// QueryStatic - retrieve a static value.
 // Returns the value (if present) and a boolean indicating whether the value was found.
 func QueryStatic(className string, fieldName string) (Static, bool) {
 

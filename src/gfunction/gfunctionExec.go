@@ -14,6 +14,7 @@ import (
 	"jacobin/src/exceptions"
 	"jacobin/src/frames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"slices"
@@ -130,6 +131,9 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	// Get method type which has a one-character terminator indicating the returned value type.
 	methodType := *(stringPool.GetStringPointer(mt.MethType))
 	expectedCat := methodType[len(methodType)-1]
+	if expectedCat == ';' { // Of the form L...; ?
+		expectedCat = frames.OpRef // yes
+	}
 
 	// Validate nil value or lack thereof.
 	if retAny == nil {
@@ -164,6 +168,8 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 		return frames.SetOpFloat(flt)
 	case frames.OpDouble:
 		return frames.SetOpDouble(retAny.(float64))
+	case frames.OpRef:
+		return frames.SetOpRef(retAny.(*object.Object))
 	default:
 		errMsg := mkGErrMsg(fr, mt, threadName, "illegal expected return value spec in FQN")
 		return errors.New(errMsg)
