@@ -2524,7 +2524,14 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 		push(fr, frames.SetOpBool(objField.Fvalue.(int64)))
 		return 3
 	case types.Byte:
-		push(fr, frames.SetOpByte(int8(objField.Fvalue.(int64))))
+		var b int8
+		switch v := objField.Fvalue.(type) {
+		case int64:
+			b = int8(v)
+		case types.JavaByte:
+			b = v
+		}
+		push(fr, frames.SetOpByte(b))
 		return 3
 	case types.Char:
 		push(fr, frames.SetOpChar(uint16(objField.Fvalue.(int64))))
