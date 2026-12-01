@@ -706,7 +706,9 @@ func TestBcFL_GetfieldPrimitives(t *testing.T) {
 		{types.Long, int64(1 << 40), frames.SetOpLong(1 << 40)},
 		{types.Float, float64(1.25), frames.SetOpFloat(1.25)},
 		{types.Double, float64(2.5), frames.SetOpDouble(2.5)},
+		{types.Byte, types.JavaByte(0), frames.SetOpByte(0)},
 	} {
+
 		t.Run(tc.typ, func(t *testing.T) {
 			fr := flFieldFrame(opcodes.GETFIELD, "test/fl/Fields", "value", tc.typ)
 			obj := object.MakeEmptyObject()
