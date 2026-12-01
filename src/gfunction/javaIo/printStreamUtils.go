@@ -31,9 +31,11 @@ func resolveWriter(arg any, depth int) (io.Writer, bool) {
 	}
 
 	// 1. Go writer stored directly (System.out, System.err, file streams, test pipes).
-	if fld, ok := obj.FieldTable["value"]; ok && fld.Fvalue != nil {
-		if writer, ok := fld.Fvalue.(io.Writer); ok {
-			return writer, true
+	for _, name := range []string{"value", ghelpers.FileHandle} {
+		if fld, ok := obj.FieldTable[name]; ok && fld.Fvalue != nil {
+			if writer, ok := fld.Fvalue.(io.Writer); ok {
+				return writer, true
+			}
 		}
 	}
 
@@ -50,6 +52,9 @@ func resolveWriter(arg any, depth int) (io.Writer, bool) {
 
 	// 3. PrintStream(OutputStream): follow the wrapped stream.
 	if fld, ok := obj.FieldTable["value"]; ok && fld.Fvalue != nil {
+		return resolveWriter(fld.Fvalue, depth+1)
+	}
+	if fld, ok := obj.FieldTable["out"]; ok && fld.Fvalue != nil {
 		return resolveWriter(fld.Fvalue, depth+1)
 	}
 

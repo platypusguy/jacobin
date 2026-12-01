@@ -1,5 +1,3 @@
-//go:build ignore
-
 package javaIo
 
 import (
@@ -38,19 +36,25 @@ func (writer failingWriter) Write([]byte) (int, error) {
 	return 0, writer.err
 }
 
+func printStreamReceiver(writer io.Writer) *object.Object {
+	obj := object.MakeEmptyObject()
+	obj.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: writer}
+	return obj
+}
+
 func TestPrintStreamPrintlnFunctions(t *testing.T) {
 	buf := new(bytes.Buffer)
 
 	// println()
 	buf.Reset()
-	PrintlnV([]any{buf})
+	PrintlnV([]any{printStreamReceiver(buf)})
 	if got := buf.String(); got != "\n" {
 		t.Errorf("PrintlnV() = %q; want newline", got)
 	}
 
 	// println(String)
 	buf.Reset()
-	PrintlnString([]any{buf, makeStringObject("hello")})
+	PrintlnString([]any{printStreamReceiver(buf), makeStringObject("hello")})
 	if got := buf.String(); got != "hello\n" {
 		t.Errorf("PrintlnString() = %q; want 'hello\\n'", got)
 	}
@@ -58,7 +62,7 @@ func TestPrintStreamPrintlnFunctions(t *testing.T) {
 	// println(byte), println(int), println(short) all use PrintlnBIS
 	for _, val := range []int64{65, -1, 0} {
 		buf.Reset()
-		PrintlnBIS([]any{buf, val})
+		PrintlnBIS([]any{printStreamReceiver(buf), val})
 		want := strconv.FormatInt(val, 10) + "\n"
 		if got := buf.String(); got != want && val != 65 {
 			// Actually, PrintlnBIS uses fmt.Fprintln on int64 so the output is a decimal string plus newline
@@ -71,40 +75,40 @@ func TestPrintStreamPrintlnFunctions(t *testing.T) {
 
 	// println(boolean)
 	buf.Reset()
-	PrintlnBoolean([]any{buf, int64(1)})
+	PrintlnBoolean([]any{printStreamReceiver(buf), int64(1)})
 	if got := buf.String(); got != "true\n" {
 		t.Errorf("PrintlnBoolean(true) = %q; want 'true\\n'", got)
 	}
 	buf.Reset()
-	PrintlnBoolean([]any{buf, int64(0)})
+	PrintlnBoolean([]any{printStreamReceiver(buf), int64(0)})
 	if got := buf.String(); got != "false\n" {
 		t.Errorf("PrintlnBoolean(false) = %q; want 'false\\n'", got)
 	}
 
 	// println(long)
 	buf.Reset()
-	PrintlnLong([]any{buf, int64(1234567890)})
+	PrintlnLong([]any{printStreamReceiver(buf), int64(1234567890)})
 	if got := buf.String(); got != "1234567890\n" {
 		t.Errorf("PrintlnLong() = %q; want '1234567890\\n'", got)
 	}
 
 	// println(double)
 	buf.Reset()
-	PrintlnDouble([]any{buf, 3.1415926535})
+	PrintlnDouble([]any{printStreamReceiver(buf), 3.1415926535})
 	if got := buf.String(); got != "3.1415926535\n" {
 		t.Errorf("PrintlnDouble() = %q; want '3.1415926535\\n'", got)
 	}
 
 	// println(float)
 	buf.Reset()
-	PrintlnFloat([]any{buf, 2.71828})
+	PrintlnFloat([]any{printStreamReceiver(buf), 2.71828})
 	if got := buf.String(); got != "2.71828\n" {
 		t.Errorf("PrintlnFloat() = %q; want '2.71828\\n'", got)
 	}
 
 	// println(char)
 	buf.Reset()
-	PrintlnChar([]any{buf, int64('Z')})
+	PrintlnChar([]any{printStreamReceiver(buf), int64('Z')})
 	if got := buf.String(); got != "Z\n" {
 		t.Errorf("PrintlnChar() = %q; want 'Z\\n'", got)
 	}
@@ -115,7 +119,7 @@ func TestPrintStreamPrintFunctions(t *testing.T) {
 
 	// print(String)
 	buf.Reset()
-	PrintString([]any{buf, makeStringObject("test string")})
+	PrintString([]any{printStreamReceiver(buf), makeStringObject("test string")})
 	if got := buf.String(); got != "test string" {
 		t.Errorf("PrintString() = %q; want 'test string'", got)
 	}
@@ -123,7 +127,7 @@ func TestPrintStreamPrintFunctions(t *testing.T) {
 	// print(byte), print(int), print(short) use PrintBIS
 	for _, val := range []int64{65, -2, 0} {
 		buf.Reset()
-		PrintBIS([]any{buf, val})
+		PrintBIS([]any{printStreamReceiver(buf), val})
 		want := strconv.FormatInt(val, 10)
 		if got := buf.String(); got != want {
 			t.Errorf("PrintBIS(%d) = %q; want %q", val, got, want)
@@ -132,40 +136,40 @@ func TestPrintStreamPrintFunctions(t *testing.T) {
 
 	// print(boolean)
 	buf.Reset()
-	PrintBoolean([]any{buf, int64(1)})
+	PrintBoolean([]any{printStreamReceiver(buf), int64(1)})
 	if got := buf.String(); got != "true" {
 		t.Errorf("PrintBoolean(true) = %q; want 'true'", got)
 	}
 	buf.Reset()
-	PrintBoolean([]any{buf, int64(0)})
+	PrintBoolean([]any{printStreamReceiver(buf), int64(0)})
 	if got := buf.String(); got != "false" {
 		t.Errorf("PrintBoolean(false) = %q; want 'false'", got)
 	}
 
 	// print(long)
 	buf.Reset()
-	PrintLong([]any{buf, int64(9876543210)})
+	PrintLong([]any{printStreamReceiver(buf), int64(9876543210)})
 	if got := buf.String(); got != "9876543210" {
 		t.Errorf("PrintLong() = %q; want '9876543210'", got)
 	}
 
 	// print(double)
 	buf.Reset()
-	PrintDouble([]any{buf, 6.62607015})
+	PrintDouble([]any{printStreamReceiver(buf), 6.62607015})
 	if got := buf.String(); got != "6.62607015" {
 		t.Errorf("PrintDouble() = %q; want '6.62607015'", got)
 	}
 
 	// print(float)
 	buf.Reset()
-	PrintFloat([]any{buf, 1.41421})
+	PrintFloat([]any{printStreamReceiver(buf), 1.41421})
 	if got := buf.String(); got != "1.41421" {
 		t.Errorf("PrintFloat() = %q; want '1.41421'", got)
 	}
 
 	// print(char)
 	buf.Reset()
-	PrintChar([]any{buf, int64('Y')})
+	PrintChar([]any{printStreamReceiver(buf), int64('Y')})
 	if got := buf.String(); got != "Y" {
 		t.Errorf("PrintChar() = %q; want 'Y'", got)
 	}
@@ -174,7 +178,7 @@ func TestPrintStreamPrintFunctions(t *testing.T) {
 func TestPrintStreamPrintf(t *testing.T) {
 	// Create a buffer to capture output instead of writing to os.Stdout
 	var buf bytes.Buffer
-	ps := &buf
+	ps := printStreamReceiver(&buf)
 
 	// Prepare format string object
 	fmtStr := object.StringObjectFromGoString("Hello %d and %d!\n")
@@ -211,14 +215,14 @@ func TestPrintStreamPrintObject(t *testing.T) {
 
 	// Case 1: Print(String object) - should use _printObject
 	buf.Reset()
-	PrintObject([]any{buf, makeStringObject("test object string")})
+	PrintObject([]any{printStreamReceiver(buf), makeStringObject("test object string")})
 	if got := buf.String(); got != "test object string" {
 		t.Errorf("PrintObject(String) = %q; want 'test object string'", got)
 	}
 
 	// Case 2: Println(String object)
 	buf.Reset()
-	PrintlnObject([]any{buf, makeStringObject("hello object")})
+	PrintlnObject([]any{printStreamReceiver(buf), makeStringObject("hello object")})
 	if got := buf.String(); got != "hello object\n" {
 		t.Errorf("PrintlnObject(String) = %q; want 'hello object\\n'", got)
 	}
@@ -232,7 +236,7 @@ func TestPrintStreamPrintObject(t *testing.T) {
 		"field2": {Ftype: types.Int, Fvalue: int64(456)},
 	}
 	// className suffix will be "MyClass"
-	PrintObject([]any{buf, obj})
+	PrintObject([]any{printStreamReceiver(buf), obj})
 	got := buf.String()
 	// field order in map is random, so we check for components
 	if !(got == "MyClass[field1=123, field2=456]" || got == "MyClass[field2=456, field1=123]") {
@@ -241,7 +245,7 @@ func TestPrintStreamPrintObject(t *testing.T) {
 
 	// Case 4: Println normal object
 	buf.Reset()
-	PrintlnObject([]any{buf, obj})
+	PrintlnObject([]any{printStreamReceiver(buf), obj})
 	got = buf.String()
 	if !(got == "MyClass[field1=123, field2=456]\n" || got == "MyClass[field2=456, field1=123]\n") {
 		t.Errorf("PrintlnObject(Object) = %q; unexpected format", got)
@@ -256,7 +260,7 @@ func TestPrintStreamPrintObject(t *testing.T) {
 	// Case 6: Print Object that is actually a String
 	buf.Reset()
 	strObj := makeStringObject("internal string")
-	PrintObject([]any{buf, strObj})
+	PrintObject([]any{printStreamReceiver(buf), strObj})
 	if got := buf.String(); got != "internal string" {
 		t.Errorf("PrintObject(StringObj) = %q; want 'internal string'", got)
 	}
@@ -338,7 +342,7 @@ func TestPrintStreamPrintLinkedList(t *testing.T) {
 
 	// Case 1: Empty LinkedList
 	// If we don't put a "value" field, _printLinkedList should return an error
-	ret := PrintObject([]any{buf, llObj})
+	ret := PrintObject([]any{printStreamReceiver(buf), llObj})
 	if _, ok := ret.(*ghelpers.GErrBlk); !ok {
 		t.Errorf("PrintObject(Empty LL without value field) should return ghelpers.GErrBlk, got %T", ret)
 	}
@@ -351,13 +355,13 @@ func TestPrintStreamPrintLinkedList(t *testing.T) {
 	ghelpers.Invoke("java/util/LinkedList.add(Ljava/lang/Object;)Z", []any{llObj, makeStringObject("B")})
 
 	buf.Reset()
-	PrintObject([]any{buf, llObj})
+	PrintObject([]any{printStreamReceiver(buf), llObj})
 	if got := buf.String(); got != "[A, B]" {
 		t.Errorf("PrintObject(LinkedList) = %q; want '[A, B]'", got)
 	}
 
 	buf.Reset()
-	PrintlnObject([]any{buf, llObj})
+	PrintlnObject([]any{printStreamReceiver(buf), llObj})
 	if got := buf.String(); got != "[A, B]\n" {
 		t.Errorf("PrintlnObject(LinkedList) = %q; want '[A, B]\\n'", got)
 	}
@@ -375,7 +379,7 @@ func TestPrintStreamPrintLinkedList(t *testing.T) {
 	// Case 4: null LinkedList
 	buf.Reset()
 	// To trigger null branch in _printLinkedList, we need params[1] to be *object.Object but representing Null
-	PrintObject([]any{buf, object.Null})
+	PrintObject([]any{printStreamReceiver(buf), object.Null})
 	// Actually PrintObject/PrintlnObject check object.IsNull(params[1]) and handle it themselves.
 	// So they only call _printLinkedList if it is NOT null and matches classNameLinkedList.
 	// This means the null branch in _printLinkedList might be unreachable via PrintObject/PrintlnObject.
@@ -388,7 +392,7 @@ func TestPrintStreamPrintObjectNull(t *testing.T) {
 
 	// print(null Object)
 	buf.Reset()
-	err := PrintObject([]any{buf, nil})
+	err := PrintObject([]any{printStreamReceiver(buf), nil})
 	if err != nil {
 		t.Fatalf("PrintObject with nil returned error: %v", err)
 	}
@@ -398,7 +402,7 @@ func TestPrintStreamPrintObjectNull(t *testing.T) {
 
 	// println(null Object)
 	buf.Reset()
-	err = PrintlnObject([]any{buf, nil})
+	err = PrintlnObject([]any{printStreamReceiver(buf), nil})
 	if err != nil {
 		t.Fatalf("PrintlnObject with nil returned error: %v", err)
 	}
@@ -431,7 +435,7 @@ func TestPrintStreamErrorCases(t *testing.T) {
 		{"PrintFloat", PrintFloat, []any{invalidWriter, 1.0}},
 		{"Printf", Printf, []any{invalidWriter, makeStringObject("%s"), nil}},
 		{"PrintString_Writer", PrintString, []any{invalidWriter, obj}},
-		{"PrintString_Param", PrintString, []any{new(bytes.Buffer), "not-an-object"}},
+		{"PrintString_Param", PrintString, []any{printStreamReceiver(new(bytes.Buffer)), "not-an-object"}},
 		{"PrintObject_Writer", PrintObject, []any{invalidWriter, obj}},
 		{"PrintlnObject_Writer", PrintlnObject, []any{invalidWriter, obj}},
 	}
@@ -451,14 +455,14 @@ func TestPrintStreamBISInt8(t *testing.T) {
 
 	// PrintlnBIS with int8
 	buf.Reset()
-	PrintlnBIS([]any{buf, int8(42)})
+	PrintlnBIS([]any{printStreamReceiver(buf), int8(42)})
 	if got := buf.String(); got != "42\n" {
 		t.Errorf("PrintlnBIS(int8(42)) = %q; want '42\\n'", got)
 	}
 
 	// PrintBIS with int8
 	buf.Reset()
-	PrintBIS([]any{buf, int8(42)})
+	PrintBIS([]any{printStreamReceiver(buf), int8(42)})
 	if got := buf.String(); got != "42" {
 		t.Errorf("PrintBIS(int8(42)) = %q; want '42'", got)
 	}
@@ -486,12 +490,12 @@ func TestPrintStreamSpecialObjects(t *testing.T) {
 	bdObj := object.MakeEmptyObjectWithClassName(&types.ClassNameBigDecimal)
 	ghelpers.Invoke("java/math/BigDecimal.<init>(Ljava/lang/String;)V", []any{bdObj, makeStringObject("123.45")})
 	buf.Reset()
-	PrintObject([]any{buf, bdObj})
+	PrintObject([]any{printStreamReceiver(buf), bdObj})
 	if got := buf.String(); got != "123.45" {
 		t.Errorf("PrintObject(BigDecimal) = %q; want '123.45'", got)
 	}
 	buf.Reset()
-	PrintlnObject([]any{buf, bdObj})
+	PrintlnObject([]any{printStreamReceiver(buf), bdObj})
 	if got := buf.String(); got != "123.45\n" {
 		t.Errorf("PrintlnObject(BigDecimal) = %q; want '123.45\\n'", got)
 	}
@@ -501,12 +505,12 @@ func TestPrintStreamSpecialObjects(t *testing.T) {
 	biObj := object.MakeEmptyObjectWithClassName(&types.ClassNameBigInteger)
 	ghelpers.Invoke("java/math/BigInteger.<init>(Ljava/lang/String;)V", []any{biObj, makeStringObject("987654321")})
 	buf.Reset()
-	PrintObject([]any{buf, biObj})
+	PrintObject([]any{printStreamReceiver(buf), biObj})
 	if got := buf.String(); got != "987654321" {
 		t.Errorf("PrintObject(BigInteger) = %q; want '987654321'", got)
 	}
 	buf.Reset()
-	PrintlnObject([]any{buf, biObj})
+	PrintlnObject([]any{printStreamReceiver(buf), biObj})
 	if got := buf.String(); got != "987654321\n" {
 		t.Errorf("PrintlnObject(BigInteger) = %q; want '987654321\\n'", got)
 	}
@@ -519,12 +523,12 @@ func TestPrintStreamSpecialObjects(t *testing.T) {
 	tsObj.FieldTable["name"] = object.Field{Ftype: "Ljava/lang/String;", Fvalue: makeStringObject("RUNNABLE")}
 	// ThreadState is an enum, toString should return its name.
 	buf.Reset()
-	PrintObject([]any{buf, tsObj})
+	PrintObject([]any{printStreamReceiver(buf), tsObj})
 	if got := buf.String(); got != "RUNNABLE" {
 		t.Errorf("PrintObject(ThreadState) = %q; want 'RUNNABLE'", got)
 	}
 	buf.Reset()
-	PrintlnObject([]any{buf, tsObj})
+	PrintlnObject([]any{printStreamReceiver(buf), tsObj})
 	if got := buf.String(); got != "RUNNABLE\n" {
 		t.Errorf("PrintlnObject(ThreadState) = %q; want 'RUNNABLE\\n'", got)
 	}
@@ -545,7 +549,7 @@ func TestPrintStreamSpecialObjects(t *testing.T) {
 	threadObj.FieldTable["value"] = object.Field{Ftype: types.Int, Fvalue: int64(0)} // Unused but might be checked
 
 	buf.Reset()
-	ret := PrintObject([]any{buf, threadObj})
+	ret := PrintObject([]any{printStreamReceiver(buf), threadObj})
 	if errBlk, ok := ret.(*ghelpers.GErrBlk); ok {
 		t.Fatalf("PrintObject(Thread) returned error: %s", errBlk.ErrMsg)
 	}
@@ -554,7 +558,7 @@ func TestPrintStreamSpecialObjects(t *testing.T) {
 		t.Errorf("PrintObject(Thread) = %q; unexpected format", got)
 	}
 	buf.Reset()
-	PrintlnObject([]any{buf, threadObj})
+	PrintlnObject([]any{printStreamReceiver(buf), threadObj})
 	if got := buf.String(); got != "Thread[ID=1, Name=TestThread, Priority=5, State=RUNNABLE]\n" {
 		t.Errorf("PrintlnObject(Thread) = %q; unexpected format", got)
 	}
@@ -572,7 +576,7 @@ func TestPrintStreamPrintObjectWriteError(t *testing.T) {
 		{name: "println", fn: PrintlnObject},
 	} {
 		t.Run(printFunc.name, func(t *testing.T) {
-			result := printFunc.fn([]any{failingWriter{err: writeErr}, makeStringObject("value")})
+			result := printFunc.fn([]any{printStreamReceiver(failingWriter{err: writeErr}), makeStringObject("value")})
 			errBlk, ok := result.(*ghelpers.GErrBlk)
 			if !ok {
 				t.Fatalf("%s returned %T, want *ghelpers.GErrBlk", printFunc.name, result)
@@ -687,7 +691,7 @@ func TestPrintStreamPrintObjectSpecialValues(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			buf.Reset()
-			if result := PrintObject([]any{buf, tt.value}); result != nil {
+			if result := PrintObject([]any{printStreamReceiver(buf), tt.value}); result != nil {
 				t.Errorf("PrintObject(%s) returned %v, want nil", tt.name, result)
 			}
 			if got := buf.String(); got != tt.want {
@@ -702,14 +706,14 @@ func TestPrintStreamPrintStringNull(t *testing.T) {
 
 	// PrintString with null object
 	buf.Reset()
-	PrintString([]any{buf, object.Null})
+	PrintString([]any{printStreamReceiver(buf), object.Null})
 	if got := buf.String(); got != "null" {
 		t.Errorf("PrintString(null) = %q; want 'null'", got)
 	}
 
 	// PrintlnString with null object
 	buf.Reset()
-	PrintlnString([]any{buf, object.Null})
+	PrintlnString([]any{printStreamReceiver(buf), object.Null})
 	if got := buf.String(); got != "null\n" {
 		t.Errorf("PrintlnString(null) = %q; want 'null\\n'", got)
 	}
@@ -722,7 +726,7 @@ func TestPrintStreamWriteFromByteArray(t *testing.T) {
 	buf.Reset()
 	str := "Hello World"
 	strObj := makeStringObject(str)
-	ret := printstreamWriteFromByteArray([]any{buf, strObj})
+	ret := printstreamWriteFromByteArray([]any{printStreamReceiver(buf), strObj})
 	if ret != nil {
 		t.Errorf("printstreamWriteFromByteArray returned error: %v", ret)
 	}
@@ -737,7 +741,7 @@ func TestPrintStreamWriteFromByteArray(t *testing.T) {
 	}
 
 	// Case 3: Invalid byteArrayObj
-	ret = printstreamWriteFromByteArray([]any{buf, "not-an-object"})
+	ret = printstreamWriteFromByteArray([]any{printStreamReceiver(buf), "not-an-object"})
 	if _, ok := ret.(*ghelpers.GErrBlk); !ok {
 		t.Errorf("printstreamWriteFromByteArray with invalid object did not return GErrBlk, got %T", ret)
 	}

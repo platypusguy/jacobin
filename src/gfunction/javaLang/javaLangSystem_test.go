@@ -1,8 +1,6 @@
-//go:build ignore
-
 /*
  * Jacobin VM - A Java virtual machine
- * Copyright (c) 2024 by the Jacobin Authors. All rights reserved.
+ * Copyright (c) 2026 by the Jacobin Authors. All rights reserved.
  * Licensed under Mozilla Public License 2.0 (MPL 2.0)  Consult jacobin.org.
  */
 
@@ -286,8 +284,9 @@ func TestGetConsole(t *testing.T) {
 	classloader.MethAreaInsert("java/lang/System", &classloader.Klass{Data: &classloader.ClData{ClInit: types.ClInitNotRun}})
 	statics.PreloadStatics()
 
-	ret := systemConsole(nil)
-	if ret.(*os.File) != os.Stdin {
+	ret := systemConsole(nil).(*object.Object)
+	fv := ret.FieldTable["value"].Fvalue.(*os.File)
+	if fv != os.Stdin {
 		t.Errorf("Expected getConsole() to return stdin, got %v", ret)
 	}
 }
@@ -886,35 +885,38 @@ func TestSystemSetOutAndSetErr(t *testing.T) {
 
 	// Test setting in to a new reader / object
 	bufIn := bytes.NewReader([]byte("test input"))
-	res = systemSetIn([]any{bufIn})
+	obj := object.MakeOneFieldObject(types.ClassNameFileInputStream, "value", types.FileHandle, bufIn)
+	res = systemSetIn([]any{obj})
 	if res != nil {
 		t.Errorf("systemSetIn returned unexpected result: %v", res)
 	}
 	newIn := statics.GetStaticValue("java/lang/System", "in")
-	if newIn != bufIn {
-		t.Errorf("Expected System.in to be %v, got %v", bufIn, newIn)
+	if newIn != obj {
+		t.Errorf("Expected System.in to be %v, got %v", obj, newIn)
 	}
 
 	// Test setting out to a new writer / object
 	bufOut := new(bytes.Buffer)
-	res = systemSetOut([]any{bufOut})
+	obj = object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.FileHandle, bufOut)
+	res = systemSetOut([]any{obj})
 	if res != nil {
 		t.Errorf("systemSetOut returned unexpected result: %v", res)
 	}
 	newOut := statics.GetStaticValue("java/lang/System", "out")
-	if newOut != bufOut {
-		t.Errorf("Expected System.out to be %v, got %v", bufOut, newOut)
+	if newOut != obj {
+		t.Errorf("Expected System.out to be %v, got %v", obj, newOut)
 	}
 
 	// Test setting err to a new writer / object
 	bufErr := new(bytes.Buffer)
-	res = systemSetErr([]any{bufErr})
+	obj = object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.FileHandle, bufErr)
+	res = systemSetErr([]any{obj})
 	if res != nil {
 		t.Errorf("systemSetErr returned unexpected result: %v", res)
 	}
 	newErr := statics.GetStaticValue("java/lang/System", "err")
-	if newErr != bufErr {
-		t.Errorf("Expected System.err to be %v, got %v", bufErr, newErr)
+	if newErr != obj {
+		t.Errorf("Expected System.err to be %v, got %v", obj, newErr)
 	}
 
 	// Test with *object.Object
