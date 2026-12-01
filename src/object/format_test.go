@@ -8,7 +8,6 @@ package object
 
 import (
 	"jacobin/src/globals"
-	"jacobin/src/statics"
 	"jacobin/src/stringPool"
 	"jacobin/src/types"
 	"path/filepath"
@@ -168,9 +167,15 @@ func _formatCycleKiller(_ int, _ string) bool {
 func TestFmtHelper(t *testing.T) {
 	globals.InitGlobals("test")
 	globals.GetGlobalRef().FuncThrowException = _formatCycleKiller
-	globals.GetGlobalRef().FuncGetStaticValue = statics.GetStaticValue
 	className := filepath.FromSlash("java/lang/madeUpClass")
 	fieldName := "Fred"
+	var staticValue any
+	globals.GetGlobalRef().FuncGetStaticValue = func(class, field string) any {
+		if class != className || field != fieldName {
+			t.Errorf("unexpected static lookup: %s.%s", class, field)
+		}
+		return staticValue
+	}
 
 	// String.
 	javaBytes := []types.JavaByte{'A', 'B', 'C'}
@@ -181,10 +186,11 @@ func TestFmtHelper(t *testing.T) {
 	}
 
 	// Static String.
+	staticValue = "ABC"
 	fld = Field{types.Static + types.StringClassRef, javaBytes}
 	str = fmtHelper(fld, className, fieldName)
-	if !strings.Contains(str, "ABC") && !strings.Contains(str, "static") {
-		t.Errorf("TestFmtHelper: expected fmtHelper to return \"ABC\", got \"%v\"", str)
+	if str != "ABC [static]" {
+		t.Errorf("TestFmtHelper: expected static ABC, got %q", str)
 	}
 
 	// String, unexpectedly using []byte.
@@ -225,10 +231,11 @@ func TestFmtHelper(t *testing.T) {
 	}
 
 	// Primitive static long.
+	staticValue = int64(42)
 	fld = Field{types.StaticLong, int64(42)}
 	str = fmtHelper(fld, className, fieldName)
-	if !strings.Contains(str, "42") && !strings.Contains(str, "static") {
-		t.Errorf("TestFmtHelper: expected fmtHelper to return STATIC \"42\", got \"%v\"", str)
+	if str != "42 [static]" {
+		t.Errorf("TestFmtHelper: expected static 42, got %q", str)
 	}
 
 	// Primitive boolean.
@@ -381,15 +388,15 @@ func TestFmtHelperStringWithNilValue(t *testing.T) {
 func TestFmtHelperStaticBoolean(t *testing.T) {
 	globals.InitGlobals("test")
 	globals.GetGlobalRef().FuncThrowException = _formatCycleKiller
-	globals.GetGlobalRef().FuncGetStaticValue = statics.GetStaticValue
+	globals.GetGlobalRef().FuncGetStaticValue = func(_, _ string) any { return true }
 
 	// Test static boolean field
 	field := Field{Ftype: types.Static + types.Bool, Fvalue: true}
 	result := fmtHelper(field, "TestClass", "testField")
 
 	// Should contain "static" in the result
-	if !strings.Contains(result, "static") {
-		t.Errorf("Expected result to contain 'static', got '%s'", result)
+	if result != "true [static]" {
+		t.Errorf("Expected static true, got '%s'", result)
 	}
 }
 
@@ -431,14 +438,14 @@ func TestFmtHelperBooleanUnexpectedType(t *testing.T) {
 func TestFmtHelperStaticByteArray(t *testing.T) {
 	globals.InitGlobals("test")
 	globals.GetGlobalRef().FuncThrowException = _formatCycleKiller
-	globals.GetGlobalRef().FuncGetStaticValue = statics.GetStaticValue
+	globals.GetGlobalRef().FuncGetStaticValue = func(_, _ string) any { return []byte{1, 2, 3} }
 
 	field := Field{Ftype: types.Static + types.JavaByteArray, Fvalue: []byte{1, 2, 3}}
 	result := fmtHelper(field, "TestClass", "testField")
 
 	// Should contain "static" in the result
-	if !strings.Contains(result, "static") {
-		t.Errorf("Expected result to contain 'static', got '%s'", result)
+	if result != "[1 2 3] [static]" {
+		t.Errorf("Expected static byte array, got '%s'", result)
 	}
 }
 
