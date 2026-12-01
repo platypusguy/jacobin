@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"jacobin/src/globals"
-	"jacobin/src/statics"
 	"jacobin/src/stringPool"
 	"jacobin/src/types"
 	"math"
@@ -51,7 +50,7 @@ func TestNewStringObject(t *testing.T) {
 
 func TestStringObjectFromGoString(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 
@@ -64,7 +63,7 @@ func TestStringObjectFromGoString(t *testing.T) {
 
 func TestGoStringFromInvalidStringObject(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 	className := "Oregano"
 	obj := MakeEmptyObjectWithClassName(&className)
 	strValue := GoStringFromStringObject(obj)
@@ -100,7 +99,7 @@ func TestGoStringFromGoString(t *testing.T) {
 
 func TestJavaByteArrayFromStringObjectValie(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 	constBytes := JavaByteArrayFromGoString(constStr)
@@ -133,7 +132,7 @@ func TestStringPoolIndexFromStringObjectWithByteArray(t *testing.T) {
 
 func TestByteArrayFromStringObjectInvalid(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 
@@ -147,7 +146,7 @@ func TestByteArrayFromStringObjectInvalid(t *testing.T) {
 
 func TestStringObjectFromByteArray(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 	constBytes := []byte(constStr)
@@ -161,7 +160,7 @@ func TestStringObjectFromByteArray(t *testing.T) {
 
 func TestStringPoolStringOperations(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 	strObj := StringObjectFromGoString(constStr)
@@ -195,7 +194,7 @@ func TestStringPoolStringOperations(t *testing.T) {
 
 func TestStringPoolStringIndexFromStringObjectInvalid(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	constStr := "Mary had a little lamb whose fleece was white as snow."
 	strObj := StringObjectFromGoString(constStr)
@@ -407,7 +406,7 @@ func TestObjectFieldToStringForStaticBool(t *testing.T) {
 // Test StringObjectArrayFromGoStringArray function (completely untested)
 func TestStringObjectArrayFromGoStringArray(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	// Test empty array
 	emptyArray := []string{}
@@ -463,7 +462,7 @@ func TestStringObjectArrayFromGoStringArray(t *testing.T) {
 // Test GoStringArrayFromStringObjectArray function (completely untested)
 func TestGoStringArrayFromStringObjectArray(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	// Test empty array
 	emptyArray := []*Object{}
@@ -526,7 +525,7 @@ func TestGoStringArrayFromStringObjectArray(t *testing.T) {
 // Test StringPoolIndexFromGoString function (completely untested)
 func TestStringPoolIndexFromGoString(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	// Test normal string
 	testStr := "test string"
@@ -614,7 +613,7 @@ func TestGoStringFromJavaCharArray(t *testing.T) {
 // Test EqualStringObjects function (completely untested)
 func TestEqualStringObjects(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 
 	// Test equal strings
 	str1 := StringObjectFromGoString("hello")
@@ -675,7 +674,7 @@ func TestEqualStringObjects(t *testing.T) {
 // Test ObjectFieldToString additional cases (many untested branches)
 func TestObjectFieldToStringAdditionalCases(t *testing.T) {
 	globals.InitGlobals("test")
-	statics.LoadStaticsString()
+	//statics.LoadStaticsString()
 	globals.InitStringPool()
 
 	obj := MakeEmptyObject()
