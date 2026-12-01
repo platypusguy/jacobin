@@ -2519,6 +2519,32 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 	}
 
 	fieldType = objField.Ftype
+	switch fieldType {
+	case types.Bool:
+		push(fr, frames.SetOpBool(objField.Fvalue.(int64)))
+		return 3
+	case types.Byte:
+		push(fr, frames.SetOpByte(int8(objField.Fvalue.(int64))))
+		return 3
+	case types.Char:
+		push(fr, frames.SetOpChar(uint16(objField.Fvalue.(int64))))
+		return 3
+	case types.Short:
+		push(fr, frames.SetOpShort(int16(objField.Fvalue.(int64))))
+		return 3
+	case types.Int:
+		push(fr, frames.SetOpInt(int32(objField.Fvalue.(int64))))
+		return 3
+	case types.Long:
+		push(fr, frames.SetOpLong(objField.Fvalue.(int64)))
+		return 3
+	case types.Float:
+		push(fr, frames.SetOpFloat(float32(objField.Fvalue.(float64))))
+		return 3
+	case types.Double:
+		push(fr, frames.SetOpDouble(objField.Fvalue.(float64)))
+		return 3
+	}
 	if fieldType == types.StringIndex {
 		// JACOBIN-976
 		// Deleted: fieldValue = stringPool.GetStringPointer(objField.Fvalue.(uint32)) // sets fieldValue to type *string (Go)
@@ -3553,7 +3579,7 @@ func doMultinewarray(fr *frames.Frame, _ int64) int {
 func doIfnull(fr *frames.Frame, _ int64) int {
 	// null = nil or object.Null (a pointer to nil)
 	value := pop(fr)
-	if object.IsNull(value) {
+	if object.IsNull(value.Ref) {
 		jumpTo := (int16(fr.Meth[fr.PC+1]) * 256) + int16(fr.Meth[fr.PC+2])
 		return int(jumpTo)
 	} else {
@@ -3564,7 +3590,7 @@ func doIfnull(fr *frames.Frame, _ int64) int {
 // 0xC7 IFNONNULL jump if TOS does not hold a null address
 func doIfnonnull(fr *frames.Frame, _ int64) int {
 	value := pop(fr)
-	if object.IsNull(value) { // if == null, move along
+	if object.IsNull(value.Ref) { // if == null, move along
 		return 3
 	} else { // it's not nil nor a null pointer--so do the jump
 		jumpTo := (int16(fr.Meth[fr.PC+1]) * 256) + int16(fr.Meth[fr.PC+2])

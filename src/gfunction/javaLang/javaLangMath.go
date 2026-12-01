@@ -10,7 +10,6 @@ import (
 	"jacobin/src/classloader"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
-	"jacobin/src/object"
 	"math"
 	"math/big"
 	"math/rand"
@@ -234,7 +233,7 @@ func mathClinit([]interface{}) interface{} {
 		errMsg := "mathClinit: Expected java/lang/Math to be in the MethodArea, but it was not"
 		return ghelpers.GetGErrBlk(excNames.InternalException, errMsg)
 	}
-	return object.StringObjectFromGoString("mathClinit")
+	return nil
 }
 
 // Absolute value function for Java float and double

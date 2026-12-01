@@ -7,6 +7,7 @@
 package javaLang
 
 import (
+	"bytes"
 	"container/list"
 	"errors"
 	"fmt"
@@ -295,8 +296,7 @@ func printStackTrace(params []interface{}) interface{} {
 	}
 
 	throwable := params[0].(*object.Object)
-	printStackTraceToWriter(throwable, statics.GetStaticValue("java/lang/System", "err"))
-	return nil
+	return printStackTraceToWriter(throwable, statics.GetStaticValue("java/lang/System", "err"))
 }
 
 // printStackTraceToPrintStream prints the stack trace to the specified PrintStream
@@ -310,8 +310,7 @@ func printStackTraceToPrintStream(params []interface{}) interface{} {
 
 	throwable := params[0].(*object.Object)
 	printStream := params[1]
-	printStackTraceToWriter(throwable, printStream)
-	return nil
+	return printStackTraceToWriter(throwable, printStream)
 }
 
 // printStackTraceToPrintWriter prints the stack trace to the specified PrintWriter
@@ -325,12 +324,16 @@ func printStackTraceToPrintWriter(params []interface{}) interface{} {
 
 	throwable := params[0].(*object.Object)
 	printWriter := params[1]
-	printStackTraceToWriter(throwable, printWriter)
-	return nil
+	return printStackTraceToWriter(throwable, printWriter)
 }
 
 // printStackTraceToWriter is the common implementation for printing stack traces
-func printStackTraceToWriter(throwable *object.Object, writer interface{}) {
+func printStackTraceToWriter(throwable *object.Object, destination interface{}) interface{} {
+	if destination == nil || object.IsNull(destination) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "printStackTrace: null destination")
+	}
+	var output bytes.Buffer
+	writer := &output
 	// Get the stack trace from the throwable's stackTrace field
 	var stackTraceObj *object.Object
 	if stackTraceField, ok := throwable.FieldTable["stackTrace"]; ok {
@@ -367,9 +370,9 @@ func printStackTraceToWriter(throwable *object.Object, writer interface{}) {
 
 	// Print the exception header
 	if message != "" {
-		fmt.Fprintf(writer.(interface{ Write([]byte) (int, error) }), "%s: %s\n", className, message)
+		fmt.Fprintf(writer, "%s: %s\n", className, message)
 	} else {
-		fmt.Fprintf(writer.(interface{ Write([]byte) (int, error) }), "%s\n", className)
+		fmt.Fprintf(writer, "%s\n", className)
 	}
 
 	// Print each stack trace element
@@ -419,13 +422,13 @@ func printStackTraceToWriter(throwable *object.Object, writer interface{}) {
 
 						// Format and print the stack trace element
 						if fileName != "" && sourceLine != "" {
-							fmt.Fprintf(writer.(interface{ Write([]byte) (int, error) }), "\tat %s.%s(%s:%s)\n",
+							fmt.Fprintf(writer, "\tat %s.%s(%s:%s)\n",
 								elemClassName, methodName, fileName, sourceLine)
 						} else if fileName != "" {
-							fmt.Fprintf(writer.(interface{ Write([]byte) (int, error) }), "\tat %s.%s(%s)\n",
+							fmt.Fprintf(writer, "\tat %s.%s(%s)\n",
 								elemClassName, methodName, fileName)
 						} else {
-							fmt.Fprintf(writer.(interface{ Write([]byte) (int, error) }), "\tat %s.%s(Unknown Source)\n",
+							fmt.Fprintf(writer, "\tat %s.%s(Unknown Source)\n",
 								elemClassName, methodName)
 						}
 					}
@@ -433,6 +436,15 @@ func printStackTraceToWriter(throwable *object.Object, writer interface{}) {
 			}
 		}
 	}
+	if w, ok := destination.(interface{ Write([]byte) (int, error) }); ok {
+		_, _ = w.Write(output.Bytes())
+		return nil
+	}
+	method, ok := ghelpers.MethodSignatures["java/io/PrintStream.print(Ljava/lang/String;)V"]
+	if !ok || method.GFunction == nil {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStackTrace: output stream is unavailable")
+	}
+	return method.GFunction([]interface{}{destination, object.StringObjectFromGoString(output.String())})
 }
 
 // This function is called by Throwable.<init>().

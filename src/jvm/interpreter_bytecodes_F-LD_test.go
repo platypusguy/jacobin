@@ -517,11 +517,12 @@ func TestBcFL_ConditionalAndUnconditionalBranches(t *testing.T) {
 		{"IF_ACMPEQ not taken", opcodes.IF_ACMPEQ, doIfacmpeq, []frames.Operand{frames.SetOpRef(sharedRef), frames.SetOpRef(otherRef)}, false},
 		{"IF_ACMPNE taken", opcodes.IF_ACMPNE, doIfacmpne, []frames.Operand{frames.SetOpRef(sharedRef), frames.SetOpRef(otherRef)}, true},
 		{"IF_ACMPNE not taken", opcodes.IF_ACMPNE, doIfacmpne, []frames.Operand{frames.SetOpRef(sharedRef), frames.SetOpRef(sharedRef)}, false},
-		{"IFNULL nil currently falls through", opcodes.IFNULL, doIfnull, []frames.Operand{frames.SetOpRef(nil)}, false},
-		{"IFNULL object.Null currently falls through", opcodes.IFNULL, doIfnull, []frames.Operand{frames.SetOpRef(object.Null)}, false},
+		{"IFNULL nil", opcodes.IFNULL, doIfnull, []frames.Operand{frames.SetOpRef(nil)}, true},
+		{"IFNULL object.Null", opcodes.IFNULL, doIfnull, []frames.Operand{frames.SetOpRef(object.Null)}, true},
 		{"IFNULL object", opcodes.IFNULL, doIfnull, []frames.Operand{frames.SetOpRef(sharedRef)}, false},
 		{"IFNONNULL object", opcodes.IFNONNULL, doIfnonnull, []frames.Operand{frames.SetOpRef(sharedRef)}, true},
-		{"IFNONNULL object.Null currently branches", opcodes.IFNONNULL, doIfnonnull, []frames.Operand{frames.SetOpRef(object.Null)}, true},
+		{"IFNONNULL nil", opcodes.IFNONNULL, doIfnonnull, []frames.Operand{frames.SetOpRef(nil)}, false},
+		{"IFNONNULL object.Null", opcodes.IFNONNULL, doIfnonnull, []frames.Operand{frames.SetOpRef(object.Null)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := flNewFrame(tc.op)
@@ -688,6 +689,34 @@ func TestBcFL_LdcAndLdc2w(t *testing.T) {
 			t.Fatalf("invalid LDC2_W output = %q", out)
 		}
 	})
+}
+
+func TestBcFL_GetfieldPrimitives(t *testing.T) {
+	globals.InitGlobals("test")
+	for _, tc := range []struct {
+		typ   string
+		value any
+		want  frames.Operand
+	}{
+		{types.Bool, int64(1), frames.SetOpBool(1)},
+		{types.Byte, int64(-2), frames.SetOpByte(-2)},
+		{types.Char, int64(65535), frames.SetOpChar(65535)},
+		{types.Short, int64(-123), frames.SetOpShort(-123)},
+		{types.Int, int64(-123456), frames.SetOpInt(-123456)},
+		{types.Long, int64(1 << 40), frames.SetOpLong(1 << 40)},
+		{types.Float, float64(1.25), frames.SetOpFloat(1.25)},
+		{types.Double, float64(2.5), frames.SetOpDouble(2.5)},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			fr := flFieldFrame(opcodes.GETFIELD, "test/fl/Fields", "value", tc.typ)
+			obj := object.MakeEmptyObject()
+			obj.FieldTable["value"] = object.Field{Ftype: tc.typ, Fvalue: tc.value}
+			push(fr, frames.SetOpRef(obj))
+			if got := flRunHandler(fr, doGetfield); got != 3 || fr.TOS != 0 || fr.OpStack[0] != tc.want {
+				t.Fatalf("GETFIELD: return=%d TOS=%d operand=%+v, want %+v", got, fr.TOS, fr.OpStack[0], tc.want)
+			}
+		})
+	}
 }
 
 func TestBcFL_Getfield(t *testing.T) {
