@@ -364,6 +364,176 @@ func TestBc_ReturnBytecodes(t *testing.T) {
 	}
 }
 
+func TestBc_BaloadBytecode(t *testing.T) {
+	globals.InitGlobals("test")
+	trace.Init()
+
+	t.Run("byte array values", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_BYTE, 6)
+		arrObj.FieldTable["value"] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: []types.JavaByte{0, 1, 100, 127, -1, -128},
+		}
+		for _, tc := range []struct {
+			name  string
+			index int32
+			want  int64
+		}{
+			{name: "zero", index: 0, want: 0},
+			{name: "one", index: 1, want: 1},
+			{name: "positive", index: 2, want: 100},
+			{name: "max byte", index: 3, want: 127},
+			{name: "negative one", index: 4, want: -1},
+			{name: "min byte", index: 5, want: -128},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.BALOAD)
+				push(fr, frames.SetOpRef(arrObj))
+				push(fr, frames.SetOpInt(tc.index))
+				adRunFrame(fr)
+				if fr.PC != 1 {
+					t.Fatalf("BALOAD PC = %d, want 1", fr.PC)
+				}
+				adAssertStack(t, fr, []frames.Operand{frames.SetOpInt64(tc.want)})
+			})
+		}
+	})
+
+	t.Run("boolean array values", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_BOOLEAN, 2)
+		arrObj.FieldTable["value"] = object.Field{
+			Ftype:  types.BoolArray,
+			Fvalue: []types.JavaByte{0, 1},
+		}
+		for _, tc := range []struct {
+			name  string
+			index int32
+			want  int64
+		}{
+			{name: "false", index: 0, want: 0},
+			{name: "true", index: 1, want: 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.BALOAD)
+				push(fr, frames.SetOpRef(arrObj))
+				push(fr, frames.SetOpInt(tc.index))
+				adRunFrame(fr)
+				if fr.PC != 1 {
+					t.Fatalf("BALOAD PC = %d, want 1", fr.PC)
+				}
+				adAssertStack(t, fr, []frames.Operand{frames.SetOpInt64(tc.want)})
+			})
+		}
+	})
+
+	t.Run("go byte slice values", func(t *testing.T) {
+		arrObj := object.MakeEmptyObject()
+		arrObj.FieldTable["value"] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: []byte{0x00, 0x2a, 0x7f, 0x80, 0xff},
+		}
+		for _, tc := range []struct {
+			name  string
+			index int32
+			want  int64
+		}{
+			{name: "zero", index: 0, want: 0},
+			{name: "positive", index: 1, want: 42},
+			{name: "max signed byte", index: 2, want: 127},
+			{name: "min signed byte", index: 3, want: -128},
+			{name: "negative one", index: 4, want: -1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.BALOAD)
+				push(fr, frames.SetOpRef(arrObj))
+				push(fr, frames.SetOpInt(tc.index))
+				adRunFrame(fr)
+				if fr.PC != 1 {
+					t.Fatalf("BALOAD PC = %d, want 1", fr.PC)
+				}
+				adAssertStack(t, fr, []frames.Operand{frames.SetOpInt64(tc.want)})
+			})
+		}
+	})
+
+	t.Run("preserves lower stack elements", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_BYTE, 2)
+		arrObj.FieldTable["value"] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: []types.JavaByte{11, -22},
+		}
+		fr := adNewFrame(opcodes.BALOAD)
+		sentinel := frames.SetOpInt(999)
+		push(fr, sentinel)
+		push(fr, frames.SetOpRef(arrObj))
+		push(fr, frames.SetOpInt(1))
+		adRunFrame(fr)
+		adAssertStack(t, fr, []frames.Operand{sentinel, frames.SetOpInt64(-22)})
+	})
+
+	t.Run("null array reference", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			ref  *object.Object
+		}{
+			{name: "nil", ref: nil},
+			{name: "object.Null", ref: object.Null},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.BALOAD)
+				push(fr, frames.SetOpRef(tc.ref))
+				push(fr, frames.SetOpInt(0))
+				out := adCaptureStderr(t, func() {
+					if got := doBaload(fr, 0); got != ERROR_OCCURRED {
+						t.Errorf("null BALOAD return = %d, want ERROR_OCCURRED", got)
+					}
+				})
+				if fr.TOS != -1 || !strings.Contains(out, "NullPointerException") || !strings.Contains(out, "BALOAD: Invalid (null) reference to an array") {
+					t.Fatalf("null BALOAD state/output: TOS=%d stderr=%q", fr.TOS, out)
+				}
+			})
+		}
+	})
+
+	t.Run("index out of bounds", func(t *testing.T) {
+		emptyByteArr := object.Make1DimArray(object.T_BYTE, 0)
+		sizedByteArr := object.Make1DimArray(object.T_BYTE, 3)
+		goByteArr := object.MakeEmptyObject()
+		goByteArr.FieldTable["value"] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: []byte{1, 2},
+		}
+
+		for _, tc := range []struct {
+			name    string
+			arrObj  *object.Object
+			index   int32
+			wantMsg string
+		}{
+			{name: "empty JavaByte array index 0", arrObj: emptyByteArr, index: 0, wantMsg: "BALOAD: array size is 0 but array index is 0"},
+			{name: "JavaByte array negative index", arrObj: sizedByteArr, index: -1, wantMsg: "BALOAD: array size is 3 but array index is -1"},
+			{name: "JavaByte array index equals length", arrObj: sizedByteArr, index: 3, wantMsg: "BALOAD: array size is 3 but array index is 3"},
+			{name: "JavaByte array index past length", arrObj: sizedByteArr, index: 200, wantMsg: "BALOAD: array size is 3 but array index is 200"},
+			{name: "Go byte slice negative index", arrObj: goByteArr, index: -1, wantMsg: "BALOAD: array size is 2 but array index is -1"},
+			{name: "Go byte slice index equals length", arrObj: goByteArr, index: 2, wantMsg: "BALOAD: array size is 2 but array index is 2"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.BALOAD)
+				push(fr, frames.SetOpRef(tc.arrObj))
+				push(fr, frames.SetOpInt(tc.index))
+				out := adCaptureStderr(t, func() {
+					if got := doBaload(fr, 0); got != ERROR_OCCURRED {
+						t.Errorf("out-of-bounds BALOAD return = %d, want ERROR_OCCURRED", got)
+					}
+				})
+				if fr.TOS != -1 || !strings.Contains(out, "ArrayIndexOutOfBoundsException") || !strings.Contains(out, tc.wantMsg) {
+					t.Fatalf("out-of-bounds BALOAD state/output: TOS=%d stderr=%q", fr.TOS, out)
+				}
+			})
+		}
+	})
+}
+
 func TestBc_CheckcastBytecode(t *testing.T) {
 	adInitRuntime(t)
 
