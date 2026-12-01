@@ -110,7 +110,10 @@ func MethAreaPreloadPrimitives() {
 // MethAreaFetch retrieves a pointer to a loaded class from the method area.
 // In the event the class is not present there, the function returns nil.
 func MethAreaFetch(key string) *Klass {
-
+	if len(key) < 1 {
+		trace.Error("MethAreaFetch: empty key argument at entry so returned nil")
+		return nil
+	}
 	MethAreaMutex.RLock()
 	v, ok := MethArea.Load(key)
 	MethAreaMutex.RUnlock()
@@ -122,6 +125,10 @@ func MethAreaFetch(key string) *Klass {
 
 // MethAreaInsert adds a class to the method area, using a pointer to the parsed class.
 func MethAreaInsert(name string, klass *Klass) {
+	if len(name) < 1 {
+		trace.Error("MethAreaInsert: empty key argument at entry so nothing done")
+		return
+	}
 	MethAreaMutex.Lock()
 	MethArea.Store(name, klass)
 	methAreaSize++
@@ -137,6 +144,10 @@ func MethAreaInsert(name string, klass *Klass) {
 // MethAreaUpdate updates a class to the method area, using a pointer to the parsed class.
 // This is the same as MethAreaInsert, but it does not increment the size counter.
 func MethAreaUpdate(name string, klass *Klass) {
+	if len(name) < 1 {
+		trace.Error("MethAreaUpdate: empty key argument at entry so nothing done")
+		return
+	}
 	MethAreaMutex.Lock()
 	MethArea.Store(name, klass)
 	MethAreaMutex.Unlock()
@@ -164,6 +175,8 @@ func MethAreaDelete(key string) {
 		MethArea.Delete(key)
 		methAreaSize--
 		MethAreaMutex.Unlock()
+	} else {
+		trace.Error("MethAreaDelete: MethAreaFetch returned nil so nothing done")
 	}
 }
 
