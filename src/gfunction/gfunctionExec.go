@@ -176,6 +176,9 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	switch expectedCat {
 	case frames.OpBool:
 		return frames.SetOpBool(retAny.(int64))
+	case frames.OpByte:
+		b := int8(retAny.(int64))
+		return frames.SetOpByte(b)
 	case frames.OpChar: // char
 		ch := uint16(retAny.(int64))
 		return frames.SetOpChar(ch)

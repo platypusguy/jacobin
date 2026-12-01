@@ -108,6 +108,43 @@ func TestRunGfunction_ReturnsValue_NonThreadSafe(t *testing.T) {
 	}
 }
 
+func TestRunGfunction_ByteReturn(t *testing.T) {
+	tests := []struct {
+		name  string
+		value int64
+		want  int8
+	}{
+		{name: "positive boundary", value: 127, want: 127},
+		{name: "negative boundary", value: 128, want: -128},
+		{name: "negative overflow", value: -129, want: 127},
+		{name: "positive overflow", value: 511, want: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			globals.InitGlobals("test")
+			fs := makeFrameStack()
+			gm := ghelpers.GMeth{GFunction: func([]interface{}) interface{} {
+				return tt.value
+			}}
+			mt := classloader.MTentry{
+				Meth:      gm,
+				MType:     'G',
+				MethClass: object.StringPoolIndexFromGoString("java/lang/Byte"),
+				MethName:  object.StringPoolIndexFromGoString("byteValue"),
+				MethType:  object.StringPoolIndexFromGoString("()B"),
+			}
+
+			var params []frames.Operand
+			got := RunGfunction(mt, fs, &params, false, false)
+			want := frames.SetOpByte(tt.want)
+			if got != want {
+				t.Fatalf("RunGfunction returned %v (%T), want %v", got, got, want)
+			}
+		})
+	}
+}
+
 func TestRunGfunction_ReturnsError_PassesThrough(t *testing.T) {
 	globals.InitGlobals("test")
 

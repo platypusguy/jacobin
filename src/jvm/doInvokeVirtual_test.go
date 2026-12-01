@@ -10,6 +10,7 @@ import (
 	"io"
 	"jacobin/src/classloader"
 	"jacobin/src/frames"
+	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/gfunction/jacobinSrc"
 	"jacobin/src/globals"
 	"jacobin/src/object"
@@ -306,6 +307,80 @@ func TestDoInvokeVirtual_GFunction(t *testing.T) {
 	errMsg := string(msg)
 	if errMsg != "" {
 		t.Errorf("Expected no error for G function invocation, got: %s", errMsg)
+	}
+}
+
+func TestDoInvokeVirtual_ByteGFunctionToStaticJavaFrame(t *testing.T) {
+	globals.InitGlobals("test")
+	if err := classloader.Init(); err != nil {
+		t.Fatalf("Failure to load classes: %s", err.Error())
+	}
+
+	staticClassName := "jacobin/src/test/ByteResult"
+	staticMethodName := "consumeShort"
+	staticMethodType := "(S)V"
+	ensureInvokeStaticTestClass(staticClassName, map[string]*classloader.Method{
+		staticMethodName + staticMethodType: {
+			AccessFlags: classloader.ACC_PUBLIC | classloader.ACC_STATIC,
+			CodeAttr: classloader.CodeAttrib{
+				MaxLocals: 1,
+				Code:      []byte{opcodes.RETURN},
+			},
+		},
+	})
+
+	byteClassName := "jacobin/src/test/ByteValue"
+	byteMethodName := "byteValue"
+	byteMethodType := "()B"
+	byteValue := classloader.MTentry{
+		MethClass: stringPool.GetStringIndex(&byteClassName),
+		MethName:  stringPool.GetStringIndex(&byteMethodName),
+		MethType:  stringPool.GetStringIndex(&byteMethodType),
+		MType:     'G',
+		Meth: ghelpers.GMeth{GFunction: func([]interface{}) interface{} {
+			return int64(0x1FFFF)
+		}},
+	}
+
+	fr := newFrame(opcodes.INVOKEVIRTUAL)
+	fr.Meth = []byte{opcodes.INVOKEVIRTUAL, 0, 1}
+	fr.CP = buildInvokeVirtualCP(t, byteClassName, byteMethodName, byteMethodType)
+	receiver := object.MakeEmptyObject()
+	receiver.KlassName = stringPool.GetStringIndex(&byteClassName)
+	push(fr, frames.SetOpInt(42))
+	push(fr, frames.SetOpRef(receiver))
+
+	fs := frames.CreateFrameStack()
+	fs.PushFront(fr)
+	fr.FrameStack = fs
+
+	if status := invokevirtualGfunction(fr, byteValue, byteClassName, byteMethodName, byteMethodType); status != 3 {
+		t.Fatalf("byte-returning virtual G-function status = %d, want 3", status)
+	}
+	if fr.TOS != 1 || fr.OpStack[fr.TOS] != frames.SetOpByte(-1) {
+		t.Fatalf("byte G-function result on caller stack = %#v (TOS %d), want preexisting 42 and signed byte -1", fr.OpStack[:fr.TOS+1], fr.TOS)
+	}
+
+	doI2s(fr, 0)
+	if fr.TOS != 1 || fr.OpStack[fr.TOS] != frames.SetOpShort(-1) {
+		t.Fatalf("i2s result on caller stack = %#v (TOS %d), want preexisting 42 and signed short -1", fr.OpStack[:fr.TOS+1], fr.TOS)
+	}
+
+	fr.Meth = []byte{opcodes.INVOKESTATIC, 0, 1}
+	fr.PC = 0
+	fr.CP = buildInvokeStaticCP(t, staticClassName, staticMethodName, staticMethodType, false)
+	if status := doInvokeStatic(fr, 0); status != 0 {
+		t.Fatalf("invokestatic status = %d, want 0", status)
+	}
+	if fr.TOS != 0 || fr.OpStack[fr.TOS] != frames.SetOpInt(42) {
+		t.Fatalf("caller stack after argument transfer = %#v (TOS %d), want only preexisting int 42", fr.OpStack[:fr.TOS+1], fr.TOS)
+	}
+	staticFrame, ok := fs.Front().Value.(*frames.Frame)
+	if !ok || staticFrame == fr {
+		t.Fatalf("invokestatic did not push a Java frame: top frame is %T", fs.Front().Value)
+	}
+	if len(staticFrame.Locals) == 0 || staticFrame.Locals[0] != frames.SetOpShort(-1) {
+		t.Fatalf("Java static frame local 0 = %#v, want signed short -1", staticFrame.Locals)
 	}
 }
 
