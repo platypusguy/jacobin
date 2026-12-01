@@ -109,14 +109,13 @@ func PreloadStatics() {
 func LoadProgramStatics() {
 	var err error
 
-	// Sort out assertions.
-	if globals.GetGlobalRef().StrictJDK {
-		// No idea why assertions are disabled in Hotspot!!
-		err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolTrue})
-	} else {
-		// Default: allow assertions
-		err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolFalse})
-	}
+	// // Sort out assertions.
+	// if globals.GetGlobalRef().StrictJDK {
+	err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolTrue})
+	// } else {
+	// 	// Default: allow assertions
+	// 	err = AddStatic("main.$assertionsDisabled", Static{Type: types.Int, Value: types.JavaBoolFalse})
+	// }
 	if err != nil {
 		panic(err)
 	}

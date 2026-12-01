@@ -43,7 +43,7 @@ func TestInvokeInterface_NotPointingToInterface(t *testing.T) {
 	f.CP = &CP
 
 	// push a dummy object (won't be used because we fail earlier)
-	push(f, object.MakeEmptyObject())
+	push(f, frames.GetOpEmpty())
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -79,7 +79,7 @@ func TestInvokeInterface_NonZeroZeroByte(t *testing.T) {
 	CP.InterfaceRefs[0] = classloader.InterfaceRefEntry{ClassIndex: 0, NameAndType: 0}
 	f.CP = &CP
 
-	push(f, object.MakeEmptyObject())
+	push(f, frames.GetOpEmpty())
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -132,7 +132,7 @@ func TestInvokeInterface_NullObjectRef(t *testing.T) {
 	f.CP = &CP
 
 	// Push a nil interface{} directly, so objRef == nil triggers
-	push(f, nil)
+	push(f, frames.GetOpEmpty())
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f)
@@ -387,7 +387,7 @@ func TestNewInvokeSpecialGmethodNoParams(t *testing.T) {
 	f.CP = &CP
 	classloader.ResolveCPmethRefs(&CP)
 	obj := object.MakeEmptyObject()
-	push(f, obj) // INVOKESPECIAL expects a pointer to an object on the op stack
+	push(f, frames.SetOpRef(obj)) // INVOKESPECIAL expects a pointer to an object on the op stack
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f) // push the new frame
@@ -458,7 +458,7 @@ func TestNewInvokeSpecialGmethodNoParamsReturnsD(t *testing.T) {
 	f.CP = &CP
 	classloader.ResolveCPmethRefs(&CP)
 	obj := object.MakeEmptyObject()
-	push(f, obj) // INVOKESPECIAL expects a pointer to an object on the op stack
+	push(f, frames.SetOpRef(obj)) // INVOKESPECIAL expects a pointer to an object on the op stack
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f) // push the new frame
@@ -529,8 +529,8 @@ func TestNewInvokeSpecialGmethodErrorReturn(t *testing.T) {
 	f.CP = &CP
 	classloader.ResolveCPmethRefs(&CP)
 	obj := object.MakeEmptyObject()
-	push(f, obj)        // INVOKESPECIAL expects a pointer to an object on the op stack
-	push(f, int64(999)) // push the one param
+	push(f, frames.SetOpRef(obj)) // INVOKESPECIAL expects a pointer to an object on the op stack
+	push(f, frames.SetOpInt(999)) // push the one param
 
 	fs := frames.CreateFrameStack()
 	fs.PushFront(f) // push the new frame
@@ -704,7 +704,7 @@ func TestNewInvokeStaticGmethodErrorReturn(t *testing.T) {
 	f.CP = &CP
 	classloader.ResolveCPmethRefs(&CP)
 
-	push(f, int64(999)) // push the one param
+	push(f, frames.SetOpInt(999)) // push the one param
 
 	// INVOKESTATIC needs a parsed/loaded object in the MethArea to function
 	clData := classloader.ClData{

@@ -54,18 +54,6 @@ func tCheckStatic(t *testing.T, className string, fieldName string, expValue any
 func TestStatics1(t *testing.T) {
 	globals.InitGlobals("test")
 	Statics = make(map[string]Static)
-	/***
-	PreloadStatics()
-	classloader.MethArea = &sync.Map{}
-	k := classloader.Klass{}
-	k.Status = 'F'
-	k.Loader = "application"
-	clData := classloader.ClData{}
-	clData.Name = "AlphaBetaGamma"
-	k.Data = &clData
-	classloader.MethAreaInsert("AlphaBetaGamma", &k)
-	ref := classloader.MethAreaFetch("AlphaBetaGamma")
-	***/
 	ii := 42
 	ref := &ii
 
