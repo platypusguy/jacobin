@@ -161,7 +161,15 @@ func TestBc_AconstNullAndBipush(t *testing.T) {
 	if nullFrame.PC != 1 {
 		t.Fatalf("ACONST_NULL PC = %d, want 1", nullFrame.PC)
 	}
-	adAssertStack(t, nullFrame, []frames.Operand{frames.GetOpEmpty()})
+	adAssertStack(t, nullFrame, []frames.Operand{frames.SetOpRef(object.Null)})
+
+	nullFrame.Locals = make([]frames.Operand, 1)
+	doAstore0(nullFrame, 0)
+	if nullFrame.Locals[0] != frames.SetOpRef(object.Null) {
+		t.Fatalf("ASTORE_0 stored %#v, want null reference", nullFrame.Locals[0])
+	}
+	doAload0(nullFrame, 0)
+	adAssertStack(t, nullFrame, []frames.Operand{frames.SetOpRef(object.Null)})
 
 	for _, tc := range []struct {
 		name  string

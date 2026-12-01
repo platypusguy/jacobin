@@ -432,8 +432,7 @@ func interpret(fs *list.List) {
 func doNothing(_ *frames.Frame, _ int64) int { return 1 } // 0x00
 
 func doAconstNull(fr *frames.Frame, _ int64) int { // 0x01 ACONST_NULL push null onto stack
-	// push(fr, object.Null)
-	push(fr, frames.GetOpEmpty())
+	push(fr, frames.SetOpRef(object.Null))
 	return 1
 }
 

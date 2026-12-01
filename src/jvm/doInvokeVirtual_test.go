@@ -7,15 +7,18 @@
 package jvm
 
 import (
+	"bytes"
 	"io"
 	"jacobin/src/classloader"
 	"jacobin/src/frames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/gfunction/jacobinSrc"
+	"jacobin/src/gfunction/javaIo"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/opcodes"
 	"jacobin/src/stringPool"
+	"jacobin/src/types"
 	"os"
 	"strings"
 	"testing"
@@ -307,6 +310,50 @@ func TestDoInvokeVirtual_GFunction(t *testing.T) {
 	errMsg := string(msg)
 	if errMsg != "" {
 		t.Errorf("Expected no error for G function invocation, got: %s", errMsg)
+	}
+}
+
+func TestDoInvokeVirtual_PrintNullAndValues(t *testing.T) {
+	globals.InitGlobals("test")
+	className := "java/io/PrintStream"
+	methodName := "println"
+	for _, tc := range []struct {
+		name       string
+		descriptor string
+		pushValue  func(*frames.Frame)
+		print      func([]any) any
+		want       string
+	}{
+		{"null object", "(Ljava/lang/Object;)V", func(fr *frames.Frame) { doAconstNull(fr, 0) }, javaIo.PrintlnObject, "null\n"},
+		{"null string", "(Ljava/lang/String;)V", func(fr *frames.Frame) { doAconstNull(fr, 0) }, javaIo.PrintlnString, "null\n"},
+		{"integer zero", "(I)V", func(fr *frames.Frame) { doIconst0(fr, 0) }, javaIo.PrintlnBIS, "0\n"},
+		{"non-null object", "(Ljava/lang/Object;)V", func(fr *frames.Frame) { push(fr, frames.SetOpRef(object.StringObjectFromGoString("hello"))) }, javaIo.PrintlnObject, "hello\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := new(bytes.Buffer)
+			receiver := object.MakeEmptyObjectWithClassName(&className)
+			receiver.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: buf}
+			mt := classloader.MTentry{
+				MethClass: stringPool.GetStringIndex(&className),
+				MethName:  stringPool.GetStringIndex(&methodName),
+				MethType:  stringPool.GetStringIndex(&tc.descriptor),
+				MType:     'G',
+				Meth:      ghelpers.GMeth{ParamSlots: 1, GFunction: tc.print},
+			}
+			fr := newFrame(opcodes.INVOKEVIRTUAL)
+			fr.Meth = []byte{opcodes.INVOKEVIRTUAL, 0, 1}
+			fs := frames.CreateFrameStack()
+			fs.PushFront(fr)
+			fr.FrameStack = fs
+			push(fr, frames.SetOpRef(receiver))
+			tc.pushValue(fr)
+			if status := invokevirtualGfunction(fr, mt, className, methodName, tc.descriptor); status != 3 {
+				t.Fatalf("invokevirtual status = %d, want 3", status)
+			}
+			if got := buf.String(); got != tc.want || fr.TOS != -1 {
+				t.Fatalf("output = %q, TOS = %d, want %q and -1", got, fr.TOS, tc.want)
+			}
+		})
 	}
 }
 
