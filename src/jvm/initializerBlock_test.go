@@ -41,9 +41,15 @@ func TestRunNativeInitializer(t *testing.T) {
 	globals.InitGlobals("test")
 	trace.Init()
 
+	className := "test/NativeClinit"
+	methName := "<clinit>"
+	methType := "()V"
 	called := false
 	mt := classloader.MTentry{
-		MType: 'G',
+		MType:     'G',
+		MethClass: stringPool.GetStringIndex(&className),
+		MethName:  stringPool.GetStringIndex(&methName),
+		MethType:  stringPool.GetStringIndex(&methType),
 		Meth: ghelpers.GMeth{
 			GFunction: func(_ []any) any {
 				called = true
@@ -52,11 +58,11 @@ func TestRunNativeInitializer(t *testing.T) {
 		},
 	}
 
-	k := makeTestKlass("test/NativeClinit", types.ObjectClassName)
+	k := makeTestKlass(className, types.ObjectClassName)
 
 	fs := frames.CreateFrameStack()
 	f := frames.CreateFrame(1)
-	f.ClName = "test/NativeClinit"
+	f.ClName = className
 	_ = frames.PushFrame(fs, f)
 
 	err := runNativeInitializer(mt, k, fs)
