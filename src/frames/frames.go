@@ -74,8 +74,8 @@ func CreateFrame(opStackSize int) *Frame {
 	}
 
 	// allocate the operand stack
-	for j := 0; j < opStackSize; j++ {
-		fram.OpStack = append(fram.OpStack, SetOpEmpty())
+	if opStackSize > 0 {
+		fram.OpStack = make([]Operand, opStackSize)
 	}
 
 	// set top of stack to an empty stack
