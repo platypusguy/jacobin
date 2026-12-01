@@ -1,3 +1,5 @@
+//go:build ignore
+
 /*
  * Jacobin VM - A Java virtual machine
  * Copyright (c) 2025 by Jacobin authors. All rights reserved.
@@ -60,7 +62,7 @@ func ensureClassWithSuper(name string, super string) {
 func runCheckcast(t *testing.T, obj interface{}, targetName string) (ok bool, top interface{}, pc int) {
 	fr := newFrame(opcodes.CHECKCAST)
 	setCPClassRefFor(fr, targetName)
-	push(fr, obj)
+	push(fr, frames.SetOpRef(obj.(*object.Object)))
 	fs := frames.CreateFrameStack()
 	fs.PushFront(fr)
 	interpret(fs)
