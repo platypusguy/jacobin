@@ -1096,7 +1096,8 @@ func doBastore(fr *frames.Frame, _ int64) int {
 	var size int64
 
 	// Pop off value to be stored.
-	value := convertInterfaceToByte(pop(fr))
+	// value := convertInterfaceToByte(pop(fr))
+	value := pop(fr).Int
 
 	// Pop off index.
 	index := pop(fr).Int
@@ -1144,7 +1145,7 @@ func doBastore(fr *frames.Frame, _ int64) int {
 	if ret != 0 {
 		return ret
 	}
-	rawByteArray[index] = value
+	rawByteArray[index] = types.JavaByte(value)
 
 	// case []types.JavaByte: // Raw JavaByte array: TODO: Do non-wrapped arrays still happen?
 	// 	size = int64(len(arrayRef))
