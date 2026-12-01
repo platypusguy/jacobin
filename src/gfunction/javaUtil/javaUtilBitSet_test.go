@@ -8,6 +8,8 @@ package javaUtil
 
 import (
 	"container/list"
+	"errors"
+	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/types"
@@ -109,28 +111,28 @@ func TestBitSet_Bitwise(t *testing.T) {
 	}
 
 	// Test And
-	bsAnd := bitsetClone([]interface{}{bs1}).(*object.Object)
+	bsAnd := bitsetClone([]interface{}{list.New(), bs1}).(*object.Object)
 	bitsetAnd([]interface{}{bsAnd, bs2})
 	if bitsetCardinality([]interface{}{bsAnd}) != int64(5) {
 		t.Errorf("Expected cardinality 5 after AND, got %d", bitsetCardinality([]interface{}{bsAnd}))
 	}
 
 	// Test Or
-	bsOr := bitsetClone([]interface{}{bs1}).(*object.Object)
+	bsOr := bitsetClone([]interface{}{list.New(), bs1}).(*object.Object)
 	bitsetOr([]interface{}{bsOr, bs2})
 	if bitsetCardinality([]interface{}{bsOr}) != int64(15) {
 		t.Errorf("Expected cardinality 15 after OR, got %d", bitsetCardinality([]interface{}{bsOr}))
 	}
 
 	// Test Xor
-	bsXor := bitsetClone([]interface{}{bs1}).(*object.Object)
+	bsXor := bitsetClone([]interface{}{list.New(), bs1}).(*object.Object)
 	bitsetXor([]interface{}{bsXor, bs2})
 	if bitsetCardinality([]interface{}{bsXor}) != int64(10) {
 		t.Errorf("Expected cardinality 10 after XOR, got %d", bitsetCardinality([]interface{}{bsXor}))
 	}
 
 	// Test AndNot
-	bsAndNot := bitsetClone([]interface{}{bs1}).(*object.Object)
+	bsAndNot := bitsetClone([]interface{}{list.New(), bs1}).(*object.Object)
 	bitsetAndNot([]interface{}{bsAndNot, bs2})
 	if bitsetCardinality([]interface{}{bsAndNot}) != int64(5) {
 		t.Errorf("Expected cardinality 5 after ANDNOT, got %d", bitsetCardinality([]interface{}{bsAndNot}))
@@ -178,17 +180,41 @@ func TestBitSet_Conversion(t *testing.T) {
 	bitsetSet([]interface{}{self, int64(0)})
 	bitsetSet([]interface{}{self, int64(10)})
 
-	bytes := bitsetToByteArray([]interface{}{self}).([]types.JavaByte)
+	bytesObj, ok := bitsetToByteArray([]interface{}{self}).(*object.Object)
+	if !ok {
+		t.Fatalf("Expected Java byte array object")
+	}
+	bytes, ok := bytesObj.FieldTable["value"].Fvalue.([]types.JavaByte)
+	if !ok || bytesObj.FieldTable["value"].Ftype != types.JavaByteArray {
+		t.Fatalf("Expected byte[] value, got %T", bytesObj.FieldTable["value"].Fvalue)
+	}
 	if len(bytes) != 2 {
 		t.Errorf("Expected 2 bytes, got %d", len(bytes))
 	}
+	if bytes[0] != 1 || bytes[1] != 4 {
+		t.Errorf("Expected byte[] contents [1 4], got %v", bytes)
+	}
 
-	longs := bitsetToLongArray([]interface{}{self}).([]int64)
+	longsObj, ok := bitsetToLongArray([]interface{}{self}).(*object.Object)
+	if !ok {
+		t.Fatalf("Expected Java long array object")
+	}
+	longs, ok := longsObj.FieldTable["value"].Fvalue.([]int64)
+	if !ok || longsObj.FieldTable["value"].Ftype != types.LongArray {
+		t.Fatalf("Expected long[] value, got %T", longsObj.FieldTable["value"].Fvalue)
+	}
 	if len(longs) != 1 {
 		t.Errorf("Expected 1 long, got %d", len(longs))
 	}
+	if longs[0] != 1025 {
+		t.Errorf("Expected long[] contents [1025], got %v", longs)
+	}
 
-	s := bitsetToString([]interface{}{self}).(string)
+	sObj, ok := bitsetToString([]interface{}{self}).(*object.Object)
+	if !ok {
+		t.Fatalf("Expected Java String object")
+	}
+	s := object.GoStringFromStringObject(sObj)
 	if s != "{0, 10}" {
 		t.Errorf("Expected \"{0, 10}\", got %q", s)
 	}
@@ -196,13 +222,14 @@ func TestBitSet_Conversion(t *testing.T) {
 
 func TestBitSet_ValueOf(t *testing.T) {
 	setupTestGlobals()
+	frameStack := list.New()
 
 	// Test valueOf(long[])
 	initialLongs := []int64{0b1011} // bits 0, 1, 3 are set. value 11.
 	longArray := object.MakeEmptyObjectWithClassName(new("long[]"))
 	longArray.FieldTable["value"] = object.Field{Ftype: types.LongArray, Fvalue: initialLongs}
 
-	resLongs := bitsetValueOfLongs([]interface{}{longArray})
+	resLongs := bitsetValueOfLongs([]interface{}{frameStack, longArray})
 	bsLongs := resLongs.(*object.Object)
 
 	if bitsetGet([]interface{}{bsLongs, int64(0)}) != types.JavaBoolTrue ||
@@ -217,7 +244,7 @@ func TestBitSet_ValueOf(t *testing.T) {
 	byteArray := object.MakeEmptyObjectWithClassName(new("byte[]"))
 	byteArray.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: initialBytes}
 
-	resBytes := bitsetValueOfBytes([]interface{}{byteArray})
+	resBytes := bitsetValueOfBytes([]interface{}{frameStack, byteArray})
 	bsBytes := resBytes.(*object.Object)
 
 	if bitsetGet([]interface{}{bsBytes, int64(0)}) != types.JavaBoolTrue ||
@@ -229,7 +256,7 @@ func TestBitSet_ValueOf(t *testing.T) {
 
 	// Test valueOf([J) with raw slice
 	rawLongs := []int64{0x1, 0x2}
-	resRawLongs := bitsetValueOfLongs([]interface{}{rawLongs})
+	resRawLongs := bitsetValueOfLongs([]interface{}{frameStack, rawLongs})
 	bsRawLongs := resRawLongs.(*object.Object)
 	bitsRawLongs, _ := getBitsFromObject(bsRawLongs)
 	if len(bitsRawLongs) != 2 || bitsRawLongs[0] != 1 || bitsRawLongs[1] != 2 {
@@ -238,10 +265,183 @@ func TestBitSet_ValueOf(t *testing.T) {
 
 	// Test valueOf([B) with raw slice and byte[] vs uint8[]
 	rawBytes := []byte{0x1, 0x2}
-	resRawBytes := bitsetValueOfBytes([]interface{}{rawBytes})
+	resRawBytes := bitsetValueOfBytes([]interface{}{frameStack, rawBytes})
 	bsRawBytes := resRawBytes.(*object.Object)
 	bitsRawBytes, _ := getBitsFromObject(bsRawBytes)
 	if len(bitsRawBytes) != 1 || bitsRawBytes[0] != 0x0201 {
 		t.Errorf("valueOf([B) with raw []byte failed: %x", bitsRawBytes[0])
 	}
+}
+
+func TestBitSet_ContextAwareAllocations(t *testing.T) {
+	g := setupTestGlobals()
+	Load_Util_BitSet()
+
+	signatures := []string{
+		"java/util/BitSet.get(II)Ljava/util/BitSet;",
+		"java/util/BitSet.clone()Ljava/lang/Object;",
+		"java/util/BitSet.valueOf([B)Ljava/util/BitSet;",
+		"java/util/BitSet.valueOf([J)Ljava/util/BitSet;",
+	}
+	for _, signature := range signatures {
+		if !ghelpers.MethodSignatures[signature].NeedsContext {
+			t.Errorf("Expected %s to require frame context", signature)
+		}
+	}
+
+	frameStack := list.New()
+	var instantiatedStacks []*list.List
+	g.FuncInstantiateClass = func(classname string, fs *list.List) (any, error) {
+		instantiatedStacks = append(instantiatedStacks, fs)
+		return object.MakeEmptyObjectWithClassName(&classname), nil
+	}
+
+	self := object.MakeEmptyObjectWithClassName(new("java/util/BitSet"))
+	setBitsToObject(self, []uint64{3})
+	bitsetClone([]interface{}{frameStack, self})
+	bitsetGetRange([]interface{}{frameStack, self, int64(0), int64(2)})
+
+	longArray := object.MakeEmptyObjectWithClassName(new("[J"))
+	longArray.FieldTable["value"] = object.Field{Ftype: types.LongArray, Fvalue: []int64{3}}
+	bitsetValueOfLongs([]interface{}{frameStack, longArray})
+
+	byteArray := object.MakeEmptyObjectWithClassName(new("[B"))
+	byteArray.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: []types.JavaByte{3}}
+	bitsetValueOfBytes([]interface{}{frameStack, byteArray})
+
+	if len(instantiatedStacks) != len(signatures) {
+		t.Fatalf("Expected %d class allocations, got %d", len(signatures), len(instantiatedStacks))
+	}
+	for i, fs := range instantiatedStacks {
+		if fs != frameStack {
+			t.Errorf("Allocation %d received frame stack %p, want %p", i, fs, frameStack)
+		}
+	}
+}
+
+func TestBitSet_AllocationErrors(t *testing.T) {
+	g := setupTestGlobals()
+	frameStack := list.New()
+	self := object.MakeEmptyObjectWithClassName(new("java/util/BitSet"))
+	setBitsToObject(self, []uint64{1})
+	longArray := object.MakeEmptyObjectWithClassName(new("[J"))
+	longArray.FieldTable["value"] = object.Field{Ftype: types.LongArray, Fvalue: []int64{1}}
+	byteArray := object.MakeEmptyObjectWithClassName(new("[B"))
+	byteArray.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: []types.JavaByte{1}}
+
+	g.FuncInstantiateClass = func(string, *list.List) (any, error) {
+		return nil, errors.New("test allocation failure")
+	}
+	calls := []struct {
+		name string
+		call func() interface{}
+	}{
+		{name: "clone", call: func() interface{} { return bitsetClone([]interface{}{frameStack, self}) }},
+		{name: "get range", call: func() interface{} { return bitsetGetRange([]interface{}{frameStack, self, int64(0), int64(1)}) }},
+		{name: "valueOf(byte[])", call: func() interface{} { return bitsetValueOfBytes([]interface{}{frameStack, byteArray}) }},
+		{name: "valueOf(long[])", call: func() interface{} { return bitsetValueOfLongs([]interface{}{frameStack, longArray}) }},
+	}
+	for _, test := range calls {
+		if _, ok := test.call().(*ghelpers.GErrBlk); !ok {
+			t.Errorf("%s should return a G-function error block on allocation failure", test.name)
+		}
+	}
+}
+
+func TestBitSet_ValueOfNullAndEmptyArrays(t *testing.T) {
+	setupTestGlobals()
+	frameStack := list.New()
+	for name, call := range map[string]func([]interface{}) interface{}{
+		"byte[]": bitsetValueOfBytes,
+		"long[]": bitsetValueOfLongs,
+	} {
+		if _, ok := call([]interface{}{frameStack, object.Null}).(*ghelpers.GErrBlk); !ok {
+			t.Errorf("valueOf(%s) with null should return a G-function error block", name)
+		}
+	}
+
+	emptyLongs := object.MakeEmptyObjectWithClassName(new("[J"))
+	emptyLongs.FieldTable["value"] = object.Field{Ftype: types.LongArray, Fvalue: []int64{}}
+	emptyLongResult, ok := bitsetValueOfLongs([]interface{}{frameStack, emptyLongs}).(*object.Object)
+	if !ok || len(mustGetBitsetBits(t, emptyLongResult)) != 0 {
+		t.Fatalf("valueOf(empty long[]) should return an empty BitSet")
+	}
+
+	emptyBytes := object.MakeEmptyObjectWithClassName(new("[B"))
+	emptyBytes.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: []types.JavaByte{}}
+	emptyByteResult, ok := bitsetValueOfBytes([]interface{}{frameStack, emptyBytes}).(*object.Object)
+	if !ok || len(mustGetBitsetBits(t, emptyByteResult)) != 0 {
+		t.Fatalf("valueOf(empty byte[]) should return an empty BitSet")
+	}
+}
+
+func TestBitSet_MultiwordConversionAndCloneIndependence(t *testing.T) {
+	g := setupTestGlobals()
+	frameStack := list.New()
+	self := object.MakeEmptyObjectWithClassName(new("java/util/BitSet"))
+	bitsetInit([]interface{}{self})
+	for _, index := range []int64{0, 63, 64, 127, 130} {
+		bitsetSet([]interface{}{self, index})
+	}
+
+	longsObj, ok := bitsetToLongArray([]interface{}{self}).(*object.Object)
+	if !ok {
+		t.Fatalf("Expected long[] object")
+	}
+	longs := longsObj.FieldTable["value"].Fvalue.([]int64)
+	if len(longs) != 3 || uint64(longs[0]) != 0x8000000000000001 || uint64(longs[1]) != 0x8000000000000001 || longs[2] != 4 {
+		t.Fatalf("Unexpected multiword long[] contents: %#v", longs)
+	}
+	longsArray := object.MakeEmptyObjectWithClassName(new("[J"))
+	longsArray.FieldTable["value"] = object.Field{Ftype: types.LongArray, Fvalue: longs}
+	fromLongs, ok := bitsetValueOfLongs([]interface{}{frameStack, longsArray}).(*object.Object)
+	if !ok {
+		t.Fatalf("valueOf(long[]) did not return BitSet")
+	}
+	for _, index := range []int64{0, 63, 64, 127, 130} {
+		if bitsetGet([]interface{}{fromLongs, index}) != types.JavaBoolTrue {
+			t.Errorf("valueOf(long[]) lost bit %d", index)
+		}
+	}
+
+	bytesObj, ok := bitsetToByteArray([]interface{}{self}).(*object.Object)
+	if !ok {
+		t.Fatalf("Expected byte[] object")
+	}
+	bytes := bytesObj.FieldTable["value"].Fvalue.([]types.JavaByte)
+	if len(bytes) != 17 || bytes[0] != 1 || bytes[7] != -128 || bytes[8] != 1 || bytes[15] != -128 || bytes[16] != 4 {
+		t.Fatalf("Unexpected multiword byte[] contents: %v", bytes)
+	}
+	bytesArray := object.MakeEmptyObjectWithClassName(new("[B"))
+	bytesArray.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: bytes}
+	fromBytes, ok := bitsetValueOfBytes([]interface{}{frameStack, bytesArray}).(*object.Object)
+	if !ok {
+		t.Fatalf("valueOf(byte[]) did not return BitSet")
+	}
+	for _, index := range []int64{0, 63, 64, 127, 130} {
+		if bitsetGet([]interface{}{fromBytes, index}) != types.JavaBoolTrue {
+			t.Errorf("valueOf(byte[]) lost bit %d", index)
+		}
+	}
+
+	g.FuncInstantiateClass = func(classname string, _ *list.List) (any, error) {
+		return object.MakeEmptyObjectWithClassName(&classname), nil
+	}
+	clone, ok := bitsetClone([]interface{}{frameStack, self}).(*object.Object)
+	if !ok {
+		t.Fatalf("clone did not return BitSet")
+	}
+	bitsetSet([]interface{}{clone, int64(1)})
+	if bitsetGet([]interface{}{self, int64(1)}) != types.JavaBoolFalse {
+		t.Fatal("Mutating clone changed the original BitSet")
+	}
+}
+
+func mustGetBitsetBits(t *testing.T, self *object.Object) []uint64 {
+	t.Helper()
+	bits, err := getBitsFromObject(self)
+	if err != nil {
+		t.Fatalf("Could not read BitSet storage: %v", err)
+	}
+	return bits
 }
