@@ -1,0 +1,1646 @@
+/*
+ * Jacobin VM - A Java virtual machine
+ * Copyright (c) 2026 by the Jacobin Authors. All rights reserved.
+ * Licensed under Mozilla Public License 2.0 (MPL 2.0) Consult jacobin.org.
+ */
+
+package jvm
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"jacobin/src/classloader"
+	"jacobin/src/frames"
+	"jacobin/src/globals"
+	"jacobin/src/object"
+	"jacobin/src/opcodes"
+	"jacobin/src/statics"
+	"jacobin/src/stringPool"
+	"jacobin/src/types"
+)
+
+// Tests for interpreter.go bytecodes whose names start after LD through the end
+// of the alphabet, in strict alphabetical order:
+// LLOAD, LMUL, LNEG, LOOKUPSWITCH, LOR, LREM, LRETURN, LSHL, LSHR, LSTORE,
+// LSUB, LUSHR, LXOR, MONITORENTER, MONITOREXIT, MULTIANEWARRAY, NEW, NEWARRAY,
+// NOP, POP, POP2, PUTFIELD, PUTSTATIC, RET, RETURN, SALOAD, SASTORE, SIPUSH,
+// SWAP, TABLESWITCH, WIDE.
+
+func llNewFrame(opcode byte) *frames.Frame {
+	return adNewFrame(opcode)
+}
+
+func llRunHandler(fr *frames.Frame, handler func(*frames.Frame, int64) int) int {
+	return handler(fr, 0)
+}
+
+func llFieldFrame(opcode byte, className, fieldName, fieldType string) *frames.Frame {
+	fr := llNewFrame(opcode)
+	fr.Meth = []byte{opcode, 0, 1}
+	fr.CP = &classloader.CPool{
+		CpIndex:   []classloader.CpEntry{{}, {Type: classloader.FieldRef, Slot: 0}},
+		FieldRefs: []classloader.ResolvedFieldEntry{{ClName: className, FldName: fieldName, FldType: fieldType}},
+	}
+	return fr
+}
+
+func llAssertTop(t *testing.T, fr *frames.Frame, want frames.Operand) {
+	t.Helper()
+	if fr.TOS != 0 || fr.OpStack[0] != want {
+		t.Fatalf("top operand = %#v (TOS %d), want %#v", fr.OpStack[0], fr.TOS, want)
+	}
+}
+
+// 1. LLOAD (and LLOAD_0 .. LLOAD_3)
+func TestBcLL_LLOAD(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("LLOAD normal", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LLOAD)
+		fr.Meth = []byte{opcodes.LLOAD, 4}
+		fr.Locals = make([]frames.Operand, 5)
+		val := frames.SetOpLong(0x123456789abcdef0)
+		fr.Locals[4] = val
+		adRunFrame(fr)
+		if fr.PC != 2 {
+			t.Fatalf("PC = %d, want 2", fr.PC)
+		}
+		llAssertTop(t, fr, val)
+	})
+
+	t.Run("LLOAD WIDE", func(t *testing.T) {
+		fr := llNewFrame(opcodes.WIDE)
+		fr.Meth = []byte{opcodes.WIDE, opcodes.LLOAD, 1, 4}
+		fr.Locals = make([]frames.Operand, 261)
+		val := frames.SetOpLong(0x42)
+		fr.Locals[260] = val
+		adRunFrame(fr)
+		if fr.PC != 4 || fr.WideInEffect {
+			t.Fatalf("wide state: PC=%d WideInEffect=%v", fr.PC, fr.WideInEffect)
+		}
+		llAssertTop(t, fr, val)
+	})
+
+	for _, tc := range []struct {
+		name string
+		op   byte
+		idx  int
+		val  int64
+	}{
+		{"LLOAD_0", opcodes.LLOAD_0, 0, 0x12345678},
+		{"LLOAD_1", opcodes.LLOAD_1, 1, 0x23456789},
+		{"LLOAD_2", opcodes.LLOAD_2, 2, 0x3456789a},
+		{"LLOAD_3", opcodes.LLOAD_3, 3, 0x456789ab},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(tc.op)
+			fr.Locals = make([]frames.Operand, tc.idx+1)
+			opVal := frames.SetOpLong(tc.val)
+			fr.Locals[tc.idx] = opVal
+			adRunFrame(fr)
+			if fr.PC != 1 {
+				t.Fatalf("PC = %d, want 1", fr.PC)
+			}
+			llAssertTop(t, fr, opVal)
+		})
+	}
+}
+
+// 2. LMUL
+func TestBcLL_LMUL(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name string
+		a, b int64
+		want int64
+	}{
+		{"normal positive", 10, 7, 70},
+		{"positive negative", -8, 9, -72},
+		{"negative negative", -5, -6, 30},
+		{"multiply by zero", 100, 0, 0},
+		{"overflow wrap", math.MaxInt64, 2, -2},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LMUL)
+			push(fr, frames.SetOpLong(tc.a))
+			push(fr, frames.SetOpLong(tc.b))
+			if got := llRunHandler(fr, doLmul); got != 1 {
+				t.Fatalf("doLmul returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 3. LNEG
+func TestBcLL_LNEG(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name string
+		in   int64
+		want int64
+	}{
+		{"positive to negative", 42, -42},
+		{"negative to positive", -99, 99},
+		{"zero", 0, 0},
+		{"min int64 wrap", math.MinInt64, math.MinInt64},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LNEG)
+			push(fr, frames.SetOpLong(tc.in))
+			if got := llRunHandler(fr, doLneg); got != 1 {
+				t.Fatalf("doLneg returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 4. LOOKUPSWITCH
+func TestBcLL_LOOKUPSWITCH(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("match case", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LOOKUPSWITCH)
+		push(fr, frames.SetOpLong(10))
+		// PC=0: padding is 3 bytes (0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		// default jump (4 bytes) = 100
+		fr.Meth = append(fr.Meth, 0, 0, 0, 100)
+		// npairs (4 bytes) = 2
+		fr.Meth = append(fr.Meth, 0, 0, 0, 2)
+		// pair 1: key 5, offset 20
+		fr.Meth = append(fr.Meth, 0, 0, 0, 5, 0, 0, 0, 20)
+		// pair 2: key 10, offset 30
+		fr.Meth = append(fr.Meth, 0, 0, 0, 10, 0, 0, 0, 30)
+
+		adRunFrame(fr)
+		if fr.PC != 30 {
+			t.Fatalf("PC = %d, want 30", fr.PC)
+		}
+		if fr.TOS != -1 {
+			t.Fatalf("TOS = %d, want -1", fr.TOS)
+		}
+	})
+
+	t.Run("default no match", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LOOKUPSWITCH)
+		push(fr, frames.SetOpLong(99))
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 100)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 2)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 5, 0, 0, 0, 20)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 10, 0, 0, 0, 30)
+
+		adRunFrame(fr)
+		if fr.PC != 100 {
+			t.Fatalf("PC = %d, want 100", fr.PC)
+		}
+		if fr.TOS != -1 {
+			t.Fatalf("TOS = %d, want -1", fr.TOS)
+		}
+	})
+
+	t.Run("zero pairs default", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LOOKUPSWITCH)
+		push(fr, frames.SetOpLong(12345))
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 42)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 0) // npairs = 0
+
+		adRunFrame(fr)
+		if fr.PC != 42 {
+			t.Fatalf("PC = %d, want 42", fr.PC)
+		}
+	})
+
+	t.Run("negative jump impossible", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LOOKUPSWITCH)
+		push(fr, frames.SetOpLong(1))
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 20)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 1)
+		// pair 1: key 1, offset -5 (0xFFFFFFFB)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 1, 0xFF, 0xFF, 0xFF, 0xFB)
+
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "impossible jump") {
+			t.Fatalf("expected impossible jump error, got: %s", out)
+		}
+	})
+
+	t.Run("alignment padding variants", func(t *testing.T) {
+		for pad := 0; pad < 4; pad++ {
+			fr := llNewFrame(opcodes.NOP)
+			prefix := make([]byte, pad)
+			for i := range prefix {
+				prefix[i] = opcodes.NOP
+			}
+			fr.Meth = append(prefix, opcodes.LOOKUPSWITCH)
+			push(fr, frames.SetOpLong(5))
+			fr.PC = pad // point directly to LOOKUPSWITCH
+
+			expectedPadding := 4 - ((fr.PC + 1) % 4)
+			if expectedPadding == 4 {
+				expectedPadding = 0
+			}
+			fr.Meth = append(fr.Meth, make([]byte, expectedPadding)...)
+			fr.Meth = append(fr.Meth, 0, 0, 0, 80) // default 80
+			fr.Meth = append(fr.Meth, 0, 0, 0, 1)  // npairs 1
+			fr.Meth = append(fr.Meth, 0, 0, 0, 5, 0, 0, 0, 25)
+
+			got := llRunHandler(fr, doLookupswitch)
+			if got != 25 {
+				t.Fatalf("padding %d: got jump %d, want 25", pad, got)
+			}
+		}
+	})
+}
+
+// 5. LOR
+func TestBcLL_LOR(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name string
+		a, b int64
+		want int64
+	}{
+		{"simple", 21, 22, 23},
+		{"bit patterns", 0x5555555555555555, -0x5555555555555556, -1},
+		{"zeros", 0, 0, 0},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LOR)
+			push(fr, frames.SetOpLong(tc.a))
+			push(fr, frames.SetOpLong(tc.b))
+			if got := llRunHandler(fr, doLor); got != 1 {
+				t.Fatalf("doLor returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 6. LREM
+func TestBcLL_LREM(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal remainder", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			a, b int64
+			want int64
+		}{
+			{"positive", 74, 6, 2},
+			{"negative dividend", -17, 5, -2},
+			{"negative divisor", 17, -5, 2},
+		}{
+			t.Run(tc.name, func(t *testing.T) {
+				fr := llNewFrame(opcodes.LREM)
+				push(fr, frames.SetOpLong(tc.a))
+				push(fr, frames.SetOpLong(tc.b))
+				if got := llRunHandler(fr, doLrem); got != 1 {
+					t.Fatalf("doLrem returned %d, want 1", got)
+				}
+				llAssertTop(t, fr, frames.SetOpLong(tc.want))
+			})
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		strict bool
+		msg    string
+	}{
+		{"divide by zero Jacobin", false, "division by zero"},
+		{"divide by zero StrictJDK", true, "/ by zero"},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			globals.InitGlobals("test")
+			globals.GetGlobalRef().StrictJDK = tc.strict
+			fr := llNewFrame(opcodes.LREM)
+			push(fr, frames.SetOpLong(6))
+			push(fr, frames.SetOpLong(0))
+			out := adCaptureStderr(t, func() {
+				if got := llRunHandler(fr, doLrem); got != ERROR_OCCURRED {
+					t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+				}
+			})
+			if !strings.Contains(out, tc.msg) {
+				t.Fatalf("expected %q in stderr, got: %s", tc.msg, out)
+			}
+		})
+	}
+}
+
+// 7. LRETURN
+func TestBcLL_LRETURN(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal return", func(t *testing.T) {
+		caller := llNewFrame(opcodes.NOP)
+		push(caller, frames.SetOpInt(99))
+		callee := llNewFrame(opcodes.LRETURN)
+		push(callee, frames.SetOpLong(0x12345678))
+
+		fs := frames.CreateFrameStack()
+		fs.PushFront(caller)
+		fs.PushFront(callee)
+		callee.FrameStack = fs
+		interpret(fs)
+
+		if fs.Len() != 1 || fs.Front().Value != caller {
+			t.Fatalf("expected 1 frame remaining on stack, got %d", fs.Len())
+		}
+		adAssertStack(t, caller, []frames.Operand{frames.SetOpInt(99), frames.SetOpLong(0x12345678)})
+	})
+
+	t.Run("synchronized return unlocks object", func(t *testing.T) {
+		for _, traceOn := range []bool{false, true} {
+			globals.TraceInst = traceOn
+			caller := llNewFrame(opcodes.NOP)
+			callee := llNewFrame(opcodes.LRETURN)
+			callee.Thread = 1
+			obj := object.MakeEmptyObject()
+			if err := obj.ObjLock(int32(callee.Thread)); err != nil {
+				t.Fatalf("ObjLock: %v", err)
+			}
+			callee.ObjSync = obj
+			push(callee, frames.SetOpLong(42))
+
+			fs := frames.CreateFrameStack()
+			fs.PushFront(caller)
+			fs.PushFront(callee)
+			callee.FrameStack = fs
+			interpret(fs)
+
+			if object.IsObjectLocked(obj) {
+				t.Fatalf("traceOn=%v: expected object to be unlocked", traceOn)
+			}
+			globals.TraceInst = false
+		}
+	})
+}
+
+// 8. LSHL
+func TestBcLL_LSHL(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name    string
+		val     int64
+		shiftBy int64
+		want    int64
+	}{
+		{"normal shift", 22, 3, 176},
+		{"masked shift (67 & 63 = 3)", 22, 67, 176},
+		{"zero shift", 42, 0, 42},
+		{"large shift 62", 1, 62, 1 << 62},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LSHL)
+			push(fr, frames.SetOpLong(tc.val))
+			push(fr, frames.SetOpLong(tc.shiftBy))
+			if got := llRunHandler(fr, doLshl); got != 1 {
+				t.Fatalf("doLshl returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 9. LSHR
+func TestBcLL_LSHR(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name    string
+		val     int64
+		shiftBy int64
+		want    int64
+	}{
+		{"normal signed shift", 200, 3, 25},
+		{"negative preserves sign", -16, 2, -4},
+		{"masked shift (66 & 63 = 2)", -16, 66, -4},
+		{"zero shift", -10, 0, -10},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LSHR)
+			push(fr, frames.SetOpLong(tc.val))
+			push(fr, frames.SetOpLong(tc.shiftBy))
+			if got := llRunHandler(fr, doLshr); got != 1 {
+				t.Fatalf("doLshr returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 10. LSTORE (and LSTORE_0 .. LSTORE_3)
+func TestBcLL_LSTORE(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("LSTORE normal", func(t *testing.T) {
+		fr := llNewFrame(opcodes.LSTORE)
+		fr.Meth = []byte{opcodes.LSTORE, 2}
+		fr.Locals = make([]frames.Operand, 3)
+		val := frames.SetOpLong(0x22223)
+		push(fr, val)
+		adRunFrame(fr)
+		if fr.Locals[2] != val || fr.TOS != -1 {
+			t.Fatalf("local[2]=%#v TOS=%d, want %#v TOS=-1", fr.Locals[2], fr.TOS, val)
+		}
+	})
+
+	t.Run("LSTORE WIDE", func(t *testing.T) {
+		fr := llNewFrame(opcodes.WIDE)
+		fr.Meth = []byte{opcodes.WIDE, opcodes.LSTORE, 1, 4} // index 260
+		fr.Locals = make([]frames.Operand, 261)
+		val := frames.SetOpLong(0x9999)
+		push(fr, val)
+		adRunFrame(fr)
+		if fr.Locals[260] != val || fr.TOS != -1 || fr.WideInEffect {
+			t.Fatalf("wide store state: local[260]=%#v TOS=%d WideInEffect=%v", fr.Locals[260], fr.TOS, fr.WideInEffect)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		op   byte
+		idx  int
+		val  int64
+	}{
+		{"LSTORE_0", opcodes.LSTORE_0, 0, 0x12345678},
+		{"LSTORE_1", opcodes.LSTORE_1, 1, 0x23456789},
+		{"LSTORE_2", opcodes.LSTORE_2, 2, 0x3456789a},
+		{"LSTORE_3", opcodes.LSTORE_3, 3, 0x456789ab},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(tc.op)
+			fr.Locals = make([]frames.Operand, tc.idx+1)
+			opVal := frames.SetOpLong(tc.val)
+			push(fr, opVal)
+			adRunFrame(fr)
+			if fr.Locals[tc.idx] != opVal || fr.TOS != -1 {
+				t.Fatalf("local[%d]=%#v TOS=%d, want %#v TOS=-1", tc.idx, fr.Locals[tc.idx], fr.TOS, opVal)
+			}
+		})
+	}
+}
+
+// 11. LSUB
+func TestBcLL_LSUB(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name string
+		a, b int64
+		want int64
+	}{
+		{"normal", 10, 7, 3},
+		{"negative result", 7, 10, -3},
+		{"overflow wrap", math.MinInt64, 1, math.MaxInt64},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LSUB)
+			push(fr, frames.SetOpLong(tc.a))
+			push(fr, frames.SetOpLong(tc.b))
+			if got := llRunHandler(fr, doLsub); got != 1 {
+				t.Fatalf("doLsub returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 12. LUSHR
+func TestBcLL_LUSHR(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name    string
+		val     int64
+		shiftBy int64
+		want    int64
+	}{
+		{"positive", 200, 3, 25},
+		{"negative unsigned shift", -1, 1, math.MaxInt64},
+		{"masked shift (65 & 63 = 1)", -1, 65, math.MaxInt64},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LUSHR)
+			push(fr, frames.SetOpLong(tc.val))
+			push(fr, frames.SetOpLong(tc.shiftBy))
+			if got := llRunHandler(fr, doLushr); got != 1 {
+				t.Fatalf("doLushr returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 13. LXOR
+func TestBcLL_LXOR(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name string
+		a, b int64
+		want int64
+	}{
+		{"simple", 21, 22, 3},
+		{"bitwise patterns", 0xFF00, 0xFFFF, 0x00FF},
+		{"same value zero", 42, 42, 0},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.LXOR)
+			push(fr, frames.SetOpLong(tc.a))
+			push(fr, frames.SetOpLong(tc.b))
+			if got := llRunHandler(fr, doLxor); got != 1 {
+				t.Fatalf("doLxor returned %d, want 1", got)
+			}
+			llAssertTop(t, fr, frames.SetOpLong(tc.want))
+		})
+	}
+}
+
+// 14. MONITORENTER
+func TestBcLL_MONITORENTER(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("success locks object", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITORENTER)
+		obj := object.MakeEmptyObject()
+		push(fr, frames.SetOpRef(obj))
+		adRunFrame(fr)
+		if fr.TOS != -1 {
+			t.Fatalf("TOS = %d, want -1", fr.TOS)
+		}
+		if !object.IsObjectLocked(obj) {
+			t.Fatalf("expected object to be locked")
+		}
+	})
+
+	t.Run("debug mode thin and fat locks", func(t *testing.T) {
+		oldDebug := mtrdebug
+		mtrdebug = true
+		defer func() { mtrdebug = oldDebug }()
+
+		// Thin lock
+		fr := llNewFrame(opcodes.MONITORENTER)
+		obj := object.MakeEmptyObject()
+		push(fr, frames.SetOpRef(obj))
+		if got := llRunHandler(fr, doMonitorenter); got != 1 {
+			t.Fatalf("thin enter return = %d", got)
+		}
+
+		// Fat lock
+		fr2 := llNewFrame(opcodes.MONITORENTER)
+		obj2 := object.MakeEmptyObject()
+		object.SetObjectFatLocked(obj2)
+		obj2.Monitor = unsafe.Pointer(&object.ObjectMonitor{Owner: int32(fr2.Thread), Recursion: 1})
+		push(fr2, frames.SetOpRef(obj2))
+		if got := llRunHandler(fr2, doMonitorenter); got != 1 {
+			t.Fatalf("fat enter return = %d", got)
+		}
+	})
+
+	t.Run("stack underflow error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITORENTER)
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "MONITORENTRY: stack underflow") {
+			t.Fatalf("expected stack underflow, got: %s", out)
+		}
+	})
+
+	t.Run("lock error GC marked", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITORENTER)
+		obj := object.MakeEmptyObject()
+		object.SetLockState(obj, 0b11)
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "object in GC-marked state") {
+			t.Fatalf("expected GC-marked error, got: %s", out)
+		}
+	})
+}
+
+// 15. MONITOREXIT
+func TestBcLL_MONITOREXIT(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("success unlocks object", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITOREXIT)
+		fr.Thread = 7
+		obj := object.MakeEmptyObject()
+		if err := obj.ObjLock(int32(fr.Thread)); err != nil {
+			t.Fatalf("ObjLock: %v", err)
+		}
+		push(fr, frames.SetOpRef(obj))
+		adRunFrame(fr)
+		if fr.TOS != -1 {
+			t.Fatalf("TOS = %d, want -1", fr.TOS)
+		}
+		if object.IsObjectLocked(obj) {
+			t.Fatalf("expected object to be unlocked")
+		}
+	})
+
+	t.Run("debug mode thin and fat locks", func(t *testing.T) {
+		oldDebug := mtrdebug
+		mtrdebug = true
+		defer func() { mtrdebug = oldDebug }()
+
+		fr := llNewFrame(opcodes.MONITOREXIT)
+		fr.Thread = 5
+		obj := object.MakeEmptyObject()
+		if err := obj.ObjLock(int32(fr.Thread)); err != nil {
+			t.Fatalf("ObjLock: %v", err)
+		}
+		push(fr, frames.SetOpRef(obj))
+		if got := llRunHandler(fr, doMonitorexit); got != 1 {
+			t.Fatalf("thin exit return = %d", got)
+		}
+
+		fr2 := llNewFrame(opcodes.MONITOREXIT)
+		fr2.Thread = 6
+		obj2 := object.MakeEmptyObject()
+		object.SetObjectFatLocked(obj2)
+		fatMon := &object.ObjectMonitor{Owner: int32(fr2.Thread), Recursion: 1}
+		fatMon.Mutex.Lock()
+		obj2.Monitor = unsafe.Pointer(fatMon)
+		push(fr2, frames.SetOpRef(obj2))
+		if got := llRunHandler(fr2, doMonitorexit); got != 1 {
+			t.Fatalf("fat exit return = %d", got)
+		}
+	})
+
+	t.Run("stack underflow error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITOREXIT)
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "MONITOREXIT: stack underflow") {
+			t.Fatalf("expected stack underflow, got: %s", out)
+		}
+	})
+
+	t.Run("already unlocked error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITOREXIT)
+		obj := object.MakeEmptyObject()
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "object is already unlocked") {
+			t.Fatalf("expected already unlocked, got: %s", out)
+		}
+	})
+
+	t.Run("fat lock with nil monitor error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MONITOREXIT)
+		obj := object.MakeEmptyObject()
+		object.SetObjectFatLocked(obj)
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "fat lock exists but monitor is nil") {
+			t.Fatalf("expected fat lock nil monitor error, got: %s", out)
+		}
+	})
+}
+
+// 16. MULTIANEWARRAY
+func TestBcLL_MULTIANEWARRAY(t *testing.T) {
+	adInitRuntime(t)
+
+	t.Run("2 dimensions int array", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[I")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 2}
+		push(fr, frames.SetOpInt(3)) // dim 0
+		push(fr, frames.SetOpInt(4)) // dim 1
+
+		if got := llRunHandler(fr, doMultinewarray); got != 4 {
+			t.Fatalf("doMultinewarray returned %d, want 4", got)
+		}
+		res := fr.OpStack[0].Ref
+		if res == nil {
+			t.Fatalf("expected non-nil array ref")
+		}
+	})
+
+	t.Run("3 dimensions float array", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[[F")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 3}
+		push(fr, frames.SetOpInt(2))
+		push(fr, frames.SetOpInt(3))
+		push(fr, frames.SetOpInt(4))
+
+		if got := llRunHandler(fr, doMultinewarray); got != 4 {
+			t.Fatalf("doMultinewarray returned %d, want 4", got)
+		}
+		if fr.OpStack[0].Ref == nil {
+			t.Fatalf("expected non-nil array ref")
+		}
+	})
+
+	t.Run("collapsed zero dimension", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[I")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 2}
+		push(fr, frames.SetOpInt(3))
+		push(fr, frames.SetOpInt(0))
+
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doMultinewarray); got != 4 {
+				t.Fatalf("doMultinewarray returned %d, want 4", got)
+			}
+		})
+		if !strings.Contains(out, "dimension of size 0") {
+			t.Fatalf("expected warning for dim size 0, got: %s", out)
+		}
+		if fr.OpStack[0].Ref == nil {
+			t.Fatalf("expected non-nil array ref")
+		}
+	})
+
+	t.Run("negative dimension size", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[I")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 2}
+		push(fr, frames.SetOpInt(3))
+		push(fr, frames.SetOpInt(-1))
+
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doMultinewarray); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NegativeArraySizeException") {
+			t.Fatalf("expected NegativeArraySizeException, got: %s", out)
+		}
+	})
+
+	t.Run("dimension count greater than 3", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[[[I")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 4}
+		push(fr, frames.SetOpInt(2))
+		push(fr, frames.SetOpInt(2))
+		push(fr, frames.SetOpInt(2))
+		push(fr, frames.SetOpInt(2))
+
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doMultinewarray); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "supports arrays only up to three dimensions") {
+			t.Fatalf("expected max 3 dimensions error, got: %s", out)
+		}
+	})
+
+	t.Run("all raw array types", func(t *testing.T) {
+		for _, typeChar := range []string{"Z", "B", "C", "D", "F", "I", "J", "S", "L"} {
+			desc := "[[" + typeChar
+			if typeChar == "L" {
+				desc = "[[Ljava/lang/String;"
+			}
+			fr := llNewFrame(opcodes.MULTIANEWARRAY)
+			adSetCPClassRef(fr, desc)
+			fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 2}
+			push(fr, frames.SetOpInt(2))
+			push(fr, frames.SetOpInt(2))
+			if got := llRunHandler(fr, doMultinewarray); got != 4 {
+				t.Fatalf("type %s: return = %d, want 4", typeChar, got)
+			}
+			if fr.OpStack[0].Ref == nil {
+				t.Fatalf("type %s: expected non-nil ref", typeChar)
+			}
+		}
+	})
+
+	t.Run("unexpected raw array type", func(t *testing.T) {
+		fr := llNewFrame(opcodes.MULTIANEWARRAY)
+		adSetCPClassRef(fr, "[[X")
+		fr.Meth = []byte{opcodes.MULTIANEWARRAY, 0, 1, 2}
+		push(fr, frames.SetOpInt(2))
+		push(fr, frames.SetOpInt(2))
+
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doMultinewarray); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "Unexpected raw array type") {
+			t.Fatalf("expected Unexpected raw array type, got: %s", out)
+		}
+	})
+}
+
+// 17. NEW
+func TestBcLL_NEW(t *testing.T) {
+	adInitRuntime(t)
+
+	t.Run("instantiate registered class", func(t *testing.T) {
+		className := "test/ll/NewTarget"
+		adPutClass(className, false)
+		fr := llNewFrame(opcodes.NEW)
+		adSetCPClassRef(fr, className)
+		fr.Meth[0] = opcodes.NEW
+
+		if got := llRunHandler(fr, doNew); got != 3 {
+			t.Fatalf("doNew returned %d, want 3", got)
+		}
+		obj := fr.OpStack[0].Ref
+		if obj == nil {
+			t.Fatalf("expected created object on stack")
+		}
+		if obj.KlassName != stringPool.GetStringIndex(&className) {
+			t.Fatalf("obj KlassName = %d, want %d", obj.KlassName, stringPool.GetStringIndex(&className))
+		}
+	})
+
+	t.Run("missing class error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.NEW)
+		adSetCPClassRef(fr, "test/ll/NoSuchNewClass")
+		fr.Meth[0] = opcodes.NEW
+
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doNew); got != ERROR_OCCURRED {
+				t.Fatalf("doNew returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "ClassNotLoadedException") {
+			t.Fatalf("expected ClassNotLoadedException, got: %s", out)
+		}
+	})
+}
+
+// 18. NEWARRAY
+func TestBcLL_NEWARRAY(t *testing.T) {
+	globals.InitGlobals("test")
+
+	for _, tc := range []struct {
+		name      string
+		arrayType byte
+	}{
+		{"T_BOOLEAN", object.T_BOOLEAN},
+		{"T_CHAR", object.T_CHAR},
+		{"T_FLOAT", object.T_FLOAT},
+		{"T_DOUBLE", object.T_DOUBLE},
+		{"T_BYTE", object.T_BYTE},
+		{"T_SHORT", object.T_SHORT},
+		{"T_INT", object.T_INT},
+		{"T_LONG", object.T_LONG},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			fr := llNewFrame(opcodes.NEWARRAY)
+			fr.Meth = []byte{opcodes.NEWARRAY, tc.arrayType}
+			push(fr, frames.SetOpInt(5))
+			if got := llRunHandler(fr, doNewarray); got != 2 {
+				t.Fatalf("doNewarray returned %d, want 2", got)
+			}
+			if fr.OpStack[0].Ref == nil {
+				t.Fatalf("expected non-nil array ref on stack")
+			}
+		})
+	}
+
+	t.Run("negative size error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.NEWARRAY)
+		fr.Meth = []byte{opcodes.NEWARRAY, object.T_INT}
+		push(fr, frames.SetOpInt(-5))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doNewarray); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NegativeArraySizeException") {
+			t.Fatalf("expected NegativeArraySizeException, got: %s", out)
+		}
+	})
+}
+
+// 19. NOP
+func TestBcLL_NOP(t *testing.T) {
+	globals.InitGlobals("test")
+
+	fr := llNewFrame(opcodes.NOP)
+	push(fr, frames.SetOpInt(123))
+	adRunFrame(fr)
+	if fr.PC != 1 {
+		t.Fatalf("PC = %d, want 1", fr.PC)
+	}
+	llAssertTop(t, fr, frames.SetOpInt(123))
+}
+
+// 20. POP
+func TestBcLL_POP(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal pop", func(t *testing.T) {
+		fr := llNewFrame(opcodes.POP)
+		push(fr, frames.SetOpInt(34))
+		push(fr, frames.SetOpInt(21))
+		push(fr, frames.SetOpInt(0))
+		adRunFrame(fr)
+		if fr.TOS != 1 || fr.OpStack[1] != frames.SetOpInt(21) {
+			t.Fatalf("TOS = %d, top = %#v", fr.TOS, fr.OpStack[fr.TOS])
+		}
+	})
+
+	t.Run("pop with tracing", func(t *testing.T) {
+		globals.TraceInst = true
+		fr := llNewFrame(opcodes.POP)
+		push(fr, frames.SetOpInt(1))
+		push(fr, frames.SetOpInt(2))
+		adRunFrame(fr)
+		if fr.TOS != 0 || fr.OpStack[0] != frames.SetOpInt(1) {
+			t.Fatalf("TOS = %d, top = %#v", fr.TOS, fr.OpStack[fr.TOS])
+		}
+		globals.TraceInst = false
+	})
+
+	t.Run("stack underflow error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.POP)
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "stack underflow in POP") {
+			t.Fatalf("expected stack underflow, got: %s", out)
+		}
+	})
+}
+
+// 21. POP2
+func TestBcLL_POP2(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal pop2", func(t *testing.T) {
+		fr := llNewFrame(opcodes.POP2)
+		push(fr, frames.SetOpLong(34))
+		push(fr, frames.SetOpLong(21))
+		push(fr, frames.SetOpLong(10))
+		adRunFrame(fr)
+		if fr.TOS != 1 || fr.OpStack[1] != frames.SetOpLong(21) {
+			t.Fatalf("TOS = %d, top = %#v", fr.TOS, fr.OpStack[fr.TOS])
+		}
+	})
+
+	t.Run("pop2 with tracing", func(t *testing.T) {
+		globals.TraceInst = true
+		fr := llNewFrame(opcodes.POP2)
+		push(fr, frames.SetOpLong(1))
+		push(fr, frames.SetOpLong(2))
+		adRunFrame(fr)
+		if fr.TOS != 0 || fr.OpStack[0] != frames.SetOpLong(1) {
+			t.Fatalf("TOS = %d, top = %#v", fr.TOS, fr.OpStack[fr.TOS])
+		}
+		globals.TraceInst = false
+	})
+
+	t.Run("stack underflow error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.POP2)
+		out := adCaptureStderr(t, func() {
+			adRunFrame(fr)
+		})
+		if !strings.Contains(out, "stack underflow in POP") {
+			t.Fatalf("expected stack underflow, got: %s", out)
+		}
+	})
+}
+
+// 22. PUTFIELD
+func TestBcLL_PUTFIELD(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("field types", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			fldType  string
+			val      frames.Operand
+			wantVal  any
+		}{
+			{"Int", types.Int, frames.SetOpInt(26), int64(26)},
+			{"Long", types.Long, frames.SetOpLong(0x1234567890abcdef), int64(0x1234567890abcdef)},
+			{"Byte", types.Byte, frames.SetOpByte(127), int64(127)},
+			{"Short", types.Short, frames.SetOpShort(32000), int64(32000)},
+			{"Float", types.Float, frames.SetOpFloat(3.14), float64(float32(3.14))},
+			{"Double", types.Double, frames.SetOpDouble(2.71828), 2.71828},
+		}{
+			t.Run(tc.name, func(t *testing.T) {
+				fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "value", tc.fldType)
+				obj := object.MakeEmptyObject()
+				obj.FieldTable["value"] = object.Field{Ftype: tc.fldType, Fvalue: int64(0)}
+				push(fr, frames.SetOpRef(obj))
+				push(fr, tc.val)
+				if got := llRunHandler(fr, doPutfield); got != 3 {
+					t.Fatalf("doPutfield returned %d, want 3", got)
+				}
+				if obj.FieldTable["value"].Fvalue != tc.wantVal {
+					t.Fatalf("field value = %#v, want %#v", obj.FieldTable["value"].Fvalue, tc.wantVal)
+				}
+			})
+		}
+	})
+
+	t.Run("reference and array field", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "refVal", "Ljava/lang/Object;")
+		obj := object.MakeEmptyObject()
+		refTarget := object.MakeEmptyObject()
+		obj.FieldTable["refVal"] = object.Field{Ftype: "Ljava/lang/Object;", Fvalue: nil}
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpRef(refTarget))
+		if got := llRunHandler(fr, doPutfield); got != 3 {
+			t.Fatalf("doPutfield returned %d, want 3", got)
+		}
+		if obj.FieldTable["refVal"].Fvalue != refTarget {
+			t.Fatalf("expected refTarget in fieldTable")
+		}
+
+		// Array object unwrapping
+		fr2 := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "arrVal", "[I")
+		arrObj := object.Make1DimArray(object.T_INT, 5)
+		obj.FieldTable["arrVal"] = object.Field{Ftype: "[I", Fvalue: nil}
+		push(fr2, frames.SetOpRef(obj))
+		push(fr2, frames.SetOpRef(arrObj))
+		if got := llRunHandler(fr2, doPutfield); got != 3 {
+			t.Fatalf("doPutfield returned %d, want 3", got)
+		}
+	})
+
+	t.Run("empty field table error", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "missing", types.Int)
+		obj := object.MakeEmptyObject() // empty field table
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpInt(42))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doPutfield); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NoSuchFieldException") {
+			t.Fatalf("expected NoSuchFieldException, got: %s", out)
+		}
+	})
+
+	t.Run("field not present error", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "missing", types.Int)
+		obj := object.MakeEmptyObject()
+		obj.FieldTable["other"] = object.Field{Ftype: types.Int, Fvalue: int64(1)}
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpInt(42))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doPutfield); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NoSuchFieldException") {
+			t.Fatalf("expected NoSuchFieldException, got: %s", out)
+		}
+	})
+
+	t.Run("attempt to update static field error", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "staticFld", types.Static+types.Int)
+		obj := object.MakeEmptyObject()
+		obj.FieldTable["staticFld"] = object.Field{Ftype: types.Static + types.Int, Fvalue: int64(10)}
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpInt(42))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doPutfield); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "invalid attempt to update a static variable") {
+			t.Fatalf("expected static error, got: %s", out)
+		}
+	})
+
+	t.Run("verbose tracing", func(t *testing.T) {
+		globals.TraceVerbose = true
+		fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "val", types.Int)
+		obj := object.MakeEmptyObject()
+		obj.FieldTable["val"] = object.Field{Ftype: types.Int, Fvalue: int64(0)}
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpInt(10))
+		if got := llRunHandler(fr, doPutfield); got != 3 {
+			t.Fatalf("doPutfield returned %d, want 3", got)
+		}
+		globals.TraceVerbose = false
+	})
+}
+
+// 23. PUTSTATIC
+func TestBcLL_PUTSTATIC(t *testing.T) {
+	adInitRuntime(t)
+
+	className := "test/ll/StaticTarget"
+	adPutClass(className, false)
+	staticClass := classloader.MethAreaFetch(className)
+	staticClass.Data.ClInit = types.ClInitRun
+
+	t.Run("static types", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			fldName  string
+			fldType  string
+			val      frames.Operand
+			wantVal  any
+		}{
+			{"Bool", "b", types.Bool, frames.SetOpBool(1), int64(1)},
+			{"Int", "i", types.Int, frames.SetOpInt(123), int64(123)},
+			{"Long", "l", types.Long, frames.SetOpLong(0x123456789a), int64(0x123456789a)},
+			{"Char", "c", types.Char, frames.SetOpChar(65), int64(65)},
+			{"Short", "s", types.Short, frames.SetOpShort(1234), int64(1234)},
+			{"Byte", "by", types.Byte, frames.SetOpByte(55), int64(55)},
+			{"Float", "f", types.Float, frames.SetOpFloat(2.5), float64(float32(2.5))},
+			{"Double", "d", types.Double, frames.SetOpDouble(3.1415), 3.1415},
+		}{
+			t.Run(tc.name, func(t *testing.T) {
+				fieldName := className + "." + tc.fldName
+				_ = statics.AddStatic(fieldName, statics.Static{Type: tc.fldType, Value: int64(0)})
+				fr := llFieldFrame(opcodes.PUTSTATIC, className, tc.fldName, tc.fldType)
+				push(fr, tc.val)
+				if got := llRunHandler(fr, doPutStatic); got != 3 {
+					t.Fatalf("doPutStatic returned %d, want 3", got)
+				}
+				s, ok := statics.QueryStatic(className, tc.fldName)
+				if !ok || s.Value != tc.wantVal {
+					t.Fatalf("query static = %#v, want %#v", s.Value, tc.wantVal)
+				}
+			})
+		}
+	})
+
+	t.Run("object reference and nil", func(t *testing.T) {
+		obj := object.MakeEmptyObject()
+		_ = statics.AddStatic(className+".objRef", statics.Static{Type: "Ljava/lang/Object;", Value: nil})
+		fr := llFieldFrame(opcodes.PUTSTATIC, className, "objRef", "Ljava/lang/Object;")
+		push(fr, frames.SetOpRef(obj))
+		if got := llRunHandler(fr, doPutStatic); got != 3 {
+			t.Fatalf("doPutStatic returned %d, want 3", got)
+		}
+
+		// Nil / empty reference
+		fr2 := llFieldFrame(opcodes.PUTSTATIC, className, "objRef", "Ljava/lang/Object;")
+		push(fr2, frames.SetOpRef(nil))
+		if got := llRunHandler(fr2, doPutStatic); got != 3 {
+			t.Fatalf("doPutStatic returned %d, want 3", got)
+		}
+	})
+
+	t.Run("tracing enabled", func(t *testing.T) {
+		globals.TraceInst = true
+		_ = statics.AddStatic(className+".traced", statics.Static{Type: types.Int, Value: int64(0)})
+		fr := llFieldFrame(opcodes.PUTSTATIC, className, "traced", types.Int)
+		push(fr, frames.SetOpInt(99))
+		if got := llRunHandler(fr, doPutStatic); got != 3 {
+			t.Fatalf("doPutStatic returned %d, want 3", got)
+		}
+		globals.TraceInst = false
+	})
+
+	t.Run("missing static field error", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTSTATIC, className, "nonExistentField", types.Int)
+		push(fr, frames.SetOpInt(1))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doPutStatic); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "could not find static field") {
+			t.Fatalf("expected missing static field error, got: %s", out)
+		}
+	})
+
+	t.Run("missing class error", func(t *testing.T) {
+		fr := llFieldFrame(opcodes.PUTSTATIC, "test/ll/NoSuchStaticClass", "missing", types.Int)
+		push(fr, frames.SetOpInt(1))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doPutStatic); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "could not load class") {
+			t.Fatalf("expected could not load class error, got: %s", out)
+		}
+	})
+}
+
+// 24. RET
+func TestBcLL_RET(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal RET", func(t *testing.T) {
+		fr := llNewFrame(opcodes.RET)
+		fr.Meth = []byte{opcodes.RET, 2}
+		fr.Locals = make([]frames.Operand, 3)
+		fr.Locals[2] = frames.SetOpInt64(456)
+		got := llRunHandler(fr, doRet)
+		if got != 456 {
+			t.Fatalf("doRet returned %d, want 456", got)
+		}
+	})
+
+	t.Run("WIDE RET", func(t *testing.T) {
+		fr := llNewFrame(opcodes.WIDE)
+		fr.Meth = []byte{opcodes.WIDE, opcodes.RET, 1, 4} // index 260
+		fr.Locals = make([]frames.Operand, 261)
+		fr.Locals[260] = frames.SetOpInt64(789)
+		adRunFrame(fr)
+		if fr.PC != 790 || fr.WideInEffect {
+			t.Fatalf("PC = %d, WideInEffect = %v", fr.PC, fr.WideInEffect)
+		}
+	})
+}
+
+// 25. RETURN
+func TestBcLL_RETURN(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal return", func(t *testing.T) {
+		caller := llNewFrame(opcodes.NOP)
+		current := llNewFrame(opcodes.RETURN)
+		fs := frames.CreateFrameStack()
+		fs.PushFront(caller)
+		fs.PushFront(current)
+		current.FrameStack = fs
+		interpret(fs)
+
+		if fs.Len() != 1 || fs.Front().Value != caller {
+			t.Fatalf("expected caller remaining on stack, got %d frames", fs.Len())
+		}
+	})
+
+	t.Run("synchronized return unlocks object", func(t *testing.T) {
+		for _, traceOn := range []bool{false, true} {
+			globals.TraceInst = traceOn
+			caller := llNewFrame(opcodes.NOP)
+			current := llNewFrame(opcodes.RETURN)
+			current.Thread = 2
+			obj := object.MakeEmptyObject()
+			if err := obj.ObjLock(int32(current.Thread)); err != nil {
+				t.Fatalf("ObjLock: %v", err)
+			}
+			current.ObjSync = obj
+
+			fs := frames.CreateFrameStack()
+			fs.PushFront(caller)
+			fs.PushFront(current)
+			current.FrameStack = fs
+			interpret(fs)
+
+			if object.IsObjectLocked(obj) {
+				t.Fatalf("traceOn=%v: expected object unlocked", traceOn)
+			}
+			globals.TraceInst = false
+		}
+	})
+}
+
+// 26. SALOAD
+func TestBcLL_SALOAD(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal load positive and negative", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_SHORT, 2)
+		arrObj.FieldTable["value"] = object.Field{
+			Ftype:  types.ShortArray,
+			Fvalue: []int64{500, -1000},
+		}
+
+		fr := llNewFrame(opcodes.SALOAD)
+		push(fr, frames.SetOpRef(arrObj))
+		push(fr, frames.SetOpInt(0))
+		if got := llRunHandler(fr, doIaload); got != 1 || fr.OpStack[0].Int != 500 {
+			t.Fatalf("index 0: ret=%d top=%#v, want 500", got, fr.OpStack[0])
+		}
+
+		fr = llNewFrame(opcodes.SALOAD)
+		push(fr, frames.SetOpRef(arrObj))
+		push(fr, frames.SetOpInt(1))
+		if got := llRunHandler(fr, doIaload); got != 1 || fr.OpStack[0].Int != -1000 {
+			t.Fatalf("index 1: ret=%d top=%#v, want -1000", got, fr.OpStack[0])
+		}
+	})
+
+	t.Run("null pointer error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.SALOAD)
+		push(fr, frames.SetOpRef(nil))
+		push(fr, frames.SetOpInt(0))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doIaload); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NullPointerException") {
+			t.Fatalf("expected NullPointerException, got: %s", out)
+		}
+	})
+
+	t.Run("index out of bounds errors", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_SHORT, 2)
+		for _, idx := range []int32{-1, 2} {
+			fr := llNewFrame(opcodes.SALOAD)
+			push(fr, frames.SetOpRef(arrObj))
+			push(fr, frames.SetOpInt(idx))
+			out := adCaptureStderr(t, func() {
+				if got := llRunHandler(fr, doIaload); got != ERROR_OCCURRED {
+					t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+				}
+			})
+			if !strings.Contains(out, "ArrayIndexOutOfBoundsException") {
+				t.Fatalf("expected ArrayIndexOutOfBoundsException, got: %s", out)
+			}
+		}
+	})
+}
+
+// 27. SASTORE
+func TestBcLL_SASTORE(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("normal store", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_SHORT, 3)
+		fr := llNewFrame(opcodes.SASTORE)
+		push(fr, frames.SetOpRef(arrObj))
+		push(fr, frames.SetOpInt(1))
+		push(fr, frames.SetOpShort(300))
+
+		if got := llRunHandler(fr, doIastore); got != 1 {
+			t.Fatalf("doIastore returned %d, want 1", got)
+		}
+		arr := arrObj.FieldTable["value"].Fvalue.([]int64)
+		if arr[1] != 300 {
+			t.Fatalf("stored value = %d, want 300", arr[1])
+		}
+	})
+
+	t.Run("null pointer error", func(t *testing.T) {
+		fr := llNewFrame(opcodes.SASTORE)
+		push(fr, frames.SetOpRef(nil))
+		push(fr, frames.SetOpInt(0))
+		push(fr, frames.SetOpShort(10))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doIastore); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NullPointerException") {
+			t.Fatalf("expected NullPointerException, got: %s", out)
+		}
+	})
+
+	t.Run("invalid array field type error", func(t *testing.T) {
+		obj := object.MakeEmptyObject()
+		obj.FieldTable["value"] = object.Field{Ftype: "[Z", Fvalue: []int64{1, 2}}
+		fr := llNewFrame(opcodes.SASTORE)
+		push(fr, frames.SetOpRef(obj))
+		push(fr, frames.SetOpInt(0))
+		push(fr, frames.SetOpShort(10))
+		out := adCaptureStderr(t, func() {
+			if got := llRunHandler(fr, doIastore); got != ERROR_OCCURRED {
+				t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "ArrayStoreException") {
+			t.Fatalf("expected ArrayStoreException, got: %s", out)
+		}
+	})
+
+	t.Run("index out of bounds errors", func(t *testing.T) {
+		arrObj := object.Make1DimArray(object.T_SHORT, 3)
+		for _, idx := range []int32{-1, 3} {
+			fr := llNewFrame(opcodes.SASTORE)
+			push(fr, frames.SetOpRef(arrObj))
+			push(fr, frames.SetOpInt(idx))
+			push(fr, frames.SetOpShort(10))
+			out := adCaptureStderr(t, func() {
+				if got := llRunHandler(fr, doIastore); got != ERROR_OCCURRED {
+					t.Fatalf("handler returned %d, want ERROR_OCCURRED", got)
+				}
+			})
+			if !strings.Contains(out, "ArrayIndexOutOfBoundsException") {
+				t.Fatalf("expected ArrayIndexOutOfBoundsException, got: %s", out)
+			}
+		}
+	})
+}
+
+// 28. SIPUSH
+func TestBcLL_SIPUSH(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("positive value", func(t *testing.T) {
+		fr := llNewFrame(opcodes.SIPUSH)
+		fr.Meth = []byte{opcodes.SIPUSH, 0x01, 0x02} // 258
+		adRunFrame(fr)
+		if fr.PC != 3 {
+			t.Fatalf("PC = %d, want 3", fr.PC)
+		}
+		llAssertTop(t, fr, frames.SetOpInt64(258))
+	})
+
+	t.Run("negative value sign extension", func(t *testing.T) {
+		fr := llNewFrame(opcodes.SIPUSH)
+		fr.Meth = []byte{opcodes.SIPUSH, 0xFF, 0xFE} // -2
+		adRunFrame(fr)
+		if fr.PC != 3 {
+			t.Fatalf("PC = %d, want 3", fr.PC)
+		}
+		llAssertTop(t, fr, frames.SetOpInt64(-2))
+	})
+}
+
+// 29. SWAP
+func TestBcLL_SWAP(t *testing.T) {
+	globals.InitGlobals("test")
+
+	fr := llNewFrame(opcodes.SWAP)
+	push(fr, frames.SetOpInt(34))
+	push(fr, frames.SetOpInt(21)) // TOS = 21
+	adRunFrame(fr)
+	if fr.TOS != 1 {
+		t.Fatalf("TOS = %d, want 1", fr.TOS)
+	}
+	adAssertStack(t, fr, []frames.Operand{frames.SetOpInt(21), frames.SetOpInt(34)})
+}
+
+// 30. TABLESWITCH
+func TestBcLL_TABLESWITCH(t *testing.T) {
+	globals.InitGlobals("test")
+
+	buildTableSwitchFrame := func(key int64) *frames.Frame {
+		fr := llNewFrame(opcodes.TABLESWITCH)
+		push(fr, frames.SetOpLong(key))
+		// PC=0: padding is 3 bytes (0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		// default jump = 100
+		fr.Meth = append(fr.Meth, 0, 0, 0, 100)
+		// low = 5
+		fr.Meth = append(fr.Meth, 0, 0, 0, 5)
+		// high = 7
+		fr.Meth = append(fr.Meth, 0, 0, 0, 7)
+		// jump offsets for 5, 6, 7
+		fr.Meth = append(fr.Meth, 0, 0, 0, 30) // case 5: 30
+		fr.Meth = append(fr.Meth, 0, 0, 0, 40) // case 6: 40
+		fr.Meth = append(fr.Meth, 0, 0, 0, 60) // case 7: 60
+		return fr
+	}
+
+	t.Run("low match", func(t *testing.T) {
+		fr := buildTableSwitchFrame(5)
+		adRunFrame(fr)
+		if fr.PC != 30 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("middle match", func(t *testing.T) {
+		fr := buildTableSwitchFrame(6)
+		adRunFrame(fr)
+		if fr.PC != 40 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("high match", func(t *testing.T) {
+		fr := buildTableSwitchFrame(7)
+		adRunFrame(fr)
+		if fr.PC != 60 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("default below low", func(t *testing.T) {
+		fr := buildTableSwitchFrame(3)
+		adRunFrame(fr)
+		if fr.PC != 100 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("default above high", func(t *testing.T) {
+		fr := buildTableSwitchFrame(10)
+		adRunFrame(fr)
+		if fr.PC != 100 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("single case", func(t *testing.T) {
+		fr := llNewFrame(opcodes.TABLESWITCH)
+		push(fr, frames.SetOpLong(5))
+		fr.Meth = append(fr.Meth, 0, 0, 0)
+		fr.Meth = append(fr.Meth, 0, 0, 0, 100) // default 100
+		fr.Meth = append(fr.Meth, 0, 0, 0, 5)   // low 5
+		fr.Meth = append(fr.Meth, 0, 0, 0, 5)   // high 5
+		fr.Meth = append(fr.Meth, 0, 0, 0, 42)  // case 5: 42
+		adRunFrame(fr)
+		if fr.PC != 42 || fr.TOS != -1 {
+			t.Fatalf("PC = %d, TOS = %d", fr.PC, fr.TOS)
+		}
+	})
+
+	t.Run("alignment padding variants", func(t *testing.T) {
+		for pad := 0; pad < 4; pad++ {
+			fr := llNewFrame(opcodes.NOP)
+			prefix := make([]byte, pad)
+			for i := range prefix {
+				prefix[i] = opcodes.NOP
+			}
+			fr.Meth = append(prefix, opcodes.TABLESWITCH)
+			push(fr, frames.SetOpLong(5))
+			fr.PC = pad
+
+			expectedPadding := 4 - ((fr.PC + 1) % 4)
+			if expectedPadding == 4 {
+				expectedPadding = 0
+			}
+			fr.Meth = append(fr.Meth, make([]byte, expectedPadding)...)
+			fr.Meth = append(fr.Meth, 0, 0, 0, 80) // default 80
+			fr.Meth = append(fr.Meth, 0, 0, 0, 5)  // low 5
+			fr.Meth = append(fr.Meth, 0, 0, 0, 5)  // high 5
+			fr.Meth = append(fr.Meth, 0, 0, 0, 25) // jump 25
+
+			got := llRunHandler(fr, doTableswitch)
+			if got != 25 {
+				t.Fatalf("padding %d: got jump %d, want 25", pad, got)
+			}
+		}
+	})
+}
+
+// 31. WIDE
+func TestBcLL_WIDE(t *testing.T) {
+	globals.InitGlobals("test")
+
+	t.Run("doWide directly", func(t *testing.T) {
+		fr := llNewFrame(opcodes.WIDE)
+		if got := llRunHandler(fr, doWide); got != 1 || !fr.WideInEffect {
+			t.Fatalf("doWide: got=%d WideInEffect=%v", got, fr.WideInEffect)
+		}
+	})
+
+	t.Run("WIDE IINC", func(t *testing.T) {
+		fr := llNewFrame(opcodes.WIDE)
+		fr.Meth = []byte{opcodes.WIDE, opcodes.IINC, 0, 2, 0, 36}
+		fr.Locals = make([]frames.Operand, 3)
+		fr.Locals[2] = frames.SetOpInt(10)
+		adRunFrame(fr)
+		if fr.Locals[2].Int != 46 || fr.PC != 6 || fr.WideInEffect {
+			t.Fatalf("local[2]=%d PC=%d WideInEffect=%v", fr.Locals[2].Int, fr.PC, fr.WideInEffect)
+		}
+	})
+
+	t.Run("WIDE loads and stores", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			loadOp  byte
+			storeOp byte
+			val     frames.Operand
+		}{
+			{"ALOAD/ASTORE", opcodes.ALOAD, opcodes.ASTORE, frames.SetOpRef(object.MakeEmptyObject())},
+			{"DLOAD/DSTORE", opcodes.DLOAD, opcodes.DSTORE, frames.SetOpDouble(42.5)},
+			{"FLOAD/FSTORE", opcodes.FLOAD, opcodes.FSTORE, frames.SetOpFloat(12.25)},
+			{"ILOAD/ISTORE", opcodes.ILOAD, opcodes.ISTORE, frames.SetOpInt(77)},
+			{"LLOAD/LSTORE", opcodes.LLOAD, opcodes.LSTORE, frames.SetOpLong(0x123456789)},
+		}{
+			t.Run(tc.name, func(t *testing.T) {
+				// Store
+				frStore := llNewFrame(opcodes.WIDE)
+				frStore.Meth = []byte{opcodes.WIDE, tc.storeOp, 1, 4} // index 260
+				frStore.Locals = make([]frames.Operand, 261)
+				push(frStore, tc.val)
+				adRunFrame(frStore)
+				if frStore.Locals[260] != tc.val || frStore.TOS != -1 {
+					t.Fatalf("wide store: local[260]=%#v, want %#v", frStore.Locals[260], tc.val)
+				}
+
+				// Load
+				frLoad := llNewFrame(opcodes.WIDE)
+				frLoad.Meth = []byte{opcodes.WIDE, tc.loadOp, 1, 4}
+				frLoad.Locals = make([]frames.Operand, 261)
+				frLoad.Locals[260] = tc.val
+				adRunFrame(frLoad)
+				llAssertTop(t, frLoad, tc.val)
+			})
+		}
+	})
+}
