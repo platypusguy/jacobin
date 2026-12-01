@@ -790,7 +790,7 @@ func doBaload(fr *frames.Frame, _ int64) int {
 }
 
 func doBaload_index_vs_size(fr *frames.Frame, index, size int64) int {
-	if index >= size {
+	if index < 0 || index >= size {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 		errMsg := fmt.Sprintf("in %s.%s, BALOAD: array size is %d but array index is %d",
 			util.ConvertInternalClassNameToUserFormat(fr.ClName), fr.MethName, size, index)
