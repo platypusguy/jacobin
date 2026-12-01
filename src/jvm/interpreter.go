@@ -2552,7 +2552,11 @@ func doGetfield(fr *frames.Frame, _ int64) int {
 		push(fr, frames.SetOpDouble(objField.Fvalue.(float64)))
 		return 3
 	}
-	if fieldType == types.StringIndex {
+	if object.IsNull(objField.Fvalue) {
+		fieldValue = object.Null
+	} else if objRef, ok := objField.Fvalue.(*object.Object); ok {
+		fieldValue = objRef
+	} else if fieldType == types.StringIndex {
 		// JACOBIN-976
 		// Deleted: fieldValue = stringPool.GetStringPointer(objField.Fvalue.(uint32)) // sets fieldValue to type *string (Go)
 		fieldValue = object.StringObjectFromPoolIndex(objField.Fvalue.(uint32))

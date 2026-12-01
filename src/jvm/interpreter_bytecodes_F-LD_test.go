@@ -723,6 +723,7 @@ func TestBcFL_GetfieldPrimitives(t *testing.T) {
 
 func TestBcFL_Getfield(t *testing.T) {
 	globals.InitGlobals("test")
+	objectField := object.MakeEmptyObject()
 	for _, tc := range []struct {
 		name  string
 		typ   string
@@ -774,9 +775,19 @@ func TestBcFL_Getfield(t *testing.T) {
 				t.Fatal("nil object reference")
 			}
 		}},
-		{"Object non-slice", "Ljava/lang/Object;", object.MakeEmptyObject(), func(t *testing.T, fr *frames.Frame) {
-			if fr.OpStack[0].Ref != nil {
-				t.Fatalf("non-slice Object field = %p, want current nil result", fr.OpStack[0].Ref)
+		{"nil reference field", "Ltest/fl/Child;", nil, func(t *testing.T, fr *frames.Frame) {
+			if !object.IsNull(fr.OpStack[0].Ref) {
+				t.Fatalf("nil reference field = %p, want Java null", fr.OpStack[0].Ref)
+			}
+		}},
+		{"explicit null reference field", "Ltest/fl/Child;", object.Null, func(t *testing.T, fr *frames.Frame) {
+			if !object.IsNull(fr.OpStack[0].Ref) {
+				t.Fatalf("explicit null reference field = %p, want Java null", fr.OpStack[0].Ref)
+			}
+		}},
+		{"Object non-slice", "Ljava/lang/Object;", objectField, func(t *testing.T, fr *frames.Frame) {
+			if fr.OpStack[0].Ref != objectField {
+				t.Fatalf("non-slice Object field = %p, want original object %p", fr.OpStack[0].Ref, objectField)
 			}
 		}},
 	} {
