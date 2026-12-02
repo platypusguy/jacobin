@@ -887,14 +887,32 @@ func TestBcFL_GetstaticAndInstanceof(t *testing.T) {
 		t.Fatalf("missing-class GETSTATIC output = %q", out)
 	}
 
+	adPutClass("java/lang/Object", false)
+	adPutClass("java/lang/Cloneable", true)
+	adPutClass("java/io/Serializable", true)
 	source := "test/fl/InstanceSource"
 	target := "test/fl/InstanceTarget"
 	adPutClass(source, false)
 	adPutClass(target, false)
 	interfaceName := "test/fl/InterfaceSource"
+	interfaceSuper := "test/fl/InterfaceSuper"
 	interfaceTarget := "test/fl/InterfaceTarget"
-	adPutClass(interfaceName, true)
+	adPutClass(interfaceSuper, true)
 	adPutClass(interfaceTarget, true)
+	ifaceSrcIdx := stringPool.GetStringIndex(&interfaceName)
+	ifaceSuperIdx := stringPool.GetStringIndex(&interfaceSuper)
+	objName := "java/lang/Object"
+	classloader.MethAreaInsert(interfaceName, &classloader.Klass{
+		Loader: "bootstrap",
+		Status: 'X',
+		Data: &classloader.ClData{
+			Name:            interfaceName,
+			NameIndex:       ifaceSrcIdx,
+			SuperclassIndex: stringPool.GetStringIndex(&objName),
+			Interfaces:      []uint16{uint16(ifaceSuperIdx)},
+			Access:          classloader.AccessFlags{ClassIsInterface: true},
+		},
+	})
 	for _, tc := range []struct {
 		name   string
 		ref    *object.Object
@@ -925,11 +943,22 @@ func TestBcFL_GetstaticAndInstanceof(t *testing.T) {
 			o.KlassName = stringPool.GetStringIndex(&arr)
 			return o
 		}(), "[J", types.JavaBoolFalse},
-		{"interface currently accepted", func() *object.Object {
+		{"array to Cloneable", func() *object.Object {
+			arr := "[I"
 			o := object.MakeEmptyObject()
-			o.KlassName = stringPool.GetStringIndex(&interfaceName)
+			o.KlassName = stringPool.GetStringIndex(&arr)
 			return o
-		}(), interfaceTarget, types.JavaBoolTrue},
+		}(), "java/lang/Cloneable", types.JavaBoolTrue},
+		{"interface to superinterface", func() *object.Object {
+			o := object.MakeEmptyObject()
+			o.KlassName = ifaceSrcIdx
+			return o
+		}(), interfaceSuper, types.JavaBoolTrue},
+		{"interface to unrelated interface", func() *object.Object {
+			o := object.MakeEmptyObject()
+			o.KlassName = ifaceSrcIdx
+			return o
+		}(), interfaceTarget, types.JavaBoolFalse},
 	} {
 		t.Run("INSTANCEOF "+tc.name, func(t *testing.T) {
 			fr := flNewFrame(opcodes.INSTANCEOF)
@@ -941,6 +970,42 @@ func TestBcFL_GetstaticAndInstanceof(t *testing.T) {
 			}
 		})
 	}
+	t.Run("INSTANCEOF OpNil returns false", func(t *testing.T) {
+		fr := flNewFrame(opcodes.INSTANCEOF)
+		adSetCPClassRef(fr, target)
+		fr.Meth[0] = opcodes.INSTANCEOF
+		push(fr, frames.SetOpEmpty())
+		if got := flRunHandler(fr, doInstanceof); got != 3 || fr.OpStack[0].Int != types.JavaBoolFalse {
+			t.Fatalf("OpNil INSTANCEOF: ret=%d top=%#v", got, fr.OpStack[0])
+		}
+	})
+	t.Run("INSTANCEOF primitive operand fails", func(t *testing.T) {
+		fr := flNewFrame(opcodes.INSTANCEOF)
+		adSetCPClassRef(fr, target)
+		fr.Meth[0] = opcodes.INSTANCEOF
+		push(fr, frames.SetOpInt(123))
+		out := adCaptureStderr(t, func() {
+			if got := flRunHandler(fr, doInstanceof); got != ERROR_OCCURRED {
+				t.Errorf("primitive INSTANCEOF ret=%d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "InvalidTypeException") {
+			t.Fatalf("primitive INSTANCEOF stderr=%q", out)
+		}
+	})
+	t.Run("INSTANCEOF stack underflow", func(t *testing.T) {
+		fr := flNewFrame(opcodes.INSTANCEOF)
+		adSetCPClassRef(fr, target)
+		fr.Meth[0] = opcodes.INSTANCEOF
+		out := adCaptureStderr(t, func() {
+			if got := flRunHandler(fr, doInstanceof); got != ERROR_OCCURRED {
+				t.Errorf("underflow INSTANCEOF ret=%d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "stack underflow") {
+			t.Fatalf("underflow INSTANCEOF stderr=%q", out)
+		}
+	})
 	globals.TraceVerbose = true
 	trace.Init()
 	fr = flNewFrame(opcodes.INSTANCEOF)

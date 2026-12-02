@@ -545,51 +545,206 @@ func TestBc_BaloadBytecode(t *testing.T) {
 func TestBc_CheckcastBytecode(t *testing.T) {
 	adInitRuntime(t)
 
+	// Register common JDK interfaces/classes in MethArea for deterministic offline testing
+	adPutClass("java/lang/Object", false)
+	adPutClass("java/lang/Cloneable", true)
+	adPutClass("java/io/Serializable", true)
+
 	for _, tc := range []struct {
 		name string
-		ref  *object.Object
+		op   frames.Operand
 	}{
-		{name: "nil", ref: nil},
-		{name: "object.Null", ref: object.Null},
+		{name: "nil ref", op: frames.SetOpRef(nil)},
+		{name: "object.Null", op: frames.SetOpRef(object.Null)},
+		{name: "OpNil empty slot", op: frames.SetOpEmpty()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := adNewFrame(opcodes.CHECKCAST)
-			adSetCPClassRef(fr, "test/ad/Unused")
-			push(fr, frames.SetOpRef(tc.ref))
-			if got := doCheckcast(fr, 0); got != 3 || fr.TOS != 0 || fr.OpStack[0].Ref != tc.ref {
+			// Target class intentionally does not exist: JVMS §6.5 requires null checkcast
+			// to succeed without resolving the CP target class.
+			adSetCPClassRef(fr, "test/ad/UnusedNonExistent")
+			push(fr, tc.op)
+			if got := doCheckcast(fr, 0); got != 3 || fr.TOS != 0 || fr.OpStack[0] != tc.op {
 				t.Fatalf("null CHECKCAST: ret=%d TOS=%d top=%#v", got, fr.TOS, fr.OpStack[0])
 			}
 		})
 	}
 
-	t.Run("non-array same class", func(t *testing.T) {
-		name := "test/ad/SameClass"
-		adPutClass(name, false)
+	t.Run("stack underflow", func(t *testing.T) {
 		fr := adNewFrame(opcodes.CHECKCAST)
-		adSetCPClassRef(fr, name)
-		obj := object.MakeEmptyObject()
-		obj.KlassName = stringPool.GetStringIndex(&name)
-		push(fr, frames.SetOpRef(obj))
-		if got := doCheckcast(fr, 0); got != 3 || fr.OpStack[0].Ref != obj {
-			t.Fatalf("same-class CHECKCAST: ret=%d top=%p, want 3 and %p", got, fr.OpStack[0].Ref, obj)
+		adSetCPClassRef(fr, "java/lang/Object")
+		out := adCaptureStderr(t, func() {
+			if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+				t.Errorf("underflow CHECKCAST return = %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "stack underflow") {
+			t.Fatalf("underflow CHECKCAST stderr = %q", out)
 		}
 	})
 
-	t.Run("interface object rewrites class", func(t *testing.T) {
-		sourceName := "test/ad/SourceInterface"
-		targetName := "test/ad/TargetInterface"
-		adPutClass(sourceName, true)
-		adPutClass(targetName, true)
-		fr := adNewFrame(opcodes.CHECKCAST)
-		adSetCPClassRef(fr, targetName)
-		obj := object.MakeEmptyObject()
-		obj.KlassName = stringPool.GetStringIndex(&sourceName)
-		push(fr, frames.SetOpRef(obj))
-		if got := doCheckcast(fr, 0); got != 3 {
-			t.Fatalf("interface CHECKCAST return = %d, want 3", got)
+	t.Run("non-reference primitive operand fails", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			op   frames.Operand
+		}{
+			{name: "int", op: frames.SetOpInt(42)},
+			{name: "long", op: frames.SetOpLong(99)},
+			{name: "float", op: frames.SetOpFloat(1.5)},
+			{name: "double", op: frames.SetOpDouble(2.5)},
+			{name: "bool", op: frames.SetOpBool(types.JavaBoolTrue)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fr := adNewFrame(opcodes.CHECKCAST)
+				adSetCPClassRef(fr, "java/lang/Object")
+				push(fr, tc.op)
+				out := adCaptureStderr(t, func() {
+					if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+						t.Errorf("primitive CHECKCAST return = %d, want ERROR_OCCURRED", got)
+					}
+				})
+				if !strings.Contains(out, "ClassCastException") || fr.TOS != 0 {
+					t.Fatalf("primitive CHECKCAST stderr=%q TOS=%d", out, fr.TOS)
+				}
+			})
 		}
-		if got := *stringPool.GetStringPointer(obj.KlassName); got != targetName {
-			t.Fatalf("interface CHECKCAST class = %q, want %q", got, targetName)
+	})
+
+	t.Run("invalid CP entry throws VerifyError", func(t *testing.T) {
+		name := "test/ad/SameClass"
+		adPutClass(name, false)
+		fr := adNewFrame(opcodes.CHECKCAST)
+		fr.Meth = []byte{opcodes.CHECKCAST, 0, 1}
+		fr.CP = &classloader.CPool{CpIndex: make([]classloader.CpEntry, 2)} // slot 1 is empty/invalid
+		obj := object.MakeEmptyObject()
+		obj.KlassName = stringPool.GetStringIndex(&name)
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+				t.Errorf("invalid CP CHECKCAST return = %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "VerifyError") {
+			t.Fatalf("invalid CP CHECKCAST stderr = %q", out)
+		}
+	})
+
+	t.Run("missing target class throws NoClassDefFoundError", func(t *testing.T) {
+		name := "test/ad/SameClass"
+		adPutClass(name, false)
+		fr := adNewFrame(opcodes.CHECKCAST)
+		adSetCPClassRef(fr, "test/ad/DoesNotExistAtAll")
+		obj := object.MakeEmptyObject()
+		obj.KlassName = stringPool.GetStringIndex(&name)
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+				t.Errorf("missing target CHECKCAST return = %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "NoClassDefFoundError") {
+			t.Fatalf("missing target CHECKCAST stderr = %q", out)
+		}
+	})
+
+	t.Run("non-array same class and hierarchy", func(t *testing.T) {
+		baseName := "test/ad/BaseClass"
+		subName := "test/ad/SubClass"
+		ifaceName := "test/ad/ImplIface"
+		adPutClass(baseName, false)
+		adPutClass(ifaceName, true)
+		subIdx := stringPool.GetStringIndex(&subName)
+		baseIdx := stringPool.GetStringIndex(&baseName)
+		ifaceIdx := stringPool.GetStringIndex(&ifaceName)
+		classloader.MethAreaInsert(subName, &classloader.Klass{
+			Loader: "bootstrap",
+			Status: 'X',
+			Data: &classloader.ClData{
+				Name:            subName,
+				NameIndex:       subIdx,
+				SuperclassIndex: baseIdx,
+				Interfaces:      []uint16{uint16(ifaceIdx)},
+			},
+		})
+
+		obj := object.MakeEmptyObject()
+		obj.KlassName = subIdx
+
+		for _, target := range []string{subName, baseName, ifaceName, "java/lang/Object"} {
+			fr := adNewFrame(opcodes.CHECKCAST)
+			adSetCPClassRef(fr, target)
+			push(fr, frames.SetOpRef(obj))
+			if got := doCheckcast(fr, 0); got != 3 || fr.OpStack[0].Ref != obj {
+				t.Fatalf("CHECKCAST %s -> %s: ret=%d top=%p, want 3 and %p", subName, target, got, fr.OpStack[0].Ref, obj)
+			}
+		}
+
+		// Non-array object cannot be cast to an array type
+		fr := adNewFrame(opcodes.CHECKCAST)
+		adSetCPClassRef(fr, "[I")
+		push(fr, frames.SetOpRef(obj))
+		out := adCaptureStderr(t, func() {
+			if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+				t.Errorf("non-array -> array CHECKCAST return = %d, want ERROR_OCCURRED", got)
+			}
+		})
+		if !strings.Contains(out, "ClassCastException") {
+			t.Fatalf("non-array -> array CHECKCAST stderr = %q", out)
+		}
+	})
+
+	t.Run("interface object cast rules and immutability", func(t *testing.T) {
+		superIface := "test/ad/SuperInterface"
+		subIface := "test/ad/SubInterface"
+		unrelatedIface := "test/ad/UnrelatedInterface"
+		unrelatedClass := "test/ad/UnrelatedClass"
+		adPutClass(superIface, true)
+		adPutClass(unrelatedIface, true)
+		adPutClass(unrelatedClass, false)
+		subIdx := stringPool.GetStringIndex(&subIface)
+		superIdx := stringPool.GetStringIndex(&superIface)
+		objectName := "java/lang/Object"
+		classloader.MethAreaInsert(subIface, &classloader.Klass{
+			Loader: "bootstrap",
+			Status: 'X',
+			Data: &classloader.ClData{
+				Name:            subIface,
+				NameIndex:       subIdx,
+				SuperclassIndex: stringPool.GetStringIndex(&objectName),
+				Interfaces:      []uint16{uint16(superIdx)},
+				Access:          classloader.AccessFlags{ClassIsInterface: true},
+			},
+		})
+
+		obj := object.MakeEmptyObject()
+		obj.KlassName = subIdx
+
+		// Valid targets: self, superinterface, java/lang/Object — obj.KlassName must NOT be mutated
+		for _, target := range []string{subIface, superIface, "java/lang/Object"} {
+			fr := adNewFrame(opcodes.CHECKCAST)
+			adSetCPClassRef(fr, target)
+			push(fr, frames.SetOpRef(obj))
+			if got := doCheckcast(fr, 0); got != 3 || fr.OpStack[0].Ref != obj {
+				t.Fatalf("interface CHECKCAST %s -> %s: ret=%d", subIface, target, got)
+			}
+			if got := *stringPool.GetStringPointer(obj.KlassName); got != subIface {
+				t.Fatalf("interface CHECKCAST mutated obj.KlassName to %q, want %q", got, subIface)
+			}
+		}
+
+		// Invalid targets: unrelated interface, non-Object class, array
+		for _, target := range []string{unrelatedIface, unrelatedClass, "[I"} {
+			fr := adNewFrame(opcodes.CHECKCAST)
+			adSetCPClassRef(fr, target)
+			push(fr, frames.SetOpRef(obj))
+			out := adCaptureStderr(t, func() {
+				if got := doCheckcast(fr, 0); got != ERROR_OCCURRED {
+					t.Errorf("interface CHECKCAST %s -> %s: ret=%d, want ERROR_OCCURRED", subIface, target, got)
+				}
+			})
+			if !strings.Contains(out, "ClassCastException") {
+				t.Fatalf("interface CHECKCAST %s -> %s stderr=%q", subIface, target, out)
+			}
 		}
 	})
 
@@ -614,6 +769,27 @@ func TestBc_CheckcastBytecode(t *testing.T) {
 	})
 
 	t.Run("array success and failure", func(t *testing.T) {
+		baseName := "test/ad/ArrBase"
+		subName := "test/ad/ArrSub"
+		ifaceName := "test/ad/ArrIface"
+		otherName := "test/ad/ArrOther"
+		adPutClass(baseName, false)
+		adPutClass(ifaceName, true)
+		adPutClass(otherName, false)
+		subIdx := stringPool.GetStringIndex(&subName)
+		baseIdx := stringPool.GetStringIndex(&baseName)
+		ifaceIdx := stringPool.GetStringIndex(&ifaceName)
+		classloader.MethAreaInsert(subName, &classloader.Klass{
+			Loader: "bootstrap",
+			Status: 'X',
+			Data: &classloader.ClData{
+				Name:            subName,
+				NameIndex:       subIdx,
+				SuperclassIndex: baseIdx,
+				Interfaces:      []uint16{uint16(ifaceIdx)},
+			},
+		})
+
 		for _, tc := range []struct {
 			name       string
 			sourceType string
@@ -621,7 +797,27 @@ func TestBc_CheckcastBytecode(t *testing.T) {
 			success    bool
 		}{
 			{name: "same primitive array", sourceType: "[I", targetType: "[I", success: true},
+			{name: "char array Jacobin [R to JVM [C", sourceType: "[R", targetType: "[C", success: true},
 			{name: "different primitive array", sourceType: "[I", targetType: "[J", success: false},
+			{name: "array to Object", sourceType: "[I", targetType: "java/lang/Object", success: true},
+			{name: "array to Cloneable", sourceType: "[I", targetType: "java/lang/Cloneable", success: true},
+			{name: "array to Serializable", sourceType: "[I", targetType: "java/io/Serializable", success: true},
+			{name: "array to unrelated class", sourceType: "[I", targetType: otherName, success: false},
+			{name: "primitive array to Object[]", sourceType: "[I", targetType: "[Ljava/lang/Object;", success: false},
+			{name: "2D primitive array to 1D primitive array", sourceType: "[[I", targetType: "[I", success: false},
+			{name: "1D primitive array to 2D primitive array", sourceType: "[I", targetType: "[[I", success: false},
+			{name: "2D primitive array to 2D same", sourceType: "[[I", targetType: "[[I", success: true},
+			{name: "2D primitive array to Object[]", sourceType: "[[I", targetType: "[Ljava/lang/Object;", success: true},
+			{name: "2D primitive array to Cloneable[]", sourceType: "[[I", targetType: "[Ljava/lang/Cloneable;", success: true},
+			{name: "2D primitive array to Serializable[]", sourceType: "[[I", targetType: "[Ljava/io/Serializable;", success: true},
+			{name: "sub[] to base[]", sourceType: "[L" + subName + ";", targetType: "[L" + baseName + ";", success: true},
+			{name: "sub[] to iface[]", sourceType: "[L" + subName + ";", targetType: "[L" + ifaceName + ";", success: true},
+			{name: "sub[] to Object[]", sourceType: "[L" + subName + ";", targetType: "[Ljava/lang/Object;", success: true},
+			{name: "sub[] to other[]", sourceType: "[L" + subName + ";", targetType: "[L" + otherName + ";", success: false},
+			{name: "2D ref array to 1D same ref array", sourceType: "[[L" + subName + ";", targetType: "[L" + subName + ";", success: false},
+			{name: "1D ref array to 2D Object array", sourceType: "[L" + subName + ";", targetType: "[[Ljava/lang/Object;", success: false},
+			{name: "2D ref array to 1D Object array", sourceType: "[[L" + subName + ";", targetType: "[Ljava/lang/Object;", success: true},
+			{name: "2D ref array to 2D base array", sourceType: "[[L" + subName + ";", targetType: "[[L" + baseName + ";", success: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				fr := adNewFrame(opcodes.CHECKCAST)
@@ -637,10 +833,10 @@ func TestBc_CheckcastBytecode(t *testing.T) {
 					out = adCaptureStderr(t, func() { ret = doCheckcast(fr, 0) })
 				}
 				if tc.success && (ret != 3 || fr.OpStack[0].Ref != obj) {
-					t.Fatalf("successful array cast: ret=%d top=%p", ret, fr.OpStack[0].Ref)
+					t.Fatalf("successful array cast %s -> %s: ret=%d top=%p", tc.sourceType, tc.targetType, ret, fr.OpStack[0].Ref)
 				}
 				if !tc.success && (ret != ERROR_OCCURRED || !strings.Contains(out, "ClassCastException")) {
-					t.Fatalf("failed array cast: ret=%d stderr=%q", ret, out)
+					t.Fatalf("failed array cast %s -> %s: ret=%d stderr=%q", tc.sourceType, tc.targetType, ret, out)
 				}
 			})
 		}

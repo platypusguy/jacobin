@@ -320,15 +320,27 @@ func isInterfaceImplementedByClass(classNameIndex uint32, targetInterfaceName st
 	if classNameIndex == types.InvalidStringIndex {
 		return false
 	}
-	className := *stringPool.GetStringPointer(classNameIndex)
-	k := classloader.MethAreaFetch(className)
-	if k == nil {
+	classNamePtr := stringPool.GetStringPointer(classNameIndex)
+	if classNamePtr == nil {
 		return false
+	}
+	className := *classNamePtr
+	k := classloader.MethAreaFetch(className)
+	if k == nil || k.Data == nil {
+		_ = classloader.LoadClassFromNameOnly(className)
+		k = classloader.MethAreaFetch(className)
+		if k == nil || k.Data == nil {
+			return false
+		}
 	}
 
 	// Check interfaces of this class
 	for _, interfaceStringPoolIndex := range k.Data.Interfaces {
-		interfaceName := *stringPool.GetStringPointer(uint32(interfaceStringPoolIndex))
+		interfaceNamePtr := stringPool.GetStringPointer(uint32(interfaceStringPoolIndex))
+		if interfaceNamePtr == nil {
+			continue
+		}
+		interfaceName := *interfaceNamePtr
 		if interfaceName == targetInterfaceName {
 			return true
 		}
@@ -339,7 +351,9 @@ func isInterfaceImplementedByClass(classNameIndex uint32, targetInterfaceName st
 	}
 
 	// Check superclasses
-	if k.Data.SuperclassIndex != types.InvalidStringIndex && k.Data.SuperclassIndex != types.StringPoolObjectIndex {
+	if k.Data.SuperclassIndex != types.InvalidStringIndex &&
+		k.Data.SuperclassIndex != 0 &&
+		k.Data.SuperclassIndex != types.StringPoolObjectIndex {
 		if isInterfaceImplementedByClass(k.Data.SuperclassIndex, targetInterfaceName) {
 			return true
 		}
@@ -353,16 +367,20 @@ func isInterfaceImplementedByInterface(srcInterfaceName string, targetInterfaceN
 		return true
 	}
 	k := classloader.MethAreaFetch(srcInterfaceName)
-	if k == nil {
+	if k == nil || k.Data == nil {
 		_ = classloader.LoadClassFromNameOnly(srcInterfaceName)
 		k = classloader.MethAreaFetch(srcInterfaceName)
-		if k == nil {
+		if k == nil || k.Data == nil {
 			return false
 		}
 	}
 
 	for _, interfaceStringPoolIndex := range k.Data.Interfaces {
-		interfaceName := *stringPool.GetStringPointer(uint32(interfaceStringPoolIndex))
+		interfaceNamePtr := stringPool.GetStringPointer(uint32(interfaceStringPoolIndex))
+		if interfaceNamePtr == nil {
+			continue
+		}
+		interfaceName := *interfaceNamePtr
 		if interfaceName == targetInterfaceName {
 			return true
 		}
@@ -386,11 +404,17 @@ func getSuperclasses(classNameIndex uint32) []uint32 {
 	}
 
 	thisClassName := stringPool.GetStringPointer(classNameIndex)
+	if thisClassName == nil {
+		return retval
+	}
 	thisClass := classloader.MethAreaFetch(*thisClassName)
-	if thisClass == nil {
+	if thisClass == nil || thisClass.Data == nil {
 		return retval
 	}
 	thisClassSuper := thisClass.Data.SuperclassIndex
+	if thisClassSuper == types.InvalidStringIndex || thisClassSuper == 0 {
+		return retval
+	}
 
 	retval = append(retval, thisClassSuper)
 
@@ -401,52 +425,197 @@ func getSuperclasses(classNameIndex uint32) []uint32 {
 	for {
 		idx := thisClassSuper
 		thisClassName = stringPool.GetStringPointer(idx)
+		if thisClassName == nil {
+			break
+		}
 		thisClass = classloader.MethAreaFetch(*thisClassName)
-		if thisClass == nil {
+		if thisClass == nil || thisClass.Data == nil {
 			_ = classloader.LoadClassFromNameOnly(*thisClassName)
 			thisClass = classloader.MethAreaFetch(*thisClassName)
+			if thisClass == nil || thisClass.Data == nil {
+				break
+			}
 		}
 
 		thisClassSuper = thisClass.Data.SuperclassIndex
+		if thisClassSuper == types.InvalidStringIndex || thisClassSuper == 0 {
+			break
+		}
 		retval = append(retval, thisClassSuper)
 
 		if thisClassSuper == types.StringPoolObjectIndex { // is the superclass java/lang/Object? If so, this is the
 			break // loop's exit condition as all objects have java/lang/Object at the top of their superclass hierarchy
-		} else {
-			idx = thisClassSuper
 		}
 	}
 	return retval
 }
 
-func checkcastNonArrayObject(srcObj *object.Object, targetClassName string) bool {
-	// the object being checked is a class
-	// glob := globals.GetGlobalRef()
-	classPtr := classloader.MethAreaFetch(targetClassName)
-	if classPtr == nil { // class wasn't loaded, so load it now
-		if classloader.LoadClassFromNameOnly(targetClassName) != nil {
-			// glob.ErrorGoStack = string(debug.Stack())
-			// return errors.New("CHECKCAST: Could not load class: "
-			// + className)
-			return false
+func countLeadingBrackets(desc string) int {
+	n := 0
+	for n < len(desc) && desc[n] == '[' {
+		n++
+	}
+	return n
+}
+
+// peelArrayComponent peels a single leading '[' dimension from a JVM or Jacobin array descriptor.
+// It returns the component type descriptor/name, whether the component is a primitive type, and
+// whether the descriptor was a valid array descriptor.
+func peelArrayComponent(arrayDesc string) (component string, isPrimitive bool, ok bool) {
+	if !strings.HasPrefix(arrayDesc, types.Array) {
+		return "", false, false
+	}
+	rem := arrayDesc[1:]
+	if rem == "" {
+		return "", false, false
+	}
+	// Handle Jacobin Make1DimRefArray on an array component (e.g., "[L[I")
+	if strings.HasPrefix(rem, "L[") {
+		rem = rem[1:]
+	}
+	// Nested array component is itself a reference type
+	if strings.HasPrefix(rem, types.Array) {
+		return rem, false, true
+	}
+	// Untyped reference array created by Make1DimArray(T_REF, n) has Ftype/KlassName "[L"
+	if rem == "L" {
+		return types.ObjectClassName, false, true
+	}
+	// Primitive component descriptors (including Jacobin's "[R" for char arrays)
+	switch rem {
+	case "Z", "B", "S", "I", "J", "F", "D", "GB", "G":
+		return rem, true, true
+	case "C", "R":
+		return "C", true, true
+	}
+	// Reference class/interface component:
+	// Standard JVM form "Lfoo/Bar;", Jacobin Make1DimRefArray form "Lfoo/Bar",
+	// or legacy form "foo/Bar"
+	if strings.HasPrefix(rem, "L") {
+		rem = rem[1:]
+	}
+	rem = strings.TrimSuffix(rem, ";")
+	if rem == "" {
+		return "", false, false
+	}
+	return rem, false, true
+}
+
+// resolveTargetClass resolves a class, interface, or array target descriptor per JVMS §5.4.3.1.
+// Primitive arrays require no class loading; reference arrays resolve their element class.
+func resolveTargetClass(targetClassName string) error {
+	if targetClassName == "" {
+		return fmt.Errorf("empty target class name")
+	}
+	className := targetClassName
+	for strings.HasPrefix(className, types.Array) {
+		comp, isPrim, ok := peelArrayComponent(className)
+		if !ok {
+			return fmt.Errorf("invalid array descriptor: %s", targetClassName)
 		}
-		classPtr = classloader.MethAreaFetch(targetClassName)
+		if isPrim {
+			return nil
+		}
+		className = comp
+	}
+	if classloader.MethAreaFetch(className) != nil {
+		return nil
+	}
+	if err := classloader.LoadClassFromNameOnly(className); err != nil {
+		return err
+	}
+	if classloader.MethAreaFetch(className) == nil {
+		return fmt.Errorf("class not found in method area after loading: %s", className)
+	}
+	return nil
+}
+
+// isTypeAssignableTo implements the recursive JVMS §6.5 checkcast/instanceof assignability rules
+// determining whether a runtime type srcType (S) can be cast to resolved type targetType (T).
+func isTypeAssignableTo(srcType string, targetType string) bool {
+	if srcType == "" || targetType == "" {
+		return false
 	}
 
-	// if classPtr does not point to the entry for the same class, then examine superclasses
-	if classPtr == classloader.MethAreaFetch(*(stringPool.GetStringPointer(srcObj.KlassName))) {
-		return true
-	} else if isClassAaSublclassOfB(srcObj.KlassName, stringPool.GetStringIndex(&targetClassName)) {
-		return true
-	} else if isInterfaceImplementedByClass(srcObj.KlassName, targetClassName) {
-		return true
-	} else {
-		// Casting from a java/lang/Object containing a Java byte array to a java/lang/String?
-		if isObjectBytesToString(srcObj, targetClassName) {
-			return true
+	// Case 1: S is an array type SC[]
+	if strings.HasPrefix(srcType, types.Array) {
+		// If T is not an array type, T must be Object or an interface implemented by arrays (JLS §4.10.3).
+		if !strings.HasPrefix(targetType, types.Array) {
+			return targetType == types.ObjectClassName ||
+				targetType == "java/lang/Cloneable" ||
+				targetType == "java/io/Serializable"
 		}
+
+		// Both S and T are array types: peel one dimension and compare SC with TC.
+		sc, scPrim, scOk := peelArrayComponent(srcType)
+		tc, tcPrim, tcOk := peelArrayComponent(targetType)
+		if !scOk || !tcOk {
+			return false
+		}
+		if scPrim || tcPrim {
+			return scPrim && tcPrim && sc == tc
+		}
+		// Both SC and TC are reference types: recurse.
+		return isTypeAssignableTo(sc, tc)
 	}
-	// None of the above
+
+	// Case 2: S is a non-array class or interface type.
+	// A non-array type can never be cast to an array type.
+	if strings.HasPrefix(targetType, types.Array) {
+		return false
+	}
+	if srcType == targetType {
+		return true
+	}
+	if targetType == types.ObjectClassName {
+		return true
+	}
+
+	srcKlass := classloader.MethAreaFetch(srcType)
+	if srcKlass == nil || srcKlass.Data == nil {
+		_ = classloader.LoadClassFromNameOnly(srcType)
+		srcKlass = classloader.MethAreaFetch(srcType)
+	}
+
+	// If S is an interface type: T must be Object (handled above), S (handled above), or a superinterface of S.
+	if srcKlass != nil && srcKlass.Data != nil && srcKlass.Data.Access.ClassIsInterface {
+		return isInterfaceImplementedByInterface(srcType, targetType)
+	}
+
+	// S is a class type: T must be S (handled above), a superclass of S, or an interface implemented by S.
+	srcIdx := stringPool.GetStringIndex(&srcType)
+	targetIdx := stringPool.GetStringIndex(&targetType)
+	if isClassAaSublclassOfB(srcIdx, targetIdx) {
+		return true
+	}
+	if isInterfaceImplementedByClass(srcIdx, targetType) {
+		return true
+	}
+	return false
+}
+
+func checkcastNonArrayObject(srcObj *object.Object, targetClassName string) bool {
+	if srcObj == nil || srcObj.KlassName == types.InvalidStringIndex {
+		return false
+	}
+	// A non-array object can never be cast to an array type.
+	if strings.HasPrefix(targetClassName, types.Array) {
+		return false
+	}
+	srcNamePtr := stringPool.GetStringPointer(srcObj.KlassName)
+	if srcNamePtr == nil {
+		return false
+	}
+
+	if isTypeAssignableTo(*srcNamePtr, targetClassName) {
+		return true
+	}
+
+	// Jacobin-specific fallback: allow casting java/lang/Object carrying a Java byte array value to String.
+	if isObjectBytesToString(srcObj, targetClassName) {
+		return true
+	}
+
 	return false
 }
 
@@ -474,85 +643,56 @@ func isObjectBytesToString(srcObj *object.Object, destClassName string) bool {
 	return false
 }
 
-// do the checkcast logic for an array. The rules are:
+// do the checkcast logic for an array. The rules are (JVMS §6.5):
 // S = obj
-// T = className
-//
-// If S is the type of the object referred to by objectref, and T is the resolved class, array, or
-// interface type, then checkcast determines whether objectref can be cast to type T as follows:
+// T = targetClassName
 //
 // If S is an array type SC[], that is, an array of components of type SC, then:
 // * If T is a class type, then T must be Object.
-// * If T is an interface type, then T must be one of the interfaces implemented by arrays (JLS §4.10.3).
+// * If T is an interface type, then T must be one of the interfaces implemented by arrays (JLS §4.10.3: Cloneable, Serializable).
 // * If T is an array type TC[], that is, an array of components of type TC,
 // then one of the following must be true:
 // >          TC and SC are the same primitive type.
 // >          TC and SC are reference types, and type SC can be cast to TC by
 // >             recursive application of these rules.
 func checkcastArray(obj *object.Object, targetClassName string) bool {
-	if obj.KlassName == types.InvalidStringIndex {
+	if obj == nil || obj.KlassName == types.InvalidStringIndex {
 		errMsg := "CHECKCAST: expected to verify class or interface, but got none"
 		status := exceptions.ThrowExNil(excNames.InvalidTypeException, errMsg)
 		if status != exceptions.Caught {
 			return false // applies only if in test
 		}
+		return false
 	}
 
 	sptr := stringPool.GetStringPointer(obj.KlassName)
-	// if they're both the same type of arrays, we're good
-	if *sptr == targetClassName {
-		return true
+	if sptr == nil {
+		return false
 	}
+	srcDesc := *sptr
 
-	// If S (obj) is an array type SC[], that is, an array of components of type SC,
-	// then: If T (className) is a class type, then T must be Object.
-	if !strings.HasPrefix(targetClassName, types.Array) {
-		return targetClassName == "java/lang/Object"
-	}
-
-	// If S (obj) is an array type SC[], that is, an array of components of type SC,
-	// if T is an array type TC[], that is, an array of components of type TC,
-	// then one of the following must be true:
-	// >          TC and SC are the same primitive type.
-	objArrayType := object.GetArrayType(*sptr)
-	classArrayType := object.GetArrayType(targetClassName)
-	if !strings.HasPrefix(objArrayType, "L") && // if both array types are primitives
-		!strings.HasPrefix(classArrayType, "L") {
-		if objArrayType == classArrayType { // are they the same primitive?
-			return true
+	// For 2D arrays created via object.Make2DimArray, KlassName stores the leaf 1D type
+	// while FieldTable["value"].Ftype holds the full multidimensional array type (e.g. "[[B").
+	if valField, ok := obj.FieldTable["value"]; ok && strings.HasPrefix(valField.Ftype, types.Array) {
+		if countLeadingBrackets(valField.Ftype) > countLeadingBrackets(srcDesc) {
+			srcDesc = valField.Ftype
 		}
 	}
 
-	// we now know both types are arrays of references, so we test to see whether
-	// the reference object is castable, using this guideline:
-	// If TC and SC are reference types, and type SC can be cast to TC by
-	//    recursive application of these rules.
-	rawObjArrayType, _ := strings.CutPrefix(objArrayType, "L")
-	rawObjArrayType = strings.TrimSuffix(rawObjArrayType, ";")
-	rawClassArrayType, _ := strings.CutPrefix(classArrayType, "L")
-	rawClassArrayType = strings.TrimSuffix(rawClassArrayType, ";")
-
-	// String output test.
-
-	// Subclass test
-	if rawObjArrayType == rawClassArrayType {
-		return true
-	}
-	if rawClassArrayType == types.ObjectClassName {
-		return true
-	}
-	if isClassAaSublclassOfB(
-		stringPool.GetStringIndex(&rawObjArrayType),
-		stringPool.GetStringIndex(&rawClassArrayType)) {
-		return true
-	}
-
-	// None of the above
-	return false
+	return isTypeAssignableTo(srcDesc, targetClassName)
 }
 
+// checkcastInterface implements JVMS §6.5 for an object whose runtime type S is an interface:
+// T must be java/lang/Object, S itself, or a superinterface of S.
 func checkcastInterface(obj *object.Object, targetClassName string) bool {
-	return true // TODO: fill this in     2026-02-05 This was returning false
+	if obj == nil || obj.KlassName == types.InvalidStringIndex {
+		return false
+	}
+	srcNamePtr := stringPool.GetStringPointer(obj.KlassName)
+	if srcNamePtr == nil {
+		return false
+	}
+	return isTypeAssignableTo(*srcNamePtr, targetClassName)
 }
 
 // the function that finds the interface method to execute (and returns it).

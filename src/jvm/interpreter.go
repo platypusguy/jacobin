@@ -3098,39 +3098,74 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	// * Both return 3 (2 for CPslot + 1 for next byte) or some sort of error.
 	//
 	// Because doCheckcast() uses the same middle logic as doInstanceof(),
-	// any change here should probably be made to doInstanceof() and vice versa
+	// any change here should probably be made to doInstanceof() and vice versa.
 
-	ref := peek(fr).Ref // peek b/c the objectRef is *not* removed from the op stack
-	if ref == nil {     // if ref is nil, just carry on
+	if fr.TOS < 0 {
+		errMsg := fmt.Sprintf("CHECKCAST: stack underflow in %s.%s%s",
+			util.ConvertInternalClassNameToUserFormat(fr.ClName), fr.MethName, fr.MethType)
+		status := exceptions.ThrowEx(excNames.InternalException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+
+	op := peek(fr) // peek b/c the objectRef is *not* removed from the op stack
+	if op.Cat == frames.OpNil {
+		return 3 // null/empty reference: operand stack unchanged
+	}
+	if op.Cat != frames.OpRef {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, operand category=%c", op.Cat)
+		status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+
+	obj := op.Ref
+	if object.IsNull(obj) { // if ref is null (nil or object.Null), operand stack is unchanged
 		return 3 // move past two bytes pointing to comp object + 1 for next bytecode
 	}
 
-	var obj *object.Object
-	var objName string
-	// switch ref.(type) {
-	// case *object.Object:
-	if object.IsNull(ref) { // if ref is null, just carry on
-		return 3
-	} else {
-		obj = ref
-		objName = *(stringPool.GetStringPointer(obj.KlassName))
+	objNamePtr := stringPool.GetStringPointer(obj.KlassName)
+	if objNamePtr == nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := "CHECKCAST: object has invalid class name"
+		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
 	}
-	// default: // objectRef must be a reference to an object
-	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-	// 	errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
-	// 	status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
-	// 	if status != exceptions.Caught {
-	// 		return ERROR_OCCURRED // applies only if in test
-	// 	}
-	// 	return RESUME_HERE // caught
-	// }
+	objName := *objNamePtr
 
-	// at this point, we know we have a non-nil/non-null pointer to an object;
-	// now, get the class we're casting the object to.
+	// At this point, we know we have a non-nil/non-null pointer to an object;
+	// now, resolve the class, array, or interface type we're casting the object to.
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2])
 	CP := fr.CP.(*classloader.CPool)
 	classNamePtr := classloader.FetchCPentry(CP, CPslot)
+	if classNamePtr.RetType != classloader.IS_CLASS_REF || classNamePtr.StringVal == nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("CHECKCAST: invalid constant pool class reference at slot %d", CPslot)
+		status := exceptions.ThrowEx(excNames.VerifyError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
 	targetClassName := *(classNamePtr.StringVal)
+
+	if err := resolveTargetClass(targetClassName); err != nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("CHECKCAST: could not resolve target class %s: %v", targetClassName, err)
+		status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
 
 	if globals.TraceVerbose {
 		trace.Trace(fmt.Sprintf("CHECKCAST: object=%s, target=%s",
@@ -3140,14 +3175,23 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	// Derive objClassType, the reference object type.
 	var objClassType = types.Error
 	if strings.HasPrefix(objName, types.Array) {
-		// The reference object  is an array.
+		// The reference object is an array.
 		objClassType = types.Array
 	} else {
-		// The reference object  is not an array.
+		// The reference object is not an array.
 		objData := classloader.MethAreaFetch(objName)
 		if objData == nil || objData.Data == nil {
 			_ = classloader.LoadClassFromNameOnly(objName)
 			objData = classloader.MethAreaFetch(objName)
+		}
+		if objData == nil || objData.Data == nil {
+			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+			errMsg := fmt.Sprintf("CHECKCAST: could not resolve object class %s", objName)
+			status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, fr)
+			if status != exceptions.Caught {
+				return ERROR_OCCURRED // applies only if in test
+			}
+			return RESUME_HERE // caught
 		}
 		// Interface or a non-array object?
 		if objData.Data.Access.ClassIsInterface {
@@ -3158,6 +3202,7 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	}
 
 	// Depending on objClassType, execute one of the cast checks.
+	// Per JVMS §6.5, checkcast never mutates the object or the operand stack on success.
 	var checkcastStatus bool
 	switch objClassType {
 	case types.NonArrayObject:
@@ -3166,11 +3211,6 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 		checkcastStatus = checkcastArray(obj, targetClassName)
 	case types.Interface:
 		checkcastStatus = checkcastInterface(obj, targetClassName)
-		if checkcastStatus {
-			stObj := pop(fr).Ref
-			stObj.KlassName = object.StringPoolIndexFromGoString(targetClassName)
-			push(fr, frames.SetOpRef(stObj))
-		}
 	default:
 		errMsg := fmt.Sprintf("CHECKCAST: expected to verify class or interface, but got: %s", objClassType)
 		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
@@ -3181,10 +3221,10 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 	}
 
 	// If false (failure) return, throw an exception.
-	if checkcastStatus == false {
+	if !checkcastStatus {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 		errMsg := fmt.Sprintf("CHECKCAST: %s is not castable with respect to %s",
-			*(stringPool.GetStringPointer(obj.KlassName)), targetClassName)
+			objName, targetClassName)
 		status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
 		if status != exceptions.Caught {
 			return ERROR_OCCURRED // applies only if in test
@@ -3201,8 +3241,36 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 	//
 	// Because doInstanceof() uses the same middle logic as doCheckcast(),
 	// any change here should probably be made to doCheckcast() and vice versa.
-	ref := pop(fr).Ref
-	if ref == nil || object.IsNull(ref) {
+	if fr.TOS < 0 {
+		errMsg := fmt.Sprintf("INSTANCEOF: stack underflow in %s.%s%s",
+			util.ConvertInternalClassNameToUserFormat(fr.ClName), fr.MethName, fr.MethType)
+		status := exceptions.ThrowEx(excNames.InternalException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+
+	op := pop(fr)
+	if op.Cat == frames.OpNil {
+		if globals.TraceVerbose {
+			trace.Trace("INSTANCEOF: null reference -> false")
+		}
+		push(fr, frames.SetOpInt64(types.JavaBoolFalse))
+		return 3 // 2 bytes for CP index + 1 for next bytecode
+	}
+	if op.Cat != frames.OpRef {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("INSTANCEOF: Invalid class reference, operand category=%c", op.Cat)
+		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
+
+	obj := op.Ref
+	if object.IsNull(obj) {
 		if globals.TraceVerbose {
 			trace.Trace("INSTANCEOF: null reference -> false")
 		}
@@ -3210,32 +3278,43 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 		return 3 // 2 bytes for CP index + 1 for next bytecode
 	}
 
-	var obj *object.Object
-	var objName string
-	// switch ref.(type) {
-	// case *object.Object:
-	if object.IsNull(ref) { // if ref is null, just carry on
-		return 3
-	} else {
-		obj = ref
-		objName = *(stringPool.GetStringPointer(obj.KlassName))
+	objNamePtr := stringPool.GetStringPointer(obj.KlassName)
+	if objNamePtr == nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := "INSTANCEOF: object has invalid class name"
+		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
 	}
-	// default: // objectRef must be a reference to an object
-	// 	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-	// 	errMsg := fmt.Sprintf("CHECKCAST: Invalid class reference, type=%T", ref)
-	// 	status := exceptions.ThrowEx(excNames.ClassCastException, errMsg, fr)
-	// 	if status != exceptions.Caught {
-	// 		return ERROR_OCCURRED // applies only if in test
-	// 	}
-	// 	return RESUME_HERE // caught
-	// }
+	objName := *objNamePtr
 
-	// at this point, we know we have a non-nil/non-null pointer to an object;
-	// now, get the class we're casting the object to.
+	// At this point, we know we have a non-nil/non-null pointer to an object;
+	// now, resolve the class, array, or interface type we're checking against.
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2])
 	CP := fr.CP.(*classloader.CPool)
 	classNamePtr := classloader.FetchCPentry(CP, CPslot)
+	if classNamePtr.RetType != classloader.IS_CLASS_REF || classNamePtr.StringVal == nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("INSTANCEOF: invalid constant pool class reference at slot %d", CPslot)
+		status := exceptions.ThrowEx(excNames.VerifyError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
 	targetClassName := *(classNamePtr.StringVal)
+
+	if err := resolveTargetClass(targetClassName); err != nil {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		errMsg := fmt.Sprintf("INSTANCEOF: could not resolve target class %s: %v", targetClassName, err)
+		status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
 
 	if globals.TraceVerbose {
 		trace.Trace(fmt.Sprintf("INSTANCEOF: object=%s, target=%s",
@@ -3243,13 +3322,22 @@ func doInstanceof(fr *frames.Frame, _ int64) int {
 	}
 
 	var objClassType = types.Error
-	if strings.HasPrefix(objName, "[") {
+	if strings.HasPrefix(objName, types.Array) {
 		objClassType = types.Array
 	} else {
 		objData := classloader.MethAreaFetch(objName)
 		if objData == nil || objData.Data == nil {
 			_ = classloader.LoadClassFromNameOnly(objName)
 			objData = classloader.MethAreaFetch(objName)
+		}
+		if objData == nil || objData.Data == nil {
+			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+			errMsg := fmt.Sprintf("INSTANCEOF: could not resolve object class %s", objName)
+			status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, fr)
+			if status != exceptions.Caught {
+				return ERROR_OCCURRED
+			}
+			return RESUME_HERE
 		}
 		if objData.Data.Access.ClassIsInterface {
 			objClassType = types.Interface
