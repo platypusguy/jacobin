@@ -1,5 +1,3 @@
-//go:build ignore
-
 /*
  * Jacobin VM - A Java virtual machine
  * Copyright (c) 2024 by the Jacobin Authors. All rights reserved.
@@ -9,7 +7,6 @@
 package jvm
 
 import (
-	// "io"
 	"jacobin/src/classloader"
 	"jacobin/src/frames"
 	"jacobin/src/globals"
@@ -312,14 +309,10 @@ func TestCheckCastArray3(t *testing.T) {
 
 func TestPushPeekPop(t *testing.T) {
 
-	testutil.UTinit(t)
+	adInitRuntime(t)
 	globals.TraceVerbose = false
 	var ret, thing frames.Operand
 	flagDeepTracing := false
-
-	// Let verbose trace messages go into a pipe that we will never see.
-	// We only care about evaluating the return from pop() in the loop.
-	testutil.UTnewConsole(t)
 
 	// Create frame (fr).
 	fr := frames.CreateFrame(13)
@@ -474,21 +467,14 @@ func TestPushPeekPop(t *testing.T) {
 
 	}
 
-	// Restore console for go test.
-	testutil.UTrestoreConsole(t)
-
 }
 
 func TestEmitTraceData(t *testing.T) {
 
-	testutil.UTinit(t)
+	adInitRuntime(t)
 	globals.TraceVerbose = true
-	var ret interface{}
+	var ret string
 	flagDeepTracing := false
-
-	// Let verbose trace messages go into a pipe that we will never see.
-	// We only care about evaluating the return from pop() in the loop.
-	testutil.UTnewConsole(t)
 
 	// Create frame (fr).
 	fr := frames.CreateFrame(13)
@@ -501,7 +487,7 @@ func TestEmitTraceData(t *testing.T) {
 
 	// Try a nil stack.
 	ret = EmitTraceData(fr)
-	if !strings.Contains(ret.(string), "TOS:  -") {
+	if !strings.Contains(ret, "TOS:  -") {
 		t.Errorf("TestEmitTraceData(nil): Expected \"TOS: -\", got: %v", ret)
 	}
 
@@ -520,7 +506,7 @@ func TestEmitTraceData(t *testing.T) {
 		push(fr, frames.SetOpRef(object.StringObjectFromGoString(rubbish)))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
-		if !strings.Contains(ret.(string), "String: rubbish") {
+		if !strings.Contains(ret, "String: rubbish") {
 			t.Errorf("TestEmitTraceData(rubbish): Loop %d. Expected \"String: rubbish\", got: %v", ix, ret)
 			break
 		}
@@ -566,10 +552,10 @@ func TestEmitTraceData(t *testing.T) {
 		// }
 
 		// objstr42
-		push(fr, objstr42)
+		push(fr, frames.SetOpRef(objstr42))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
-		if !strings.Contains(ret.(string), "String: 42") {
+		if !strings.Contains(ret, "String: 42") {
 			t.Errorf("TestEmitTraceData(objstr42): Loop %d. Expected \"String: 42\", got: %v", ix, ret)
 			break
 		}
@@ -579,10 +565,10 @@ func TestEmitTraceData(t *testing.T) {
 		}
 
 		// float64
-		push(fr, 42.0)
+		push(fr, frames.SetOpDouble(42.0))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
-		if !strings.Contains(ret.(string), "42") {
+		if !strings.Contains(ret, "42") {
 			t.Errorf("TestEmitTraceData(float64): Loop %d. Expected \"42\", got: %v", ix, ret)
 			break
 		}
@@ -591,10 +577,10 @@ func TestEmitTraceData(t *testing.T) {
 		}
 
 		// int64
-		push(fr, int64(42))
+		push(fr, frames.SetOpLong(42))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
-		if !strings.Contains(ret.(string), "42") {
+		if !strings.Contains(ret, "42") {
 			t.Errorf("TestEmitTraceData(int64): Loop %d. Expected \"42\", got: %v", ix, ret)
 			break
 		}
@@ -603,10 +589,10 @@ func TestEmitTraceData(t *testing.T) {
 		}
 
 		// nil
-		push(fr, object.Null)
+		push(fr, frames.SetOpRef(object.Null))
 		ret = EmitTraceData(fr)
 		_ = pop(fr)
-		if !strings.Contains(ret.(string), "<null>") {
+		if !strings.Contains(ret, "<null>") {
 			t.Errorf("TestEmitTraceData(nil): Loop %d. Expected \"<null>\", got: %v", ix, ret)
 			break
 		}
@@ -619,12 +605,14 @@ func TestEmitTraceData(t *testing.T) {
 
 	}
 
-	// Restore console for go test.
-	testutil.UTrestoreConsole(t)
 }
 
 func TestGetSuperclasses(t *testing.T) {
-	testutil.UTinit(t)
+	adInitRuntime(t)
+	classloader.LoadBaseClasses()
+	if err := classloader.LoadClassFromNameOnly("java/math/BigInteger"); err != nil {
+		t.Fatalf("loading BigInteger: %v", err)
+	}
 
 	// Try an invalid index.
 	aryUint32 := getSuperclasses(types.InvalidStringIndex)
@@ -670,7 +658,8 @@ func TestGetSuperclasses(t *testing.T) {
 }
 
 func TestCheckcastNonArrayObject(t *testing.T) {
-	testutil.UTinit(t)
+	adInitRuntime(t)
+	classloader.LoadBaseClasses()
 
 	// Try java/lang/String.
 	className := "java/lang/String"
@@ -689,15 +678,14 @@ func TestCheckcastNonArrayObject(t *testing.T) {
 	// Try aaa/bbb/ccc.
 	className = "aaa/bbb/ccc"
 	obj = object.StringObjectFromGoString(className)
-	testutil.UTnewConsole(t) // Avoid: Attempt to access uninitialized ThrowEx pointer func
 	if checkcastNonArrayObject(obj, className) {
 		t.Errorf("TestCheckcastNonArrayObject: checkcastNonArrayObject(%s) returned true", className)
 	}
-	testutil.UTrestoreConsole(t)
 }
 
 func TestCheckcastArray(t *testing.T) {
-	testutil.UTinit(t)
+	adInitRuntime(t)
+	classloader.LoadBaseClasses()
 
 	// java/lang/String.
 	className := "java/lang/String"
@@ -716,20 +704,18 @@ func TestCheckcastArray(t *testing.T) {
 	// aaa/bbb/ccc.
 	className = "aaa/bbb/ccc"
 	obj = object.StringObjectFromGoString(className)
-	testutil.UTnewConsole(t)
 	if checkcastArray(obj, className) {
 		t.Errorf("TestCheckcastArray: TestCheckcastArray(%s) returned true", className)
 	}
-	testutil.UTrestoreConsole(t)
 
 	// types.InvalidStringIndex
 	obj = object.MakePrimitiveObject("will be replaced", "nonsense", 42)
 	obj.KlassName = types.InvalidStringIndex
-	testutil.UTnewConsole(t) // Avoid: Attempt to access uninitialized ThrowEx pointer func
-	if checkcastArray(obj, className) {
-		t.Errorf("TestCheckcastArray: TestCheckcastArray(%s) returned true", className)
-	}
-	testutil.UTrestoreConsole(t)
+	adCaptureStderr(t, func() {
+		if checkcastArray(obj, className) {
+			t.Errorf("TestCheckcastArray: TestCheckcastArray(%s) returned true", className)
+		}
+	})
 
 	// Setup for primitive array types comparisons.
 	className1 := "[Lmy/long/array;"

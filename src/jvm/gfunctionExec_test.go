@@ -1,5 +1,3 @@
-//go:build ignore
-
 /*
  * Jacobin VM - A Java virtual machine
  * Copyright (c) 2024 by the Jacobin Authors. All rights reserved.
@@ -19,9 +17,11 @@ import (
 	"jacobin/src/frames"
 	"jacobin/src/gfunction"
 	"jacobin/src/globals"
+	"jacobin/src/object"
 	"jacobin/src/opcodes"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
+	"jacobin/src/types"
 	"os"
 	"strings"
 	"testing"
@@ -81,10 +81,12 @@ func TestGfunctionExecValid(t *testing.T) {
 	f.CP = &CP
 	_ = classloader.ResolveCPmethRefs(&CP)
 	// create the opStack
-	for j := 0; j < 10; j++ {
-		f.OpStack = append(f.OpStack, 0)
+	for range 10 {
+		f.OpStack = append(f.OpStack, frames.SetOpLong(0))
 	}
-	f.OpStack[0] = os.Stdout
+	receiver := object.MakeEmptyObject()
+	receiver.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: wout}
+	f.OpStack[0] = frames.SetOpRef(receiver)
 	f.TOS = 0
 
 	fs := frames.CreateFrameStack()
@@ -186,12 +188,14 @@ func TestGfuncINVOKEVIRTUALwith1stringArgtemplate(t *testing.T) {
 	f.Meth = append(f.Meth, 0x01) // Go to method referred to in 0x0001 of the CP
 
 	f.CP = &CP
-	classloader.ResolveCPmethRefs(&CP)
+	_ = classloader.ResolveCPmethRefs(&CP)
 	// create the opStack
-	for j := 0; j < 10; j++ {
-		f.OpStack = append(f.OpStack, 0)
+	for range 10 {
+		f.OpStack = append(f.OpStack, frames.SetOpLong(0))
 	}
-	f.OpStack[0] = os.Stdout
+	receiver := object.MakeEmptyObject()
+	receiver.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: wout}
+	f.OpStack[0] = frames.SetOpRef(receiver)
 	f.TOS = 0
 
 	fs := frames.CreateFrameStack()
