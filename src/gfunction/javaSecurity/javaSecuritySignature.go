@@ -21,6 +21,7 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/types"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -728,7 +729,10 @@ func signatureVerify(params []any) any {
 		)
 	}
 
-	return valid
+	if valid {
+		return types.JavaBoolTrue
+	}
+	return types.JavaBoolFalse
 }
 
 // signatureVerifyRange verifies a signature from a range of bytes
@@ -795,12 +799,7 @@ func isSupportedSignatureAlgorithm(algo string) bool {
 		"SHA256withDSA",
 		"Ed25519",
 	}
-	for _, s := range supported {
-		if s == algo {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(supported, algo)
 }
 
 func getRequiredPrivateKeyType(algo string) string {

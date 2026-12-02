@@ -765,8 +765,15 @@ func PrintlnString(params []any) any {
 // Print an Object's contents
 // "java/io/PrintStream.print(Ljava/lang/Object;)V"
 func PrintObject(params []any) any {
-	// Check for null object.
-	if params[1] == nil || object.IsNull(params[1]) {
+	// Check for object.
+	obj, ok := params[1].(*object.Object)
+	if !ok && params[1] != nil {
+		errMsg := fmt.Sprintf("PrintObject: Expected *object.Object, observed %T", params[1])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	// If object is null, emit "null".
+	if object.IsNull(obj) {
 		writer, ok := getPrintStreamWriter(params[0])
 		if !ok {
 			errMsg := fmt.Sprintf("PrintObject: Expected io.Writer, observed %T", params[0])
@@ -788,8 +795,15 @@ func PrintObject(params []any) any {
 // Println an Object's contents
 // "java/io/PrintStream.println(Ljava/lang/Object;)V"
 func PrintlnObject(params []any) any {
-	// Check for null object.
-	if params[1] == nil || object.IsNull(params[1]) {
+	// Check for object.
+	obj, ok := params[1].(*object.Object)
+	if !ok && params[1] != nil {
+		errMsg := fmt.Sprintf("PrintlnObject: Expected *object.Object, observed %T", params[1])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	// If object is null, emit "null".
+	if object.IsNull(obj) {
 		writer, ok := getPrintStreamWriter(params[0])
 		if !ok {
 			errMsg := fmt.Sprintf("PrintlnObject: Expected io.Writer, observed %T", params[0])

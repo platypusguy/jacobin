@@ -7,6 +7,7 @@
 package javaUtil
 
 import (
+	"container/list"
 	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
@@ -30,12 +31,12 @@ func Load_Util_BitSet() {
 	ghelpers.MethodSignatures["java/util/BitSet.clear()V"] = ghelpers.GMeth{ParamSlots: 0, GFunction: bitsetClearAll}
 	ghelpers.MethodSignatures["java/util/BitSet.clear(I)V"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetClear}
 	ghelpers.MethodSignatures["java/util/BitSet.clear(II)V"] = ghelpers.GMeth{ParamSlots: 2, GFunction: bitsetClearRange}
-	ghelpers.MethodSignatures["java/util/BitSet.clone()Ljava/lang/Object;"] = ghelpers.GMeth{ParamSlots: 0, GFunction: bitsetClone}
+	ghelpers.MethodSignatures["java/util/BitSet.clone()Ljava/lang/Object;"] = ghelpers.GMeth{ParamSlots: 0, GFunction: bitsetClone, NeedsContext: true}
 	ghelpers.MethodSignatures["java/util/BitSet.equals(Ljava/lang/Object;)Z"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetEquals}
 	ghelpers.MethodSignatures["java/util/BitSet.flip(I)V"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetFlip}
 	ghelpers.MethodSignatures["java/util/BitSet.flip(II)V"] = ghelpers.GMeth{ParamSlots: 2, GFunction: bitsetFlipRange}
 	ghelpers.MethodSignatures["java/util/BitSet.get(I)Z"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetGet}
-	ghelpers.MethodSignatures["java/util/BitSet.get(II)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 2, GFunction: bitsetGetRange}
+	ghelpers.MethodSignatures["java/util/BitSet.get(II)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 2, GFunction: bitsetGetRange, NeedsContext: true}
 	ghelpers.MethodSignatures["java/util/BitSet.hashCode()I"] = ghelpers.GMeth{ParamSlots: 0, GFunction: bitsetHashCode}
 	ghelpers.MethodSignatures["java/util/BitSet.intersects(Ljava/util/BitSet;)Z"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetIntersects}
 	ghelpers.MethodSignatures["java/util/BitSet.isEmpty()Z"] = ghelpers.GMeth{ParamSlots: 0, GFunction: bitsetIsEmpty}
@@ -56,8 +57,8 @@ func Load_Util_BitSet() {
 	ghelpers.MethodSignatures["java/util/BitSet.xor(Ljava/util/BitSet;)V"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetXor}
 
 	// Static valueOf methods
-	ghelpers.MethodSignatures["java/util/BitSet.valueOf([B)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetValueOfBytes}
-	ghelpers.MethodSignatures["java/util/BitSet.valueOf([J)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetValueOfLongs}
+	ghelpers.MethodSignatures["java/util/BitSet.valueOf([B)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetValueOfBytes, NeedsContext: true}
+	ghelpers.MethodSignatures["java/util/BitSet.valueOf([J)Ljava/util/BitSet;"] = ghelpers.GMeth{ParamSlots: 1, GFunction: bitsetValueOfLongs, NeedsContext: true}
 
 	// Traps
 	ghelpers.MethodSignatures["java/util/BitSet.stream()Ljava/util/stream/IntStream;"] = ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
@@ -81,6 +82,29 @@ func getBitsFromObject(self *object.Object) ([]uint64, interface{}) {
 
 func setBitsToObject(self *object.Object, bits []uint64) {
 	self.FieldTable[bitsetStorage] = object.Field{Ftype: types.RawGoPointer, Fvalue: bits}
+}
+
+func bitsetCallContext(params []interface{}) (*list.List, interface{}) {
+	if len(params) == 0 {
+		return nil, ghelpers.GetGErrBlk(excNames.InternalError, "BitSet allocation is missing frame context")
+	}
+	frameStack, ok := params[0].(*list.List)
+	if !ok || frameStack == nil {
+		return nil, ghelpers.GetGErrBlk(excNames.InternalError, "BitSet allocation has invalid frame context")
+	}
+	return frameStack, nil
+}
+
+func instantiateBitSet(frameStack *list.List) (*object.Object, interface{}) {
+	newBitSetRaw, err := globals.GetGlobalRef().FuncInstantiateClass("java/util/BitSet", frameStack)
+	if err != nil {
+		return nil, ghelpers.GetGErrBlk(excNames.InternalError, err.Error())
+	}
+	newBitSet, ok := newBitSetRaw.(*object.Object)
+	if !ok || object.IsNull(newBitSet) {
+		return nil, ghelpers.GetGErrBlk(excNames.InternalError, "Could not instantiate java/util/BitSet")
+	}
+	return newBitSet, nil
 }
 
 func bitsetInit(params []interface{}) interface{} {
@@ -424,9 +448,19 @@ func bitsetFlipRange(params []interface{}) interface{} {
 }
 
 func bitsetGetRange(params []interface{}) interface{} {
-	self := params[0].(*object.Object)
-	fromIndex, ok1 := params[1].(int64)
-	toIndex, ok2 := params[2].(int64)
+	frameStack, err := bitsetCallContext(params)
+	if err != nil {
+		return err
+	}
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Missing BitSet range arguments")
+	}
+	self, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(self) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "BitSet is null")
+	}
+	fromIndex, ok1 := params[2].(int64)
+	toIndex, ok2 := params[3].(int64)
 	if !ok1 || !ok2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Invalid indices")
 	}
@@ -434,16 +468,24 @@ func bitsetGetRange(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, fmt.Sprintf("fromIndex: %d, toIndex: %d", fromIndex, toIndex))
 	}
 
-	newBitSetRaw, _ := globals.GetGlobalRef().FuncInstantiateClass("java/util/BitSet", nil)
-	newBitSet := newBitSetRaw.(*object.Object)
+	newBitSet, err := instantiateBitSet(frameStack)
+	if err != nil {
+		return err
+	}
 	bitsetInitWithCapacity([]interface{}{newBitSet, toIndex - fromIndex})
 
 	if fromIndex == toIndex {
 		return newBitSet
 	}
 
-	bits, _ := getBitsFromObject(self)
-	newBits, _ := getBitsFromObject(newBitSet)
+	bits, err := getBitsFromObject(self)
+	if err != nil {
+		return err
+	}
+	newBits, err := getBitsFromObject(newBitSet)
+	if err != nil {
+		return err
+	}
 
 	for i := fromIndex; i < toIndex; i++ {
 		wordIdx := i / 64
@@ -697,10 +739,25 @@ func bitsetEquals(params []interface{}) interface{} {
 }
 
 func bitsetClone(params []interface{}) interface{} {
-	self := params[0].(*object.Object)
-	bitsData, _ := getBitsFromObject(self)
-	newBitSetRaw, _ := globals.GetGlobalRef().FuncInstantiateClass("java/util/BitSet", nil)
-	newBitSet := newBitSetRaw.(*object.Object)
+	frameStack, err := bitsetCallContext(params)
+	if err != nil {
+		return err
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Missing BitSet to clone")
+	}
+	self, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(self) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "BitSet is null")
+	}
+	bitsData, err := getBitsFromObject(self)
+	if err != nil {
+		return err
+	}
+	newBitSet, err := instantiateBitSet(frameStack)
+	if err != nil {
+		return err
+	}
 	newBits := make([]uint64, len(bitsData))
 	copy(newBits, bitsData)
 	setBitsToObject(newBitSet, newBits)
@@ -709,7 +766,10 @@ func bitsetClone(params []interface{}) interface{} {
 
 func bitsetToString(params []interface{}) interface{} {
 	self := params[0].(*object.Object)
-	bits, _ := getBitsFromObject(self)
+	bits, err := getBitsFromObject(self)
+	if err != nil {
+		return err
+	}
 	var sb strings.Builder
 	sb.WriteString("{")
 	first := true
@@ -728,12 +788,15 @@ func bitsetToString(params []interface{}) interface{} {
 		}
 	}
 	sb.WriteString("}")
-	return sb.String()
+	return object.StringObjectFromGoString(sb.String())
 }
 
 func bitsetToByteArray(params []interface{}) interface{} {
 	self := params[0].(*object.Object)
-	bitsData, _ := getBitsFromObject(self)
+	bitsData, err := getBitsFromObject(self)
+	if err != nil {
+		return err
+	}
 	// Find last non-zero word
 	lastWord := -1
 	for i := len(bitsData) - 1; i >= 0; i-- {
@@ -743,7 +806,7 @@ func bitsetToByteArray(params []interface{}) interface{} {
 		}
 	}
 	if lastWord == -1 {
-		return make([]types.JavaByte, 0)
+		return object.MakePrimitiveObject(types.JavaByteArray, types.JavaByteArray, make([]types.JavaByte, 0))
 	}
 
 	nbytes := lastWord*8 + (64-bits.LeadingZeros64(bitsData[lastWord])+7)/8
@@ -751,12 +814,15 @@ func bitsetToByteArray(params []interface{}) interface{} {
 	for i := range nbytes {
 		res[i] = types.JavaByte(bitsData[i/8] >> (8 * (i % 8)))
 	}
-	return res
+	return object.MakePrimitiveObject(types.JavaByteArray, types.JavaByteArray, res)
 }
 
 func bitsetToLongArray(params []interface{}) interface{} {
 	self := params[0].(*object.Object)
-	bits, _ := getBitsFromObject(self)
+	bits, err := getBitsFromObject(self)
+	if err != nil {
+		return err
+	}
 	// Trim trailing zeros
 	lastWord := -1
 	for i := len(bits) - 1; i >= 0; i-- {
@@ -766,18 +832,29 @@ func bitsetToLongArray(params []interface{}) interface{} {
 		}
 	}
 	if lastWord == -1 {
-		return make([]int64, 0)
+		return object.MakePrimitiveObject(types.LongArray, types.LongArray, make([]int64, 0))
 	}
 	res := make([]int64, lastWord+1)
 	for i := range lastWord + 1 {
 		res[i] = int64(bits[i])
 	}
-	return res
+	return object.MakePrimitiveObject(types.LongArray, types.LongArray, res)
 }
 
 func bitsetValueOfBytes(params []interface{}) interface{} {
+	frameStack, err := bitsetCallContext(params)
+	if err != nil {
+		return err
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "valueOf(byte[]) received null")
+	}
+	input := params[1]
+	if object.IsNull(input) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "valueOf(byte[]) received null")
+	}
 	var bytes []types.JavaByte
-	if obj, ok := params[0].(*object.Object); ok {
+	if obj, ok := input.(*object.Object); ok {
 		if fld, ok := obj.FieldTable["value"]; ok {
 			if b, ok := fld.Fvalue.([]types.JavaByte); ok {
 				bytes = b
@@ -788,9 +865,9 @@ func bitsetValueOfBytes(params []interface{}) interface{} {
 				}
 			}
 		}
-	} else if b, ok := params[0].([]types.JavaByte); ok {
+	} else if b, ok := input.([]types.JavaByte); ok {
 		bytes = b
-	} else if b, ok := params[0].([]byte); ok {
+	} else if b, ok := input.([]byte); ok {
 		bytes = make([]types.JavaByte, len(b))
 		for i, v := range b {
 			bytes[i] = types.JavaByte(v)
@@ -807,21 +884,34 @@ func bitsetValueOfBytes(params []interface{}) interface{} {
 		bitsData[i/8] |= uint64(uint8(b)) << (8 * (i % 8))
 	}
 
-	newBitSetRaw, _ := globals.GetGlobalRef().FuncInstantiateClass("java/util/BitSet", nil)
-	newBitSet := newBitSetRaw.(*object.Object)
+	newBitSet, err := instantiateBitSet(frameStack)
+	if err != nil {
+		return err
+	}
 	setBitsToObject(newBitSet, bitsData)
 	return newBitSet
 }
 
 func bitsetValueOfLongs(params []interface{}) interface{} {
+	frameStack, err := bitsetCallContext(params)
+	if err != nil {
+		return err
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "valueOf(long[]) received null")
+	}
+	input := params[1]
+	if object.IsNull(input) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "valueOf(long[]) received null")
+	}
 	var longs []int64
-	if obj, ok := params[0].(*object.Object); ok {
+	if obj, ok := input.(*object.Object); ok {
 		if fld, ok := obj.FieldTable["value"]; ok {
 			if l, ok := fld.Fvalue.([]int64); ok {
 				longs = l
 			}
 		}
-	} else if l, ok := params[0].([]int64); ok {
+	} else if l, ok := input.([]int64); ok {
 		longs = l
 	}
 
@@ -833,8 +923,10 @@ func bitsetValueOfLongs(params []interface{}) interface{} {
 	for i, l := range longs {
 		bitsData[i] = uint64(l)
 	}
-	newBitSetRaw, _ := globals.GetGlobalRef().FuncInstantiateClass("java/util/BitSet", nil)
-	newBitSet := newBitSetRaw.(*object.Object)
+	newBitSet, err := instantiateBitSet(frameStack)
+	if err != nil {
+		return err
+	}
 	setBitsToObject(newBitSet, bitsData)
 	return newBitSet
 }

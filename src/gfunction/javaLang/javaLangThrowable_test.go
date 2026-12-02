@@ -7,9 +7,13 @@
 package javaLang
 
 import (
+	"bytes"
 	"container/list"
 	"jacobin/src/classloader"
+	"jacobin/src/excNames"
 	"jacobin/src/frames"
+	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/gfunction/javaIo"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/statics"
@@ -19,6 +23,79 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestThrowablePrintStackTraceJavaStreams(t *testing.T) {
+	globals.InitGlobals("test")
+	javaIo.Load_Io_PrintStream()
+	name := "java/lang/Throwable"
+	throwable := object.MakeEmptyObjectWithClassName(&name)
+	throwable.FieldTable["detailMessage"] = object.Field{Fvalue: object.StringObjectFromGoString("boom")}
+	for _, tc := range []struct {
+		name  string
+		print func([]interface{}) interface{}
+	}{
+		{"PrintStream", printStackTraceToPrintStream},
+		{"PrintWriter", printStackTraceToPrintWriter},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			sink := &object.Object{FieldTable: map[string]object.Field{"value": {Fvalue: &output}}}
+			stream := &object.Object{FieldTable: map[string]object.Field{"out": {Fvalue: sink}}}
+			if result := tc.print([]interface{}{throwable, stream}); result != nil {
+				t.Fatalf("unexpected result: %v", result)
+			}
+			if got := output.String(); got != "java/lang/Throwable: boom\n" {
+				t.Errorf("unexpected output: %q", got)
+			}
+		})
+	}
+}
+
+func TestThrowablePrintStackTraceInvalidDestination(t *testing.T) {
+	globals.InitGlobals("test")
+	javaIo.Load_Io_PrintStream()
+	name := "java/lang/Throwable"
+	throwable := object.MakeEmptyObjectWithClassName(&name)
+	for _, print := range []func([]interface{}) interface{}{printStackTraceToPrintStream, printStackTraceToPrintWriter} {
+		for _, destination := range []interface{}{nil, object.Null} {
+			result := print([]interface{}{throwable, destination})
+			if err, ok := result.(*ghelpers.GErrBlk); !ok || err.ExceptionType != excNames.NullPointerException {
+				t.Errorf("expected NullPointerException, got %#v", result)
+			}
+		}
+		result := print([]interface{}{throwable, &object.Object{}})
+		if _, ok := result.(*ghelpers.GErrBlk); !ok {
+			t.Errorf("expected error for unsupported destination, got %#v", result)
+		}
+	}
+}
+
+func TestThrowablePrintStackTraceByteArrayStream(t *testing.T) {
+	globals.InitGlobals("test")
+	javaIo.Load_Io_PrintStream()
+	name := "java/lang/Throwable"
+	throwable := object.MakeEmptyObjectWithClassName(&name)
+	element := &object.Object{FieldTable: map[string]object.Field{
+		"declaringClass": {Fvalue: "Example"},
+		"methodName":     {Fvalue: "main"},
+		"fileName":       {Fvalue: "Example.java"},
+		"sourceLine":     {Fvalue: "12"},
+	}}
+	throwable.FieldTable["stackTrace"] = object.Field{Fvalue: &object.Object{FieldTable: map[string]object.Field{
+		"value": {Fvalue: []*object.Object{element}},
+	}}}
+	sinkName := "java/io/ByteArrayOutputStream"
+	sink := object.MakeEmptyObjectWithClassName(&sinkName)
+	javaIo.ByteArrayOutputStreamInit([]interface{}{sink})
+	stream := &object.Object{FieldTable: map[string]object.Field{"out": {Fvalue: sink}}}
+	if result := printStackTraceToPrintStream([]interface{}{throwable, stream}); result != nil {
+		t.Fatalf("unexpected result: %v", result)
+	}
+	got := object.GoStringFromStringObject(javaIo.ByteArrayOutputStreamToString([]interface{}{sink}).(*object.Object))
+	if got != "java/lang/Throwable\n\tat Example.main(Example.java:12)\n" {
+		t.Errorf("unexpected output: %q", got)
+	}
+}
 
 func TestJavaLangThrowableClinit(t *testing.T) {
 	statics.Statics = make(map[string]statics.Static)

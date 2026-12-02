@@ -113,6 +113,9 @@ func locateExceptionFrame(f *frames.Frame, excName string, pc int) (*frames.Fram
 		// per https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.7.3
 		// the StartPC value is inclusive, the EndPC value is exclusive
 		if pc >= entry.StartPc && pc < entry.EndPc {
+			if entry.CatchType == 0 {
+				return f, entry.HandlerPc
+			}
 			// found a handler, now check that it's for the right exception
 			CP := f.CP.(*classloader.CPool)
 			catchName :=

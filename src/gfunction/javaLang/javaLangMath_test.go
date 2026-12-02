@@ -1,12 +1,28 @@
 package javaLang
 
 import (
+	"jacobin/src/classloader"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/globals"
 	"math"
 	"math/big"
 	"testing"
 )
+
+func TestMath_Clinit(t *testing.T) {
+	globals.InitGlobals("test")
+	classloader.InitMethodArea()
+	classloader.MethAreaInsert("java/lang/Math", &classloader.Klass{Data: &classloader.ClData{Name: "java/lang/Math"}})
+	Load_Lang_Math()
+	init := ghelpers.MethodSignatures["java/lang/Math.<clinit>()V"]
+	if init.ParamSlots != 0 || init.GFunction == nil {
+		t.Fatal("invalid Math initializer registration")
+	}
+	if result := init.GFunction(nil); result != nil {
+		t.Fatalf("void Math initializer returned %T: %v", result, result)
+	}
+}
 
 func TestMath_Abs(t *testing.T) {
 	if got := absFloat64([]interface{}{float64(-3.5)}).(float64); got != 3.5 {

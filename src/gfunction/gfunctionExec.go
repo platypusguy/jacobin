@@ -176,6 +176,16 @@ func RunGfunction(mt classloader.MTentry, fs *list.List,
 	switch expectedCat {
 	case frames.OpBool:
 		return frames.SetOpBool(retAny.(int64))
+	case frames.OpByte:
+		switch v := retAny.(type) {
+		case int64:
+			return frames.SetOpByte(int8(v))
+		case int8:
+			return frames.SetOpByte(v)
+		default:
+			errMsg := mkGErrMsg(fr, mt, threadName, fmt.Sprintf("byte return has unexpected Go type %T", retAny))
+			return errors.New(errMsg)
+		}
 	case frames.OpChar: // char
 		ch := uint16(retAny.(int64))
 		return frames.SetOpChar(ch)

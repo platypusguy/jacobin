@@ -411,6 +411,47 @@ func TestPrintStreamPrintObjectNull(t *testing.T) {
 	}
 }
 
+func TestPrintStreamObjectArguments(t *testing.T) {
+	globals.InitGlobals("test")
+	for _, method := range []struct {
+		name string
+		fn   func([]any) any
+		want string
+	}{
+		{"print", PrintObject, "null"},
+		{"println", PrintlnObject, "null\n"},
+	} {
+		t.Run(method.name, func(t *testing.T) {
+			for _, arg := range []struct {
+				name  string
+				value any
+			}{{"untyped nil", nil}, {"typed null", object.Null}} {
+				t.Run(arg.name, func(t *testing.T) {
+					buf := new(bytes.Buffer)
+					if got := method.fn([]any{printStreamReceiver(buf), arg.value}); got != nil {
+						t.Fatalf("null returned error: %v", got)
+					}
+					if got := buf.String(); got != method.want {
+						t.Fatalf("output = %q, want %q", got, method.want)
+					}
+					got := method.fn([]any{"bad writer", arg.value})
+					err, ok := got.(*ghelpers.GErrBlk)
+					if !ok || err.ExceptionType != excNames.IllegalArgumentException {
+						t.Fatalf("null with invalid writer returned %v, want IllegalArgumentException", got)
+					}
+				})
+			}
+			for _, arg := range []any{int64(0), "not an object"} {
+				got := method.fn([]any{printStreamReceiver(new(bytes.Buffer)), arg})
+				err, ok := got.(*ghelpers.GErrBlk)
+				if !ok || err.ExceptionType != excNames.IllegalArgumentException {
+					t.Errorf("invalid argument %T: got %v, want IllegalArgumentException", arg, got)
+				}
+			}
+		})
+	}
+}
+
 func TestPrintStreamErrorCases(t *testing.T) {
 	invalidWriter := "not-a-writer"
 	obj := makeStringObject("test")

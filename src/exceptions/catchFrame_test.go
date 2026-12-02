@@ -120,6 +120,21 @@ func TestLocateExceptionFrame_PcOutsideRange(t *testing.T) {
 	}
 }
 
+func TestLocateExceptionFrame_CatchAll(t *testing.T) {
+	globals.InitGlobals("test")
+	cp := buildCPwithClassRef("java/lang/Exception")
+	registerJavaMethod("com/test/CatchAll.method()V", cp, []classloader.CodeException{{StartPc: 5, EndPc: 10, HandlerPc: 42, CatchType: 0}})
+	f := makeFrame("com/test/CatchAll", "method", "()V", cp)
+	for _, pos := range []int{5, 9} {
+		if fr, pc := locateExceptionFrame(f, "java/lang/Error", pos); fr != f || pc != 42 {
+			t.Errorf("pc %d: got frame %v handler %d", pos, fr, pc)
+		}
+	}
+	if fr, pc := locateExceptionFrame(f, "java/lang/Error", 10); fr != nil || pc != -1 {
+		t.Errorf("end pc: got frame %v handler %d", fr, pc)
+	}
+}
+
 func TestLocateExceptionFrame_DirectMatch(t *testing.T) {
 	globals.InitGlobals("test")
 	cp := buildCPwithClassRef("java/lang/ArithmeticException")
