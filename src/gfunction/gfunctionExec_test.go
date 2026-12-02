@@ -15,6 +15,9 @@ import (
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
+	"math"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -142,6 +145,101 @@ func TestRunGfunction_ByteReturn(t *testing.T) {
 				t.Fatalf("RunGfunction returned %v (%T), want %v", got, got, want)
 			}
 		})
+	}
+}
+
+func TestRunGfunction_ReturnCategories(t *testing.T) {
+	globals.InitGlobals("test")
+	fs := makeFrameStack()
+	ref := object.StringObjectFromGoString("return value")
+	var nullRef *object.Object
+	tests := []struct {
+		name, descriptor string
+		value            any
+		want             frames.Operand
+	}{
+		{"boolean false", "()Z", int64(0), frames.SetOpBool(0)},
+		{"boolean true", "()Z", int64(1), frames.SetOpBool(1)},
+		{"byte int8", "()B", int8(-128), frames.SetOpByte(-128)},
+		{"char wrap negative", "()C", int64(-1), frames.SetOpChar(65535)},
+		{"char wrap positive", "()C", int64(65536), frames.SetOpChar(0)},
+		{"short wrap positive", "()S", int64(32768), frames.SetOpShort(-32768)},
+		{"short wrap negative", "()S", int64(-32769), frames.SetOpShort(32767)},
+		{"int wrap positive", "()I", int64(2147483648), frames.SetOpInt(-2147483648)},
+		{"int wrap negative", "()I", int64(-2147483649), frames.SetOpInt(2147483647)},
+		{"long minimum", "()J", int64(math.MinInt64), frames.SetOpLong(math.MinInt64)},
+		{"long maximum", "()J", int64(math.MaxInt64), frames.SetOpLong(math.MaxInt64)},
+		{"float rounding", "()F", float64(16777217), frames.SetOpFloat(16777216)},
+		{"double", "()D", float64(-1.25), frames.SetOpDouble(-1.25)},
+		{"object", "()Ljava/lang/String;", ref, frames.SetOpRef(ref)},
+		{"array", "()[I", ref, frames.SetOpRef(ref)},
+		{"null reference", "()Ljava/lang/Object;", nullRef, frames.SetOpRef(nil)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mt := classloader.MTentry{
+				Meth:     ghelpers.GMeth{GFunction: func([]interface{}) interface{} { return tt.value }},
+				MethType: object.StringPoolIndexFromGoString(tt.descriptor),
+			}
+			if got := RunGfunction(mt, fs, nil, false, false); got != tt.want {
+				t.Fatalf("got %v (%T), want %v", got, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRunGfunction_InvalidReturns(t *testing.T) {
+	globals.InitGlobals("test")
+	fs := makeFrameStack()
+	tests := []struct {
+		name, descriptor string
+		value            any
+		message          string
+	}{
+		{"missing parenthesis", "(I", int64(1), `FQN missing ")"`},
+		{"missing return type", "()", int64(1), `FQN specifies no return value after ")"`},
+		{"nil primitive", "()I", nil, "nil return value from G function contradicts FQN"},
+		{"nil reference", "()Ljava/lang/Object;", nil, "nil return value from G function contradicts FQN"},
+		{"non-nil void", "()V", int64(0), "non-nil return value from G function contradicts FQN"},
+		{"invalid category", "()X", int64(0), "illegal expected return value spec in FQN"},
+		{"invalid byte type", "()B", int32(1), "byte return has unexpected Go type int32"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mt := classloader.MTentry{
+				Meth:      ghelpers.GMeth{GFunction: func([]interface{}) interface{} { return tt.value }},
+				MethClass: object.StringPoolIndexFromGoString("Test"),
+				MethName:  object.StringPoolIndexFromGoString("method"),
+				MethType:  object.StringPoolIndexFromGoString(tt.descriptor),
+			}
+			got := RunGfunction(mt, fs, nil, false, false)
+			err, ok := got.(error)
+			if !ok || !strings.Contains(err.Error(), tt.message) || !strings.Contains(err.Error(), "Test.method"+tt.descriptor) {
+				t.Fatalf("got %v (%T), want error containing %q and method name", got, got, tt.message)
+			}
+		})
+	}
+}
+
+func TestRunGfunction_MixedOperandConversion(t *testing.T) {
+	globals.InitGlobals("test")
+	fs := makeFrameStack()
+	ref := object.StringObjectFromGoString("argument")
+	operands := []frames.Operand{frames.SetOpLong(math.MinInt64), frames.SetOpFloat(1.5), frames.SetOpDouble(-2.25), frames.SetOpRef(ref), frames.SetOpRef(nil)}
+	want := []interface{}{(*object.Object)(nil), ref, float64(-2.25), float64(1.5), int64(math.MinInt64)}
+	called := false
+	mt := classloader.MTentry{
+		Meth: ghelpers.GMeth{GFunction: func(in []interface{}) interface{} {
+			called = true
+			if !reflect.DeepEqual(in, want) {
+				t.Errorf("arguments = %#v, want %#v", in, want)
+			}
+			return nil
+		}},
+		MethType: object.StringPoolIndexFromGoString("()V"),
+	}
+	if got := RunGfunction(mt, fs, &operands, true, false); got != nil || !called {
+		t.Fatalf("got %v, called = %t; want nil and called", got, called)
 	}
 }
 

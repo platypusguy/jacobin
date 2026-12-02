@@ -19,55 +19,10 @@ func GetPrintStreamWriter(arg any) (io.Writer, bool) {
 	return ResolveWriter(arg, 0)
 }
 
-const maxWrapDepth = 8 // guards against a wrapper cycle
+const maxWrapDepth = ghelpers.MaxStreamWrapDepth // guards against a wrapper cycle
 
 func ResolveWriter(arg any, depth int) (io.Writer, bool) {
-	if depth > maxWrapDepth || arg == nil {
-		return nil, false
-	}
-	obj, ok := arg.(*object.Object)
-	if !ok || object.IsNull(obj) {
-		return nil, false
-	}
-
-	// 1. Go writer stored directly (System.out, System.err, file streams, test pipes).
-	for _, name := range []string{"value", ghelpers.FileHandle} {
-		if fld, ok := obj.FieldTable[name]; ok && fld.Fvalue != nil {
-			if writer, ok := fld.Fvalue.(io.Writer); ok {
-				return writer, true
-			}
-		}
-	}
-
-	// 2. ByteArrayOutputStream. Its <init> must create buf and count;
-	//    nothing is created lazily here.
-	if isByteArrayOutputStream(obj) {
-		_, hasBuf := obj.FieldTable["buf"]
-		_, hasCount := obj.FieldTable["count"]
-		if hasBuf && hasCount {
-			return &byteArrayOutputStreamWriter{obj: obj}, true
-		}
-		return nil, false // BAOS that was never initialized
-	}
-
-	// 3. PrintStream(OutputStream): follow the wrapped stream.
-	if fld, ok := obj.FieldTable["value"]; ok && fld.Fvalue != nil {
-		return ResolveWriter(fld.Fvalue, depth+1)
-	}
-	if fld, ok := obj.FieldTable["out"]; ok && fld.Fvalue != nil {
-		return ResolveWriter(fld.Fvalue, depth+1)
-	}
-
-	return nil, false
-}
-
-// Class-name check; swap in your superclassChain helper if user subclasses
-// of ByteArrayOutputStream must work.
-func isByteArrayOutputStream(obj *object.Object) bool {
-	if obj.KlassName == 0 || obj.KlassName == types.InvalidStringIndex {
-		return false
-	}
-	return object.GoStringFromStringPoolIndex(obj.KlassName) == "java/io/ByteArrayOutputStream"
+	return ghelpers.ResolveStreamWriter(arg, depth, false)
 }
 
 // "java/io/PrintStream.println(Ljava/lang/String;)V"

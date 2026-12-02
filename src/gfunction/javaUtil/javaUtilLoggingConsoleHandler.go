@@ -8,9 +8,9 @@ package javaUtil
 
 import (
 	"fmt"
+	"io"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
-	"jacobin/src/gfunction/javaIo"
 	"jacobin/src/object"
 	"jacobin/src/statics"
 	"jacobin/src/types"
@@ -81,8 +81,7 @@ func loggingConsoleHandlerInit(params []interface{}) interface{} {
 // "java/util/logging/ConsoleHandler.close()V"
 // Flushes System.err, since that is the stream this Handler publishes to.
 func loggingConsoleHandlerClose([]interface{}) interface{} {
-	stderrObj := statics.GetStaticValue("java/lang/System", "err").(*object.Object)
-	stderr, ok := javaIo.ResolveWriter(stderrObj, 0)
+	stderr, ok := loggingConsoleHandlerWriter()
 	if !ok {
 		errMsg := "loggingConsoleHandlerClose: java/lang/System.err could not be resolved"
 		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
@@ -91,6 +90,10 @@ func loggingConsoleHandlerClose([]interface{}) interface{} {
 		_ = f.Flush()
 	}
 	return nil
+}
+
+func loggingConsoleHandlerWriter() (io.Writer, bool) {
+	return ghelpers.ResolveStreamWriter(statics.GetStaticValue("java/lang/System", "err"), 0, true)
 }
 
 // "java/util/logging/ConsoleHandler.publish(Ljava/util/logging/LogRecord;)V"
@@ -123,10 +126,9 @@ func loggingConsoleHandlerPublish(params []interface{}) interface{} {
 		return nil
 	}
 
-	stderrObj := statics.GetStaticValue("java/lang/System", "err").(*object.Object)
-	stderr, ok := javaIo.ResolveWriter(stderrObj, 0)
+	stderr, ok := loggingConsoleHandlerWriter()
 	if !ok {
-		errMsg := "loggingConsoleHandlerClose: java/lang/System.err could not be resolved"
+		errMsg := "loggingConsoleHandlerPublish: java/lang/System.err could not be resolved"
 		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
 	}
 	_, err := fmt.Fprint(stderr, msg)
