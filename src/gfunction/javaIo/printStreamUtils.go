@@ -9,19 +9,19 @@ import (
 	"jacobin/src/types"
 )
 
-// getPrintStreamWriter - Resolve any byte-sink object to an io.Writer.
+// GetPrintStreamWriter - Resolve any byte-sink object to an io.Writer.
 // Accepts: an object with a Go writer in its FileHandle field (System.out/err,
 // file-backed streams), a ByteArrayOutputStream, or a PrintStream wrapping
 // another OutputStream (JDK's FilterOutputStream.out field).
 // Input: arg - the receiver object (PrintStream, etc.) passed via the interpreter.
 // Returns: io.Writer (nil on failure), bool (true on success).
-func getPrintStreamWriter(arg any) (io.Writer, bool) {
-	return resolveWriter(arg, 0)
+func GetPrintStreamWriter(arg any) (io.Writer, bool) {
+	return ResolveWriter(arg, 0)
 }
 
 const maxWrapDepth = 8 // guards against a wrapper cycle
 
-func resolveWriter(arg any, depth int) (io.Writer, bool) {
+func ResolveWriter(arg any, depth int) (io.Writer, bool) {
 	if depth > maxWrapDepth || arg == nil {
 		return nil, false
 	}
@@ -52,10 +52,10 @@ func resolveWriter(arg any, depth int) (io.Writer, bool) {
 
 	// 3. PrintStream(OutputStream): follow the wrapped stream.
 	if fld, ok := obj.FieldTable["value"]; ok && fld.Fvalue != nil {
-		return resolveWriter(fld.Fvalue, depth+1)
+		return ResolveWriter(fld.Fvalue, depth+1)
 	}
 	if fld, ok := obj.FieldTable["out"]; ok && fld.Fvalue != nil {
-		return resolveWriter(fld.Fvalue, depth+1)
+		return ResolveWriter(fld.Fvalue, depth+1)
 	}
 
 	return nil, false
@@ -72,7 +72,7 @@ func isByteArrayOutputStream(obj *object.Object) bool {
 
 // "java/io/PrintStream.println(Ljava/lang/String;)V"
 func _printString(params []any, newLine bool) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("_printString: Expected io.Writer, observed param count: %d, type: %T, value: %v",
 			len(params), params[0], params[0])
@@ -130,7 +130,7 @@ func _printString(params []any, newLine bool) any {
 
 // Called by PrintObject and PrintlnObject
 func _printObject(params []any, newLine bool) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("_printObject: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -173,7 +173,7 @@ func _printObject(params []any, newLine bool) any {
 
 // Print a linked list like this: [A, B, C]
 func _printLinkedList(params []any, newLine bool) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("_printLinkedList: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)

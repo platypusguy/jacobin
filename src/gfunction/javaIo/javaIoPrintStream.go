@@ -488,7 +488,7 @@ func initPrintStreamString(params []any) any {
 
 // "java/io/PrintStream.flush()V"
 func PrintFlush(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintFlush: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -504,7 +504,7 @@ func PrintFlush(params []any) any {
 // java/io/PrintStream.write([B)V
 // java/io/PrintStream.write([BII)V
 func printstreamWriteFromByteArray(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("java/io/PrintStream.write: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -547,7 +547,7 @@ func printstreamWriteFromByteArray(params []any) any {
 // PrintlnV = java/io/Prinstream.println() -- println() prints a newline (V = void)
 // "java/io/PrintStream.println()V"
 func PrintlnV(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnV: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -558,7 +558,7 @@ func PrintlnV(params []any) any {
 
 // "java/io/PrintStream.println(C)V"
 func PrintlnChar(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnChar: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -572,7 +572,7 @@ func PrintlnChar(params []any) any {
 // "java/io/PrintStream.println(I)V"
 // "java/io/PrintStream.println(S)V"
 func PrintlnBIS(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnBIS: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -587,7 +587,7 @@ func PrintlnBIS(params []any) any {
 
 // "java/io/PrintStream.println(Z)V"
 func PrintlnBoolean(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnBoolean: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -605,7 +605,7 @@ func PrintlnBoolean(params []any) any {
 
 // "java/io/PrintStream.println(J)V"
 func PrintlnLong(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnLong: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -617,7 +617,7 @@ func PrintlnLong(params []any) any {
 
 // PrintlnDouble = java/io/Prinstream.print(double)
 func PrintlnDouble(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnDouble: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -629,7 +629,7 @@ func PrintlnDouble(params []any) any {
 
 // PrintlnFloat = java/io/Prinstream.print(float)
 func PrintlnFloat(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintlnFloat: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -641,7 +641,7 @@ func PrintlnFloat(params []any) any {
 
 // "java/io/PrintStream.print(C)V"
 func PrintChar(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintChar: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -655,7 +655,7 @@ func PrintChar(params []any) any {
 // "java/io/PrintStream.print(I)V"
 // "java/io/PrintStream.print(S)V"
 func PrintBIS(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintBIS: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -671,7 +671,7 @@ func PrintBIS(params []any) any {
 // PrintBoolean = java/io/Prinstream.print(boolean)
 // "java/io/PrintStream.print(Z)V"
 func PrintBoolean(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintBoolean: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -691,7 +691,7 @@ func PrintBoolean(params []any) any {
 // Long in Java are 64-bit ints, so we just duplicated the logic for println(int)
 // "java/io/PrintStream.print(J)V"
 func PrintLong(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintLong: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -703,7 +703,7 @@ func PrintLong(params []any) any {
 
 // PrintDouble = java/io/Prinstream.print(double)
 func PrintDouble(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintDouble: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -715,7 +715,7 @@ func PrintDouble(params []any) any {
 
 // PrintFloat = java/io/Prinstream.print(float)
 func PrintFloat(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("PrintFloat: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -728,7 +728,7 @@ func PrintFloat(params []any) any {
 // Printf -- handle the variable args and then call golang's own printf function
 // "java/io/PrintStream.printf(Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;"
 func Printf(params []any) any {
-	writer, ok := getPrintStreamWriter(params[0])
+	writer, ok := GetPrintStreamWriter(params[0])
 	if !ok {
 		errMsg := fmt.Sprintf("Printf: Expected io.Writer, observed %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -774,7 +774,7 @@ func PrintObject(params []any) any {
 
 	// If object is null, emit "null".
 	if object.IsNull(obj) {
-		writer, ok := getPrintStreamWriter(params[0])
+		writer, ok := GetPrintStreamWriter(params[0])
 		if !ok {
 			errMsg := fmt.Sprintf("PrintObject: Expected io.Writer, observed %T", params[0])
 			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
@@ -804,7 +804,7 @@ func PrintlnObject(params []any) any {
 
 	// If object is null, emit "null".
 	if object.IsNull(obj) {
-		writer, ok := getPrintStreamWriter(params[0])
+		writer, ok := GetPrintStreamWriter(params[0])
 		if !ok {
 			errMsg := fmt.Sprintf("PrintlnObject: Expected io.Writer, observed %T", params[0])
 			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)

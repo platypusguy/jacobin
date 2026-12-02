@@ -16,7 +16,7 @@ func TestResolvePrintStreamWriter(t *testing.T) {
 	for _, field := range []string{"value", ghelpers.FileHandle} {
 		t.Run(field, func(t *testing.T) {
 			stream := object.MakeOneFieldObject(types.ClassNamePrintStream, field, types.Ref, buf)
-			writer, ok := getPrintStreamWriter(stream)
+			writer, ok := GetPrintStreamWriter(stream)
 			if !ok || writer != buf {
 				t.Fatalf("writer = %v, %v; want buffer", writer, ok)
 			}
@@ -24,7 +24,7 @@ func TestResolvePrintStreamWriter(t *testing.T) {
 	}
 	stream := object.MakeEmptyObjectWithClassName(&types.ClassNamePrintStream)
 	stream.FieldTable["out"] = object.Field{Ftype: types.Ref, Fvalue: stream}
-	if _, ok := getPrintStreamWriter(stream); ok {
+	if _, ok := GetPrintStreamWriter(stream); ok {
 		t.Fatal("cyclic stream resolved to a writer")
 	}
 }
@@ -36,7 +36,7 @@ func TestResolvePrintStreamWriterWrappers(t *testing.T) {
 	for _, field := range []string{"value", "out"} {
 		t.Run(field, func(t *testing.T) {
 			wrapped := object.MakeOneFieldObject(types.ClassNamePrintStream, field, types.Ref, leaf)
-			writer, ok := getPrintStreamWriter(wrapped)
+			writer, ok := GetPrintStreamWriter(wrapped)
 			if !ok || writer != buf {
 				t.Fatalf("writer = %v, %v; want buffer", writer, ok)
 			}
@@ -47,11 +47,11 @@ func TestResolvePrintStreamWriterWrappers(t *testing.T) {
 	for i := 0; i < maxWrapDepth; i++ {
 		wrapped = object.MakeOneFieldObject(types.ClassNamePrintStream, "out", types.Ref, wrapped)
 	}
-	if writer, ok := getPrintStreamWriter(wrapped); !ok || writer != buf {
+	if writer, ok := GetPrintStreamWriter(wrapped); !ok || writer != buf {
 		t.Fatalf("writer at maximum depth = %v, %v; want buffer", writer, ok)
 	}
 	wrapped = object.MakeOneFieldObject(types.ClassNamePrintStream, "out", types.Ref, wrapped)
-	if writer, ok := getPrintStreamWriter(wrapped); ok || writer != nil {
+	if writer, ok := GetPrintStreamWriter(wrapped); ok || writer != nil {
 		t.Fatalf("writer beyond maximum depth = %v, %v; want nil, false", writer, ok)
 	}
 }
@@ -70,7 +70,7 @@ func TestResolvePrintStreamWriterInvalid(t *testing.T) {
 		{"invalid field", object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.Ref, 42)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if writer, ok := getPrintStreamWriter(tc.arg); ok || writer != nil {
+			if writer, ok := GetPrintStreamWriter(tc.arg); ok || writer != nil {
 				t.Fatalf("writer = %v, %v; want nil, false", writer, ok)
 			}
 		})
@@ -81,15 +81,15 @@ func TestResolveByteArrayOutputStreamWriter(t *testing.T) {
 	globals.InitGlobals("test")
 	class := "java/io/ByteArrayOutputStream"
 	stream := object.MakeEmptyObjectWithClassName(&class)
-	if writer, ok := getPrintStreamWriter(stream); ok || writer != nil {
+	if writer, ok := GetPrintStreamWriter(stream); ok || writer != nil {
 		t.Fatalf("uninitialized writer = %v, %v; want nil, false", writer, ok)
 	}
 	stream.FieldTable["buf"] = object.Field{Ftype: "[B", Fvalue: make([]types.JavaByte, 1)}
-	if writer, ok := getPrintStreamWriter(stream); ok || writer != nil {
+	if writer, ok := GetPrintStreamWriter(stream); ok || writer != nil {
 		t.Fatalf("writer without count = %v, %v; want nil, false", writer, ok)
 	}
 	stream.FieldTable["count"] = object.Field{Ftype: "I", Fvalue: int64(0)}
-	writer, ok := getPrintStreamWriter(stream)
+	writer, ok := GetPrintStreamWriter(stream)
 	if !ok {
 		t.Fatal("initialized byte array stream did not resolve")
 	}
