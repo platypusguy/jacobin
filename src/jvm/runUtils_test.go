@@ -1,6 +1,6 @@
 /*
  * Jacobin VM - A Java virtual machine
- * Copyright (c) 2024 by the Jacobin Authors. All rights reserved.
+ * Copyright (c) 2024-6 by the Jacobin Authors. All rights reserved.
  * Licensed under Mozilla Public License 2.0 (MPL 2.0)  Consult jacobin.org.
  */
 
@@ -342,71 +342,6 @@ func TestPushPeekPop(t *testing.T) {
 		push(fr, frames.SetOpLong(int64(42)))
 		push(fr, frames.SetOpDouble(42.0))
 		push(fr, frames.SetOpRef(objstr42))
-		// push(fr, &barray)
-		// push(fr, barray)
-		// push(fr, jba)
-		// push(fr, rubbish)
-
-		// thing = peek(fr)
-		// ret = pop(fr)
-		// if ret != thing {
-		// 	t.Errorf("TestPushPeekPop: Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		// }
-		//
-		// if ret != rubbish {
-		// 	t.Errorf("TestPushPeekPop(rubbish): Loop %d. Expected \"rubbish\" returned from pop(), got %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#7 rubbish ok")
-		// }
-		//
-		// // jba
-		// thing = peek(fr)
-		// thingString := object.GoStringFromJavaByteArray(thing.([]types.JavaByte))
-		// ret = pop(fr)
-		// retString := object.GoStringFromJavaByteArray(ret.([]types.JavaByte))
-		// if retString != thingString {
-		// 	t.Errorf("TestPushPeekPop(jba): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		// }
-		// if retString != "ABC" {
-		// 	t.Errorf("TestPushPeekPop(jba): Loop %d. Expected \"ABC\" in a []types.JavaByte returned from pop(), got %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#6 jba ok")
-		// }
-		//
-		// // barray
-		// thing = peek(fr)
-		// thingString = string(thing.([]uint8))
-		// ret = pop(fr)
-		// retString = string(ret.([]uint8))
-		// if retString != thingString {
-		// 	t.Errorf("TestPushPeekPop(barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		// }
-		// if retString != "ABC" {
-		// 	t.Errorf("TestPushPeekPop(barray): Loop %d. Expected \"ABC\" in a []uint8 returned from pop(), got %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#5 barray ok")
-		// }
-		//
-		// // &barray
-		// thing = peek(fr)
-		// ret = pop(fr)
-		// if ret != thing {
-		// 	t.Errorf("TestPushPeekPop(&barray): Loop %d. ret != thing. thing=%v, ret=%v", ix, thing, ret)
-		// }
-		// retString = string(*ret.(*[]byte))
-		// if retString != "ABC" {
-		// 	t.Errorf("TestPushPeekPop(&barray): Loop %d. Expected \"ABC\" in a *[]uint8 returned from pop(), got %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#4 &barray ok")
-		// }
 
 		// objstr42
 		thing = peek(fr)
@@ -472,6 +407,7 @@ func TestPushPeekPop(t *testing.T) {
 func TestEmitTraceData(t *testing.T) {
 
 	adInitRuntime(t)
+
 	globals.TraceVerbose = true
 	var ret string
 	flagDeepTracing := false
@@ -514,42 +450,6 @@ func TestEmitTraceData(t *testing.T) {
 		if flagDeepTracing {
 			t.Log("#7 rubbish ok")
 		}
-		//
-		// // jba
-		// push(fr, jba)
-		// ret = EmitTraceData(fr)
-		// _ = pop(fr)
-		// if !strings.Contains(ret.(string), "[]JavaByte: ABC") {
-		// 	t.Errorf("TestEmitTraceData(jba): Loop %d. Expected \"[]JavaByte: ABC\", got: %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#6 jba ok")
-		// }
-		//
-		// // barray
-		// push(fr, barray)
-		// ret = EmitTraceData(fr)
-		// _ = pop(fr)
-		// if !strings.Contains(ret.(string), "[]byte: ABC") {
-		// 	t.Errorf("TestEmitTraceData(barray): Loop %d. Expected \"[]byte: ABC\", got %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#5 barray ok")
-		// }
-		//
-		// // &barray
-		// push(fr, &barray)
-		// ret = EmitTraceData(fr)
-		// _ = pop(fr)
-		// if !strings.Contains(ret.(string), "[]byte: ABC") {
-		// 	t.Errorf("TestEmitTraceData(&barray): Loop %d. Expected \"[]byte: ABC\", got: %v", ix, ret)
-		// 	break
-		// }
-		// if flagDeepTracing {
-		// 	t.Log("#4 &barray ok")
-		// }
 
 		// objstr42
 		push(fr, frames.SetOpRef(objstr42))
@@ -602,7 +502,6 @@ func TestEmitTraceData(t *testing.T) {
 
 		elapsed := time.Since(start)
 		t.Logf("Loop %d consumed %s", ix, elapsed)
-
 	}
 
 }
@@ -735,5 +634,4 @@ func TestCheckcastArray(t *testing.T) {
 	if checkcastArray(obj2, className1) {
 		t.Errorf("TestCheckcastArray: checkcastArray(obj2, %s) returned true, expected false", className1)
 	}
-
 }
