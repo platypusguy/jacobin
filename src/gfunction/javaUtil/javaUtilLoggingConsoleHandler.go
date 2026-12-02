@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/gfunction/javaIo"
 	"jacobin/src/object"
 	"jacobin/src/statics"
 	"jacobin/src/types"
-	"os"
 )
 
 // Implementation of java/util/logging/ConsoleHandler.
@@ -51,6 +51,10 @@ func Load_Util_Logging_ConsoleHandler() {
 		}
 }
 
+type Flusher interface {
+	Flush() error
+}
+
 // "java/util/logging/ConsoleHandler.<init>()V"
 // Default ConsoleHandler state: level = Level.INFO, no filter, no formatter, no encoding, no error manager.
 func loggingConsoleHandlerInit(params []interface{}) interface{} {
@@ -77,8 +81,15 @@ func loggingConsoleHandlerInit(params []interface{}) interface{} {
 // "java/util/logging/ConsoleHandler.close()V"
 // Flushes System.err, since that is the stream this Handler publishes to.
 func loggingConsoleHandlerClose([]interface{}) interface{} {
-	stderr := statics.GetStaticValue("java/lang/System", "err").(*os.File)
-	_ = stderr.Sync()
+	stderrObj := statics.GetStaticValue("java/lang/System", "err").(*object.Object)
+	stderr, ok := javaIo.ResolveWriter(stderrObj, 0)
+	if !ok {
+		errMsg := "loggingConsoleHandlerClose: java/lang/System.err could not be resolved"
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
+	}
+	if f, ok := stderr.(Flusher); ok {
+		_ = f.Flush()
+	}
 	return nil
 }
 
@@ -112,7 +123,17 @@ func loggingConsoleHandlerPublish(params []interface{}) interface{} {
 		return nil
 	}
 
-	stderr := statics.GetStaticValue("java/lang/System", "err").(*os.File)
-	_, _ = fmt.Fprint(stderr, msg)
+	stderrObj := statics.GetStaticValue("java/lang/System", "err").(*object.Object)
+	stderr, ok := javaIo.ResolveWriter(stderrObj, 0)
+	if !ok {
+		errMsg := "loggingConsoleHandlerClose: java/lang/System.err could not be resolved"
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
+	}
+	_, err := fmt.Fprint(stderr, msg)
+	if err != nil {
+		errMsg := fmt.Sprintf("loggingConsoleHandlerPublish: fmt.Fprint(stderr) returned an error: %v", err)
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
+	}
+
 	return nil
 }
