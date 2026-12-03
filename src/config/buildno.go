@@ -8,4 +8,4 @@
 
 package config
 
-var BuildNo = 4717
+var BuildNo = 4718

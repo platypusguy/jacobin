@@ -816,7 +816,6 @@ func doIstore(fr *frames.Frame, _ int64) int {
 	}
 
 	popped := pop(fr)
-	// fr.Locals[index] = convertInterfaceToInt64(popped)
 	fr.Locals[index] = popped
 	return PCadvance + 1
 }
@@ -882,11 +881,7 @@ func doIastore(fr *frames.Frame, _ int64) int {
 	var array []int64
 	value := pop(fr).Int
 	index := pop(fr).Int
-	ref := pop(fr).Ref
-	// switch ref.(type) {
-	// case *object.Object:
-	// obj := ref.(*object.Object)
-	obj := ref
+	obj := pop(fr).Ref
 	if object.IsNull(obj) {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 		errMsg := fmt.Sprintf("in %s.%s, I/C/S/LASTORE: Invalid (null) reference to an array",
@@ -956,10 +951,7 @@ func doFastore(fr *frames.Frame, _ int64) int {
 	var array []float64
 	value := pop(fr).Flt
 	index := pop(fr).Int
-	ref := pop(fr).Ref
-	// switch ref.(type) {
-	// case *object.Object:
-	obj := ref
+	obj := pop(fr).Ref
 	if object.IsNull(obj) {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 		errMsg := fmt.Sprintf("in %s.%s, F/DASTORE: Invalid (null) reference to an array",
@@ -1020,26 +1012,8 @@ func doFastore(fr *frames.Frame, _ int64) int {
 
 // 0x53 AASTORE store a ref in a ref array
 func doAastore(fr *frames.Frame, _ int64) int {
-	popped := pop(fr).Ref // reference we're inserting
-
-	// var value *object.Object
-	// if popped != nil {
-	// 	var ok bool
-	// 	value, ok = popped.(*object.Object) // reference we're inserting
-	// 	if !ok {
-	// 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-	// 		errMsg := fmt.Sprintf("in %s.%s%s, AASTORE: Illegal argument type (%T) for inserting into a reference array",
-	// 			util.ConvertInternalClassNameToUserFormat(fr.ClName), fr.MethName, fr.MethType, popped)
-	// 		status := exceptions.ThrowEx(excNames.IllegalArgumentException, errMsg, fr)
-	// 		if status != exceptions.Caught {
-	// 			return ERROR_OCCURRED // applies only if in test
-	// 		}
-	// 		return RESUME_HERE // caught
-	// 	}
-	// }
-
-	index := pop(fr).Int // index into the array
-
+	popped := pop(fr).Ref   // reference we're inserting
+	index := pop(fr).Int    // index into the array
 	arrayRef := pop(fr).Ref // ptr to the array object
 	if object.IsNull(arrayRef) {
 		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
@@ -2300,7 +2274,7 @@ func doGetStatic(fr *frames.Frame, _ int64) int {
 		return RESUME_HERE // caught
 	}
 
-	// The operand stack has a uniform 64-bit width: bool, byte (int8),
+	// Operands can contain only 64-bit width: bool, byte (int8),
 	// JavaByte, int32, and int are all widened to int64 here. Other types
 	// (float64, *object.Object, ...) pass through unchanged. The stored
 	// static is never modified: a write-back would race with concurrent
@@ -3711,14 +3685,6 @@ func doJsrw(fr *frames.Frame, _ int64) int {
 	return int(jumpTo)
 }
 
-func notImplemented(fr *frames.Frame, _ int64) int {
-	opcode := fr.Meth[fr.PC]
-	opcodeName := opcodes.BytecodeNames[opcode]
-	errMsg := fmt.Sprintf("bytecode %s not implemented at present", opcodeName)
-	_ = exceptions.ThrowEx(excNames.UnsupportedOperationException, errMsg, fr)
-	return ERROR_OCCURRED
-}
-
 func invalidBytecode(fr *frames.Frame, _ int64) int {
 	opcode := fr.Meth[fr.PC]
 	errMsg := fmt.Sprintf("bytecode %d is invalid in class file", opcode)
@@ -3824,6 +3790,7 @@ func store(fr *frames.Frame, local int64) int {
 
 func storeInt(fr *frames.Frame, local int64) int {
 	// TODO: Determine whether this function is still needed, given JACOBIN-1018
+	// TODO: Can be removed as part of JACOBIN-1019
 	// because we could be storing a byte, boolean, short, etc.
 	// we must convert the interface to an int64.
 	// fr.Locals[local] = convertInterfaceToInt64(pop(fr).Int)
