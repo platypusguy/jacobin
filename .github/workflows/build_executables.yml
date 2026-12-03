@@ -64,7 +64,7 @@ jobs:
         ls -l
 
     - name: Upload per-OS executable
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: stage-${{ matrix.os }}
         path: dist/${{ matrix.exe }}*
@@ -86,7 +86,7 @@ jobs:
       run: ls -l dist
 
     - name: Upload combined artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: jacobin-executables
         path: dist/
