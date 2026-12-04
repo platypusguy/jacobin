@@ -282,7 +282,7 @@ var CheckTable = [256]BytecodeFunc{
 	checkLload1,           // LLOAD_1         0x1F
 	checkLload2,           // LLOAD_2         0x20
 	checkLload3,           // LLOAD_3         0x21
-	checkIload0,           // FLOAD_0         0x22
+	checkIload0,           // FLOAD_0         0x22 **Fix
 	checkIload1,           // FLOAD_1         0x23
 	checkIload2,           // FLOAD_2         0x24
 	checkIload3,           // FLOAD_3         0x25
@@ -506,6 +506,8 @@ var CheckTable = [256]BytecodeFunc{
 	invalidBytecode,       // 0xFF
 }
 
+var deployOK = false
+
 func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, access AccessFlags, methNamePtr *string) error {
 
 	meth := methData{}
@@ -549,7 +551,11 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 	meth.MaxLocals = maxLocals
 	meth.StackOps = make([]byte, 1000) // eventually, size will == MaxStack
 	meth.StackEntries = 0
-	meth.TOS = 0
+	if deployOK {
+		meth.TOS = 0
+	} else {
+		meth.TOS = 100 // arbitrary value, will be eliminated when all bytecodes are checked
+	}
 	meth.wideInEffect = false
 
 	if globals.TraceCodeCheck {
@@ -588,13 +594,21 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 
 // *ADD (pop 2 values, add/sub/multiply/divide/modulo them, push result)
 func decrementStackEntries(meth *methData) int {
-	meth.StackEntries -= 1
+	if meth.TOS < 1 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: stack underflow",
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	meth.TOS -= 1
 	return 1
 }
 
 // ACONST_NULL 0x01 Push null onto op stack
 func incrementStackEntries(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpRef
 	return 1
 }
 
@@ -762,24 +776,26 @@ dup2x2:
 
 // FCONST and DCONST Push a float onto the op stack
 func pushFloat(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpFloat
 	return 1
 }
 
 // FLOAD* and DLOAD* Push a float or double from local onto op stack
 func pushFloatRet2(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpFloat
 	return 2
 }
 
 // FSTORE* and DSTORE*
 func storeFloat(meth *methData) int {
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 1
 }
 
 func storeFloatRet2(meth *methData) int {
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 2
 }
 
@@ -884,9 +900,11 @@ func checkIfzero(meth *methData) int { // Jump if condition w.r.t 0 is met
 	return 3
 }
 
-// ILOAD and LLOAD
+// ILOAD and LLOAD Load an int/long on to the op stack from locals other than 0-3
 func checkIload(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
+
 	if meth.wideInEffect {
 		meth.wideInEffect = false
 		return 3
@@ -894,7 +912,7 @@ func checkIload(meth *methData) int {
 	return 2
 }
 
-// ILOAD_0
+// ILOAD_0 0x1A Load int at locals[0] on to the op stack
 func checkIload0(meth *methData) int {
 	if meth.MaxLocals < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 0 into locals is invalid",
@@ -903,11 +921,12 @@ func checkIload0(meth *methData) int {
 		return ERROR_OCCURRED
 	}
 
-	meth.StackEntries += 1
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
-// ILOAD_1
+// ILOAD_1  0x1B Load int at locals[1] on to the op stack
 func checkIload1(meth *methData) int {
 	if meth.MaxLocals < 2 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 1 into locals is invalid",
@@ -915,11 +934,13 @@ func checkIload1(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
-// ILOAD_2
+// ILOAD_2 0x1C Load int at locals[2] on to the op stack
 func checkIload2(meth *methData) int {
 	if meth.MaxLocals < 3 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
@@ -927,11 +948,13 @@ func checkIload2(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
-// ILOAD_3
+// ILOAD_3 0x1D Load int at locals[3] on to the op stack
 func checkIload3(meth *methData) int {
 	if meth.MaxLocals < 4 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 3 into locals is invalid",
@@ -939,7 +962,9 @@ func checkIload3(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
@@ -1139,7 +1164,9 @@ func checkLload0(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
@@ -1151,7 +1178,9 @@ func checkLload1(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
@@ -1163,7 +1192,9 @@ func checkLload2(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
@@ -1175,7 +1206,9 @@ func checkLload3(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 

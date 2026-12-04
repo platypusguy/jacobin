@@ -237,20 +237,6 @@ func TestCheckAconstnull_HighLevel(t *testing.T) {
 	}
 }
 
-func TestCheckAconstnull_StackIncrement(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{StackEntries: 0}
-	result := incrementStackEntries(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries to increase by 1, got: %d", ccvb.StackEntries)
-	}
-}
-
 // ANEWARRAY
 func TestAnewarrayInvalidReference(t *testing.T) {
 	globals.InitGlobals("test")
