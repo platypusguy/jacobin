@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"jacobin/src/excNames"
+	"jacobin/src/frames"
 	"jacobin/src/globals"
 	"jacobin/src/trace"
 	"jacobin/src/types"
@@ -229,18 +230,20 @@ var BytecodeNames = [203]string{
 	"BREAKPOINT",      // 0xCA
 }
 
-type ccvBlock_type struct {
+type methData struct {
 	PC           int
 	PrevPC       int // allows us to view the preceding opcode if we need it for analysis
 	CP           *CPool
 	Code         []byte
+	TOS          int
+	StackOps     []byte // holds the frames.Operand's entry type
 	StackEntries int
 	MaxStack     int
 	MaxLocals    int
 	wideInEffect bool
 }
 
-type BytecodeFunc func(*ccvBlock_type) int
+type BytecodeFunc func(*methData) int
 
 const ERROR_OCCURRED = math.MaxInt32
 
@@ -287,10 +290,10 @@ var CheckTable = [256]BytecodeFunc{
 	checkLload1,           // DLOAD_1         0x27
 	checkLload2,           // DLOAD_2         0x28
 	checkLload3,           // DLOAD_3         0x29
-	pushInt,               // ALOAD_0         0x2A
-	pushInt,               // ALOAD_1         0x2B
-	pushInt,               // ALOAD_2         0x2C
-	pushInt,               // ALOAD_3         0x2D
+	checkAload0,           // ALOAD_0         0x2A
+	checkAload1,           // ALOAD_1         0x2B
+	checkAload2,           // ALOAD_2         0x2C
+	checkAload3,           // ALOAD_3         0x2D
 	pushInt,               // IALOAD          0x2E
 	pushInt,               // LALOAD          0x2F
 	pushInt,               // FALOAD          0x30
@@ -505,7 +508,7 @@ var CheckTable = [256]BytecodeFunc{
 
 func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, access AccessFlags, methNamePtr *string) error {
 
-	ccvb := ccvBlock_type{}
+	meth := methData{}
 
 	if codePtr == nil {
 		errMsg := "CheckCodeValidity: ptr to code segment is nil"
@@ -526,8 +529,8 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 		return errors.New(errMsg)
 	}
 
-	ccvb.CP = cp
-	if len(ccvb.CP.CpIndex) == 0 {
+	meth.CP = cp
+	if len(meth.CP.CpIndex) == 0 {
 		errMsg := "CheckCodeValidity: empty constant pool"
 		return errors.New(errMsg)
 	}
@@ -539,42 +542,44 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 		methName = *methNamePtr
 	}
 
-	ccvb.Code = code
-	ccvb.PC = 0
-	ccvb.PrevPC = -1 // -1 means no previous PC
-	ccvb.MaxStack = maxStack
-	ccvb.MaxLocals = maxLocals
-	ccvb.StackEntries = 0
-	ccvb.wideInEffect = false
+	meth.Code = code
+	meth.PC = 0
+	meth.PrevPC = -1 // -1 means no previous PC
+	meth.MaxStack = maxStack
+	meth.MaxLocals = maxLocals
+	meth.StackOps = make([]byte, maxStack)
+	meth.StackEntries = 0
+	meth.TOS = 0
+	meth.wideInEffect = false
 
 	if globals.TraceCodeCheck {
 		_, _ = fmt.Fprintf(os.Stderr, "\nCode check for method: %s\n", methName)
 	}
 
-	for ccvb.PC < len(code) {
-		opcode := code[ccvb.PC]
+	for meth.PC < len(code) {
+		opcode := code[meth.PC]
 		bcName := "UNKNOWN"
 		if int(opcode) < len(BytecodeNames) {
 			bcName = BytecodeNames[opcode]
 		}
 		if globals.TraceCodeCheck {
-			_, _ = fmt.Fprintf(os.Stderr, "PC: %03d %-14s (%02X)\n", ccvb.PC, bcName, opcode)
+			_, _ = fmt.Fprintf(os.Stderr, "PC: %03d %-14s (%02X)\n", meth.PC, bcName, opcode)
 		}
 
-		ret := CheckTable[opcode](&ccvb)
+		ret := CheckTable[opcode](&meth)
 		if ret == ERROR_OCCURRED {
 			errMsg := fmt.Sprintf("Check of %s instruction: Invalid bytecode or argument at location %d",
-				bcName, ccvb.PC)
+				bcName, meth.PC)
 			return errors.New(errMsg)
 		}
 
-		if ret+ccvb.PC > len(code) {
-			errMsg := fmt.Sprintf("Invalid bytecode or argument at location %d", ccvb.PC)
+		if ret+meth.PC > len(code) {
+			errMsg := fmt.Sprintf("Invalid bytecode or argument at location %d", meth.PC)
 			return errors.New(errMsg)
 		}
 
-		ccvb.PrevPC = ccvb.PC
-		ccvb.PC += ret
+		meth.PrevPC = meth.PC
+		meth.PC += ret
 	}
 	return nil
 }
@@ -582,56 +587,112 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 // === check functions in alpha order by name of bytecode ===
 
 // *ADD (pop 2 values, add/sub/multiply/divide/modulo them, push result)
-func decrementStackEntries(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func decrementStackEntries(meth *methData) int {
+	meth.StackEntries -= 1
 	return 1
 }
 
 // ACONST_NULL 0x01 Push null onto op stack
-func incrementStackEntries(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func incrementStackEntries(meth *methData) int {
+	meth.StackEntries += 1
+	return 1
+}
+
+// ALOAD_0 0x2A Push the reference in locals[0] onto the op stack
+func checkAload0(meth *methData) int {
+	if meth.MaxLocals < 1 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	meth.StackOps[meth.TOS] = frames.OpRef
+	meth.TOS += 1
+	return 1
+}
+
+// ALOAD_1 0x2B Push the reference in locals[1] onto the op stack
+func checkAload1(meth *methData) int {
+	if meth.MaxLocals < 2 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	meth.StackOps[meth.TOS] = frames.OpRef
+	meth.TOS += 1
+	return 1
+}
+
+// ALOAD_2 0x2C Push the reference in locals[2] onto the op stack
+func checkAload2(meth *methData) int {
+	if meth.MaxLocals < 2 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	meth.StackOps[meth.TOS] = frames.OpRef
+	meth.TOS += 1
+	return 1
+}
+
+// ALOAD_3 0x2D Push the reference in locals[3] onto the op stack
+func checkAload3(meth *methData) int {
+	if meth.MaxLocals < 1 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	meth.StackOps[meth.TOS] = frames.OpRef
+	meth.TOS += 1
 	return 1
 }
 
 // ANEWARRAY 0xBD Create a new array of reference type elements
-func checkAnewarray(ccvb *ccvBlock_type) int {
+func checkAnewarray(meth *methData) int {
 	// check that the index points to an array of reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n ANEWARRAY at %d: CPslot (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != ClassRef && CPentry.Type != Interface {
 		errMsg := fmt.Sprintf("%s:\n ANEWARRAY at %d: CP entry (%d) is not a field or interface reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	ccvb.StackEntries += 1 // for the dimension of the array
+	meth.StackEntries += 1 // for the dimension of the array
 
 	return 3
 }
 
 // BIPUSH 0x10 Push following byte onto op stack
-func checkBipush(ccvb *ccvBlock_type) int {
-	if len(ccvb.Code) > ccvb.PC+1 {
-		ccvb.StackEntries += 1
+func checkBipush(meth *methData) int {
+	if len(meth.Code) > meth.PC+1 {
+		meth.StackEntries += 1
 		return 2
 	}
-	errMsg := fmt.Sprintf("%s:\n BIPUSH at %d: len(ccvb.Code) (%d) is exceeds ccvb.PC+1 (%d)",
-		excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, len(ccvb.Code), ccvb.PC+1)
+	errMsg := fmt.Sprintf("%s:\n BIPUSH at %d: len(meth.Code) (%d) is exceeds meth.PC+1 (%d)",
+		excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, len(meth.Code), meth.PC+1)
 	trace.Error(errMsg)
 	return ERROR_OCCURRED
 }
 
 // DUP  Push a duplicate of the top stack value onto the stack.
-func checkDup1(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func checkDup1(meth *methData) int {
+	meth.StackEntries += 1
 	return 1
 }
 
@@ -639,104 +700,104 @@ func checkDup1(ccvb *ccvBlock_type) int {
 // which take up 2 stack entries on HotSpot and other OpenJDK JVMs. On Jacobin, doubles and longs
 // take up 1 stack entry, so we need to check whether the operation is on a double or long. If
 // it is, then we convert DUP2 to DUP, which duplicates only the top stack entry.
-func checkDup2(ccvb *ccvBlock_type) int {
-	if ccvb.PrevPC > -1 && bytecodePushes32BitValue(ccvb.Code[ccvb.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+func checkDup2(meth *methData) int {
+	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2 // if so, we can safely use DUP2
 	}
 
 	// TODO: should we be testing the previous bytecode instead? That's what we do in Dup2x1
-	if ccvb.PC+1 < len(ccvb.Code) && bytecodeIsForLongOrDouble(ccvb.Code[ccvb.PC+1]) { // check if the next bytecode is for a long or double
-		ccvb.Code[ccvb.PC] = 0x59 // change DUP2 to DUP
-		ccvb.StackEntries += 1
+	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the next bytecode is for a long or double
+		meth.Code[meth.PC] = 0x59 // change DUP2 to DUP
+		meth.StackEntries += 1
 		return 1
 	}
 dup2:
-	ccvb.StackEntries += 2
+	meth.StackEntries += 2
 	return 1
 }
 
 // checkDup2x1 converts DUP2_X1 to DUP_X1 when it detects that the bytecode is handling a 64-bit value.
-func checkDup2x1(ccvb *ccvBlock_type) int {
-	if ccvb.PrevPC > -1 && bytecodePushes32BitValue(ccvb.Code[ccvb.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+func checkDup2x1(meth *methData) int {
+	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x1 // if so, we can safely use DUP2
 	}
 
-	if ccvb.PrevPC > -1 && bytecodeIsForLongOrDouble(ccvb.Code[ccvb.PrevPC]) { // check if the preceding bytecode is for a long or double
-		ccvb.Code[ccvb.PC] = 0x5A // change DUP2_X1 to DUP_X1
-		ccvb.StackEntries += 1
+	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
+		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
+		meth.StackEntries += 1
 		return 1
 	}
 
-	if ccvb.PC+1 < len(ccvb.Code) && bytecodeIsForLongOrDouble(ccvb.Code[ccvb.PC+1]) { // check if the next bytecode is for a long or double
-		ccvb.Code[ccvb.PC] = 0x5A // change DUP2_X1 to DUP_X1
-		ccvb.StackEntries += 1
+	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the next bytecode is for a long or double
+		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
+		meth.StackEntries += 1
 		return 1
 	}
 dup2x1:
-	ccvb.StackEntries += 2
+	meth.StackEntries += 2
 	return 1
 }
 
 // DUP2_X2: *NOTE* checkDup2x2 converts DUP2_X2 to DUP_X2 when it detects that the bytecode is handling a 64-bit value.
-func checkDup2x2(ccvb *ccvBlock_type) int {
-	if ccvb.PrevPC > -1 && bytecodePushes32BitValue(ccvb.Code[ccvb.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+func checkDup2x2(meth *methData) int {
+	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x2 // if so, we can safely use DUP2
 	}
 
-	if ccvb.PrevPC > -1 && bytecodeIsForLongOrDouble(ccvb.Code[ccvb.PrevPC]) { // check if the preceding bytecode is for a long or double
-		ccvb.Code[ccvb.PC] = 0x5B // change DUP2_X2 to DUP_X2
-		ccvb.StackEntries += 1
+	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
+		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
+		meth.StackEntries += 1
 		return 1
 	}
 
-	if ccvb.PC+1 < len(ccvb.Code) && bytecodeIsForLongOrDouble(ccvb.Code[ccvb.PC+1]) { // check if the following bytecode is for a long or double
-		ccvb.Code[ccvb.PC] = 0x5B // change DUP2_X2 to DUP_X2
-		ccvb.StackEntries += 1
+	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the following bytecode is for a long or double
+		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
+		meth.StackEntries += 1
 		return 1
 	}
 dup2x2:
-	ccvb.StackEntries += 2
+	meth.StackEntries += 2
 	return 1
 }
 
 // FCONST and DCONST Push a float onto the op stack
-func pushFloat(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func pushFloat(meth *methData) int {
+	meth.StackEntries += 1
 	return 1
 }
 
 // FLOAD* and DLOAD* Push a float or double from local onto op stack
-func pushFloatRet2(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func pushFloatRet2(meth *methData) int {
+	meth.StackEntries += 1
 	return 2
 }
 
 // FSTORE* and DSTORE*
-func storeFloat(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func storeFloat(meth *methData) int {
+	meth.StackEntries -= 1
 	return 1
 }
 
-func storeFloatRet2(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func storeFloatRet2(meth *methData) int {
+	meth.StackEntries -= 1
 	return 2
 }
 
 // GETFIELD 0xB4 Get non-static field from object and push it onto the stack
-func checkGetfield(ccvb *ccvBlock_type) int {
+func checkGetfield(meth *methData) int {
 	// check that the index points to a field reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n GETFIELD at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != FieldRef {
 		errMsg := fmt.Sprintf("%s:\n GETFIELD at %d: CP entry (%d) is not a field reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -745,21 +806,21 @@ func checkGetfield(ccvb *ccvBlock_type) int {
 }
 
 // GETSTATIC 0xB2 Get static field from object and push it onto the stack
-func checkGetstatic(ccvb *ccvBlock_type) int {
+func checkGetstatic(meth *methData) int {
 	// check that the index points to a field reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n GETSTATIC at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != FieldRef {
 		errMsg := fmt.Sprintf(
 			"%s:\n GETSTATIC at %d: CP entry (%d) is not a field reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -767,11 +828,11 @@ func checkGetstatic(ccvb *ccvBlock_type) int {
 }
 
 // GOTO 0xA7
-func checkGoto(ccvb *ccvBlock_type) int {
-	jumpTo := int(int16(ccvb.Code[ccvb.PC+1])*256 + int16(ccvb.Code[ccvb.PC+2]))
-	if ccvb.PC+jumpTo < 0 || ccvb.PC+jumpTo >= len(ccvb.Code) {
+func checkGoto(meth *methData) int {
+	jumpTo := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
+	if meth.PC+jumpTo < 0 || meth.PC+jumpTo >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC, ccvb.PC+jumpTo)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpTo)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -779,11 +840,11 @@ func checkGoto(ccvb *ccvBlock_type) int {
 }
 
 // GOTO_W 0xC8
-func checkGotow(ccvb *ccvBlock_type) int {
-	jumpTo := int(types.FourBytesToInt64(ccvb.Code[ccvb.PC+1], ccvb.Code[ccvb.PC+2], ccvb.Code[ccvb.PC+3], ccvb.Code[ccvb.PC+4]))
-	if ccvb.PC+jumpTo < 0 || ccvb.PC+jumpTo >= len(ccvb.Code) {
+func checkGotow(meth *methData) int {
+	jumpTo := int(types.FourBytesToInt64(meth.Code[meth.PC+1], meth.Code[meth.PC+2], meth.Code[meth.PC+3], meth.Code[meth.PC+4]))
+	if meth.PC+jumpTo < 0 || meth.PC+jumpTo >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n GOTO_W at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, ccvb.PC+jumpTo)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, meth.PC+jumpTo)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -791,148 +852,149 @@ func checkGotow(ccvb *ccvBlock_type) int {
 }
 
 // ICONST* and LCONST Push an int or long onto op stack
-func pushInt(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func pushInt(meth *methData) int {
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpInt
 	return 1
 }
 
 // IF_ACMPEQ 0xA5 (and the many other IF* bytecodes)
-func checkIf(ccvb *ccvBlock_type) int { // most IF* bytecodes come here. Jump if condition is met
-	jumpSize := int(int16(ccvb.Code[ccvb.PC+1])*256 + int16(ccvb.Code[ccvb.PC+2]))
-	if ccvb.PC+jumpSize < 0 || ccvb.PC+jumpSize >= len(ccvb.Code) {
+func checkIf(meth *methData) int { // most IF* bytecodes come here. Jump if condition is met
+	jumpSize := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
+	if meth.PC+jumpSize < 0 || meth.PC+jumpSize >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC, ccvb.PC+jumpSize)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries -= 2
+	meth.StackEntries -= 2
 	return 3
 }
 
 // IF_ZERO
-func checkIfzero(ccvb *ccvBlock_type) int { // Jump if condition w.r.t 0 is met
-	jumpSize := int(int16(ccvb.Code[ccvb.PC+1])*256 + int16(ccvb.Code[ccvb.PC+2]))
-	if ccvb.PC+jumpSize < 0 || ccvb.PC+jumpSize >= len(ccvb.Code) {
+func checkIfzero(meth *methData) int { // Jump if condition w.r.t 0 is met
+	jumpSize := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
+	if meth.PC+jumpSize < 0 || meth.PC+jumpSize >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC, ccvb.PC+jumpSize)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries -= 1
+	meth.StackEntries -= 1
 	return 3
 }
 
 // ILOAD and LLOAD
-func checkIload(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
-	if ccvb.wideInEffect {
-		ccvb.wideInEffect = false
+func checkIload(meth *methData) int {
+	meth.StackEntries += 1
+	if meth.wideInEffect {
+		meth.wideInEffect = false
 		return 3
 	}
 	return 2
 }
 
 // ILOAD_0
-func checkIload0(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 1 {
+func checkIload0(meth *methData) int {
+	if meth.MaxLocals < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 0 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // ILOAD_1
-func checkIload1(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 2 {
+func checkIload1(meth *methData) int {
+	if meth.MaxLocals < 2 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 1 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // ILOAD_2
-func checkIload2(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 3 {
+func checkIload2(meth *methData) int {
+	if meth.MaxLocals < 3 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // ILOAD_3
-func checkIload3(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 4 {
+func checkIload3(meth *methData) int {
+	if meth.MaxLocals < 4 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 3 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // INVOKEDYNAMIC 0xBA
-func checkInvokedynamic(ccvb *ccvBlock_type) int {
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
+func checkInvokedynamic(meth *methData) int {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
 
 	// is CP slot pointing to a valid CP entry?
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid CP slot %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	// is the CP entry of type InvokeDynamic?
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != InvokeDynamic {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: Invalid CP entry type %d, should be 18",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	// is the CP entry slot pointing to a valid InvokeDynamic entry?
-	if CPentry.Slot >= uint16(len(ccvb.CP.InvokeDynamics)) {
+	if CPentry.Slot >= uint16(len(meth.CP.InvokeDynamics)) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid InvokeDynamic slot %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Slot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Slot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	// is the bootstrap method index pointed to by the InvokeDynamic entry valid?
-	CPdyn := ccvb.CP.InvokeDynamics[CPentry.Slot]
+	CPdyn := meth.CP.InvokeDynamics[CPentry.Slot]
 	bootstrapIndex := CPdyn.BootstrapIndex
-	if bootstrapIndex >= uint16(len(ccvb.CP.Bootstraps)) {
+	if bootstrapIndex >= uint16(len(meth.CP.Bootstraps)) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid BootstrapIndex %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, bootstrapIndex)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, bootstrapIndex)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	// is the bootstrap name and type index pointed to by the InvokeDynamic entry valid?
 	bootstrapNatIndex := CPdyn.NameAndType
-	if int(bootstrapNatIndex) >= len(ccvb.CP.CpIndex) {
+	if int(bootstrapNatIndex) >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid NameAndType index %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, bootstrapNatIndex)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, bootstrapNatIndex)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	bootstrapNat := ccvb.CP.CpIndex[bootstrapNatIndex]
+	bootstrapNat := meth.CP.CpIndex[bootstrapNatIndex]
 	if bootstrapNat.Type != NameAndType {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid NameAndType index %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, bootstrapNatIndex)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, bootstrapNatIndex)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -940,12 +1002,12 @@ func checkInvokedynamic(ccvb *ccvBlock_type) int {
 	// finally, we have the NAT entry that points to two UTF-8 string entries, DescIndex
 	// and NameIndex, which are entries in CpIndex that point to UTF8 entries.
 	// make sure that the indices into CP.Utf8Refs are valid
-	NAT := ccvb.CP.NameAndTypes[bootstrapNat.Slot]
-	name := ccvb.CP.CpIndex[NAT.NameIndex]
-	desc := ccvb.CP.CpIndex[NAT.DescIndex]
+	NAT := meth.CP.NameAndTypes[bootstrapNat.Slot]
+	name := meth.CP.CpIndex[NAT.NameIndex]
+	desc := meth.CP.CpIndex[NAT.DescIndex]
 	if name.Type != UTF8 || desc.Type != UTF8 {
 		errMsg := fmt.Sprintf("%s:\n INVOKEDYNAMIC at %d: invalid NameAndType name or descriptor field at %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, bootstrapNatIndex)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, bootstrapNatIndex)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -953,36 +1015,36 @@ func checkInvokedynamic(ccvb *ccvBlock_type) int {
 }
 
 // INVOKEINTERFACE 0xB9
-func checkInvokeinterface(ccvb *ccvBlock_type) int {
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+func checkInvokeinterface(meth *methData) int {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: CPslot (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	countByte := ccvb.Code[ccvb.PC+3]
+	countByte := meth.Code[meth.PC+3]
 	if countByte == 0 {
 		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: countByte (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, countByte)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, countByte)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	zeroByte := ccvb.Code[ccvb.PC+4]
+	zeroByte := meth.Code[meth.PC+4]
 	if zeroByte != 0 {
 		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: zeroByte (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, zeroByte)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, zeroByte)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != Interface {
 		// because this is not a ClassFormatError, we output a trace error message here
 		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: CP entry (%d) is not an interface reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -990,21 +1052,21 @@ func checkInvokeinterface(ccvb *ccvBlock_type) int {
 }
 
 // INVOKESPECIAL 0xB7
-func checkInvokespecial(ccvb *ccvBlock_type) int {
+func checkInvokespecial(meth *methData) int {
 	// check that the index points to a method or interface reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKESPECIAL at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != MethodRef && CPentry.Type != Interface && CPentry.Type != CachedMeth {
 		// because this is not a ClassFormatError, we output a trace error message here
 		errMsg := fmt.Sprintf("%s:\n INVOKESPECIAL at %d: CP entry (%d) is not a method or interface reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1012,21 +1074,21 @@ func checkInvokespecial(ccvb *ccvBlock_type) int {
 }
 
 // INVOKESTATIC 0xB8
-func checkInvokestatic(ccvb *ccvBlock_type) int {
+func checkInvokestatic(meth *methData) int {
 	// check that the index points to a method or interface reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKESTATIC at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != MethodRef && CPentry.Type != Interface && CPentry.Type != CachedMeth {
 		// because this is not a ClassFormatError, we output a trace message here
 		errMsg := fmt.Sprintf("%s:\n INVOKESTATIC at %d: CP entry (%d) is not a method or interface reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1034,21 +1096,21 @@ func checkInvokestatic(ccvb *ccvBlock_type) int {
 }
 
 // INVOKEVIRTUAL 0xB6
-func checkInvokevirtual(ccvb *ccvBlock_type) int {
+func checkInvokevirtual(meth *methData) int {
 	// check that the index points to a method reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEVIRTUAL at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != MethodRef && CPentry.Type != CachedMeth {
 		// because this is not a ClassFormatError, we emit a trace message here
 		errMsg := fmt.Sprintf("%s:\n INVOKEVIRTUAL at %d: CP entry (%d) is not a method reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1059,69 +1121,69 @@ func checkInvokevirtual(ccvb *ccvBlock_type) int {
 }
 
 // ISTORE
-func storeInt(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func storeInt(meth *methData) int {
+	meth.StackEntries -= 1
 	return 1
 }
 
-func storeIntRet2(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func storeIntRet2(meth *methData) int {
+	meth.StackEntries -= 1
 	return 2
 }
 
 // LLOAD_0
-func checkLload0(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 2 { // LLOAD requires two locals entries
+func checkLload0(meth *methData) int {
+	if meth.MaxLocals < 2 { // LLOAD requires two locals entries
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 0 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // LLOAD_1
-func checkLload1(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 3 { // locals[0] + two locals for long
+func checkLload1(meth *methData) int {
+	if meth.MaxLocals < 3 { // locals[0] + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 1 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // LLOAD_2
-func checkLload2(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 4 { // locals 0, 1 + two locals for long
+func checkLload2(meth *methData) int {
+	if meth.MaxLocals < 4 { // locals 0, 1 + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // LLOAD_3
-func checkLload3(ccvb *ccvBlock_type) int {
-	if ccvb.MaxLocals < 5 { // locals 0, 1, 2 + two locals for long
+func checkLload3(meth *methData) int {
+	if meth.MaxLocals < 5 { // locals 0, 1, 2 + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 3 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[ccvb.Code[ccvb.PC]], ccvb.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 1
 }
 
 // LOOKUPSWITCH 0xAB
-func checkLookupswitch(ccvb *ccvBlock_type) int { // need to check this
-	basePC := ccvb.PC
+func checkLookupswitch(meth *methData) int { // need to check this
+	basePC := meth.PC
 
-	paddingBytes := 4 - ((ccvb.PC + 1) % 4)
+	paddingBytes := 4 - ((meth.PC + 1) % 4)
 	if paddingBytes == 4 {
 		paddingBytes = 0
 	}
@@ -1129,41 +1191,41 @@ func checkLookupswitch(ccvb *ccvBlock_type) int { // need to check this
 	basePC += 4 // jump-size for default
 
 	npairs := binary.BigEndian.Uint32(
-		[]byte{ccvb.Code[basePC+1], ccvb.Code[basePC+2], ccvb.Code[basePC+3], ccvb.Code[basePC+4]})
+		[]byte{meth.Code[basePC+1], meth.Code[basePC+2], meth.Code[basePC+3], meth.Code[basePC+4]})
 
 	basePC += 4
 	basePC += int(npairs) * 8
 
-	return (basePC - ccvb.PC) + 1
+	return (basePC - meth.PC) + 1
 }
 
 // NEW 0xBB
-func checkNew(ccvb *ccvBlock_type) int {
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+func checkNew(meth *methData) int {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n NEW at %d: invalid CPslot (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != ClassRef && CPentry.Type != Interface {
 		errMsg := fmt.Sprintf("%s:\n NEW at %d: Invalid reference to object type (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	ccvb.StackEntries += 1
+	meth.StackEntries += 1
 	return 3
 }
 
 // NEWARRAY 0xBC Create a 1-dimensional array of a primitive type
-func checkNewArray(ccvb *ccvBlock_type) int {
-	atype := ccvb.Code[ccvb.PC+1]
+func checkNewArray(meth *methData) int {
+	atype := meth.Code[meth.PC+1]
 	if atype < 4 || atype > 11 {
 		errMsg := fmt.Sprintf("%s:\n NEWARRAY at %d: invalid array type code %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, atype)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, atype)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1172,32 +1234,32 @@ func checkNewArray(ccvb *ccvBlock_type) int {
 }
 
 // POP
-func checkPop(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 1
+func checkPop(meth *methData) int {
+	meth.StackEntries -= 1
 	return 1
 }
 
 // POP2
-func checkPop2(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries -= 2
+func checkPop2(meth *methData) int {
+	meth.StackEntries -= 2
 	return 1
 }
 
 // PUTFIELD 0xB5 Put non-static field
-func checkPutfield(ccvb *ccvBlock_type) int {
+func checkPutfield(meth *methData) int {
 	// check that the index points to a field reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n PUTFIELD at %d: CPslot (%d) invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != FieldRef {
 		errMsg := fmt.Sprintf("%s:\n PUTFIELD at %d: CP entry (%d) is not a field reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1205,20 +1267,20 @@ func checkPutfield(ccvb *ccvBlock_type) int {
 }
 
 // PUTSTATIC 0xB3 Put static field
-func checkPutstatic(ccvb *ccvBlock_type) int {
+func checkPutstatic(meth *methData) int {
 	// check that the index points to a field reference in the CP
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n PUTSTATIC at %d: CPslot (%d) invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != FieldRef {
 		errMsg := fmt.Sprintf("%s:\n PUTSTATIC at %d: CP entry (%d) is not a field reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1226,108 +1288,108 @@ func checkPutstatic(ccvb *ccvBlock_type) int {
 }
 
 // TABLESWITCH 0xAA
-func checkTableSwitch(ccvb *ccvBlock_type) int {
-	basePC := ccvb.PC
+func checkTableSwitch(meth *methData) int {
+	basePC := meth.PC
 
-	paddingBytes := 4 - ((ccvb.PC + 1) % 4)
+	paddingBytes := 4 - ((meth.PC + 1) % 4)
 	if paddingBytes == 4 {
 		paddingBytes = 0
 	}
 	basePC += paddingBytes
 	basePC += 4 // jump-size for default
-	low := types.FourBytesToInt64(ccvb.Code[basePC+1], ccvb.Code[basePC+2], ccvb.Code[basePC+3], ccvb.Code[basePC+4])
-	high := types.FourBytesToInt64(ccvb.Code[basePC+5], ccvb.Code[basePC+6], ccvb.Code[basePC+7], ccvb.Code[basePC+8])
+	low := types.FourBytesToInt64(meth.Code[basePC+1], meth.Code[basePC+2], meth.Code[basePC+3], meth.Code[basePC+4])
+	high := types.FourBytesToInt64(meth.Code[basePC+5], meth.Code[basePC+6], meth.Code[basePC+7], meth.Code[basePC+8])
 	basePC += 8 // 4 bytes for low, 4 bytes for high
 
 	if !(low <= high) {
 		errMsg := fmt.Sprintf("%s:\n TABLESWITCH at %d: low (%d) exceeds high (%d)",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, low, high)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, low, high)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	offsetsCount := high - low + 1
 	basePC += int(offsetsCount) * 4
-	return (basePC - ccvb.PC) + 1
+	return (basePC - meth.PC) + 1
 }
 
 // MULTIANEWARRAY 0xC5 (create a multidimensional array)
-func checkMultianewarray(ccvb *ccvBlock_type) int {
-	CPslot := (int(ccvb.Code[ccvb.PC+1]) * 256) + int(ccvb.Code[ccvb.PC+2]) // next 2 bytes point to CP entry
-	if CPslot < 1 || CPslot >= len(ccvb.CP.CpIndex) {
+func checkMultianewarray(meth *methData) int {
+	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n MULTIANEWARRAY at %d: CPslot (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPslot)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	CPentry := ccvb.CP.CpIndex[CPslot]
+	CPentry := meth.CP.CpIndex[CPslot]
 	if CPentry.Type != ClassRef {
 		// because this is not a ClassFormatError, we emit a trace message here
 		errMsg := fmt.Sprintf("%s:\n MULTIANEWARRAY at %d: CP entry (%d) is not a class reference",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, CPentry.Type)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
-	dimensions := ccvb.Code[ccvb.PC+3]
+	dimensions := meth.Code[meth.PC+3]
 	if dimensions == 0 {
 		errMsg := fmt.Sprintf("%s:\n MULTIANEWARRAY at %d: dimensions (%d) is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, dimensions)
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, dimensions)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
 
 	// we pop off as many ints from the stack as there are dimensions
-	ccvb.StackEntries -= int(dimensions)
+	meth.StackEntries -= int(dimensions)
 
 	return 4
 }
 
 // SIPUSH 0x11 create int from next 2 bytes and push it
-func checkSipush(ccvb *ccvBlock_type) int {
-	if len(ccvb.Code) > ccvb.PC+2 {
-		ccvb.StackEntries += 1
+func checkSipush(meth *methData) int {
+	if len(meth.Code) > meth.PC+2 {
+		meth.StackEntries += 1
 		return 3
 	}
-	errMsg := fmt.Sprintf("%s:\n SIPUSH at %d: len(ccvb.Code) (%d) is invalid",
-		excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, len(ccvb.Code))
+	errMsg := fmt.Sprintf("%s:\n SIPUSH at %d: len(meth.Code) (%d) is invalid",
+		excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, len(meth.Code))
 	trace.Error(errMsg)
 	return ERROR_OCCURRED
 }
 
 // WIDE
-func checkWide(ccvb *ccvBlock_type) int {
-	ccvb.wideInEffect = true
+func checkWide(meth *methData) int {
+	meth.wideInEffect = true
 	return 1
 }
 
 // === utility functions ===
 
 // a one-byte opcode that has nothing that can be checked
-func return1(*ccvBlock_type) int {
+func return1(*methData) int {
 	return 1
 }
 
-func return2(*ccvBlock_type) int {
+func return2(*methData) int {
 	return 2
 }
 
-func return3(*ccvBlock_type) int {
+func return3(*methData) int {
 	return 3
 }
 
-func return5(*ccvBlock_type) int {
+func return5(*methData) int {
 	return 5
 }
 
-func pushIntRet2(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func pushIntRet2(meth *methData) int {
+	meth.StackEntries += 1
 	return 2
 }
 
-func pushIntRet3(ccvb *ccvBlock_type) int {
-	ccvb.StackEntries += 1
+func pushIntRet3(meth *methData) int {
+	meth.StackEntries += 1
 	return 3
 }
 
@@ -1372,9 +1434,9 @@ func bytecodePushes32BitValue(bytecode byte) bool {
 }
 
 // bytecode instructions 204-255 (0xCB-0xFF) are disallowed in class files
-func invalidBytecode(ccvb *ccvBlock_type) int {
+func invalidBytecode(meth *methData) int {
 	errMsg := fmt.Sprintf("%s:\n Invalid bytecode instruction at %d: %X",
-		excNames.JVMexceptionNames[excNames.VerifyError], ccvb.PC, ccvb.Code[ccvb.PC])
+		excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, meth.Code[meth.PC])
 	trace.Error(errMsg)
 	return ERROR_OCCURRED
 }

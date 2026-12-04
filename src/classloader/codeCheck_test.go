@@ -156,35 +156,35 @@ func TestArith_StackDecrement(t *testing.T) { // test whether this is recognized
 // ==================== Utility Functions Tests ====================
 
 func TestReturn1(t *testing.T) {
-	result := return1(&ccvBlock_type{})
+	result := return1(&methData{})
 	if result != 1 {
 		t.Errorf("Expected return value 1, got: %d", result)
 	}
 }
 
 func TestReturn2(t *testing.T) {
-	result := return2(&ccvBlock_type{})
+	result := return2(&methData{})
 	if result != 2 {
 		t.Errorf("Expected return value 2, got: %d", result)
 	}
 }
 
 func TestReturn3(t *testing.T) {
-	result := return3(&ccvBlock_type{})
+	result := return3(&methData{})
 	if result != 3 {
 		t.Errorf("Expected return value 3, got: %d", result)
 	}
 }
 
 func TestReturn5(t *testing.T) {
-	result := return5(&ccvBlock_type{})
+	result := return5(&methData{})
 	if result != 5 {
 		t.Errorf("Expected return value 5, got: %d", result)
 	}
 }
 
 func TestPushIntRet2(t *testing.T) {
-	ccvb := ccvBlock_type{StackEntries: 0}
+	ccvb := methData{StackEntries: 0}
 	result := pushIntRet2(&ccvb)
 	if result != 2 {
 		t.Errorf("Expected return value 2, got: %d", result)
@@ -240,7 +240,7 @@ func TestCheckAconstnull_HighLevel(t *testing.T) {
 func TestCheckAconstnull_StackIncrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 0}
+	ccvb := methData{StackEntries: 0}
 	result := incrementStackEntries(&ccvb)
 
 	if result != 1 {
@@ -294,7 +294,7 @@ func TestCheckBipush_HighLevel(t *testing.T) {
 func TestCheckBipush_ValidLength(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.BIPUSH, 0x42},
 		PC:           0,
 		StackEntries: 0,
@@ -338,7 +338,7 @@ func TestDup_HighLevel(t *testing.T) {
 func TestDup(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 1}
+	ccvb := methData{StackEntries: 1}
 	result := checkDup1(&ccvb)
 
 	if result != 1 {
@@ -381,7 +381,7 @@ func TestDup2_LongDoubleOperation(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.NOP, opcodes.DUP2, opcodes.LADD},
 		PC:           1,
 		PrevPC:       0,
@@ -406,7 +406,7 @@ func TestDup2_RegularOperation(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is NOT for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.DUP2, opcodes.IADD},
 		PC:           0,
 		StackEntries: 2,
@@ -423,7 +423,7 @@ func TestDupInstructionsAtEndOfCode(t *testing.T) {
 	tests := []struct {
 		name  string
 		code  byte
-		check func(*ccvBlock_type) int
+		check func(*methData) int
 	}{
 		{name: "DUP2", code: opcodes.DUP2, check: checkDup2},
 		{name: "DUP2_X1", code: opcodes.DUP2_X1, check: checkDup2x1},
@@ -432,7 +432,7 @@ func TestDupInstructionsAtEndOfCode(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			ccvb := ccvBlock_type{
+			ccvb := methData{
 				Code:         []byte{test.code},
 				PC:           0,
 				PrevPC:       -1,
@@ -457,7 +457,7 @@ func TestDup2_X1_Preceding(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.LADD, opcodes.DUP2_X1, opcodes.NOP},
 		PC:           1,
 		PrevPC:       0,
@@ -480,7 +480,7 @@ func TestDup2_X1_Following(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LADD},
 		PC:           1,
 		PrevPC:       0,
@@ -503,7 +503,7 @@ func TestDup2_X2_Preceding(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.LADD, opcodes.DUP2_X2, opcodes.NOP},
 		PC:           1,
 		PrevPC:       0,
@@ -526,7 +526,7 @@ func TestDup2_X2_Following(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// Create code where next bytecode is for long/double
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LADD},
 		PC:           1,
 		PrevPC:       0,
@@ -636,7 +636,7 @@ func TestCheckGetfield_HighLevel(t *testing.T) {
 func TestCheckGetfield_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, FieldRef),
 		Code: []byte{opcodes.GETFIELD, 0x00, 0x01},
 		PC:   0,
@@ -714,7 +714,7 @@ func TestCheckGetstatic_HighLevel(t *testing.T) {
 func TestCheckGetstatic_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, FieldRef),
 		Code: []byte{opcodes.GETSTATIC, 0x00, 0x01},
 		PC:   0,
@@ -940,7 +940,7 @@ func TestCheckIfeq_HighLevel(t *testing.T) {
 func TestCheckIload_Normal(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 0, wideInEffect: false}
+	ccvb := methData{StackEntries: 0, wideInEffect: false}
 	result := checkIload(&ccvb)
 
 	if result != 2 {
@@ -954,7 +954,7 @@ func TestCheckIload_Normal(t *testing.T) {
 func TestCheckIload_Wide(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 0, wideInEffect: true}
+	ccvb := methData{StackEntries: 0, wideInEffect: true}
 	result := checkIload(&ccvb)
 
 	if result != 3 {
@@ -1151,7 +1151,7 @@ func TestCheckInvokedynamic_Success(t *testing.T) {
 		},
 		Utf8Refs: []string{"name", "desc"},
 	}
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   &cp,
 		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
 		PC:   0,
@@ -1165,7 +1165,7 @@ func TestCheckInvokedynamic_Success(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidCPslot(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createBasicCP(),                                       // CP with only 10 entries (0-9)
 		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0xFF, 0x00, 0x00}, // Slot 255
 		PC:   0,
@@ -1179,7 +1179,7 @@ func TestCheckInvokedynamic_InvalidCPslot(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidEntryType(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, 99), // Type 99 (invalid)
 		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
 		PC:   0,
@@ -1193,7 +1193,7 @@ func TestCheckInvokedynamic_InvalidEntryType(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidInvokeDynamicSlot(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP: &CPool{
 			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 1}}, // Slot 1 is out of bounds
 			InvokeDynamics: []InvokeDynamicEntry{},                // Empty
@@ -1210,7 +1210,7 @@ func TestCheckInvokedynamic_InvalidInvokeDynamicSlot(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidBootstrapIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP: &CPool{
 			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
 			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 5, NameAndType: 0}}, // BSM 5 out of bounds
@@ -1228,7 +1228,7 @@ func TestCheckInvokedynamic_InvalidBootstrapIndex(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidNameAndTypeIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP: &CPool{
 			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
 			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 5}}, // NAT 5 out of bounds
@@ -1246,7 +1246,7 @@ func TestCheckInvokedynamic_InvalidNameAndTypeIndex(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidNameAndTypeType(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP: &CPool{
 			CpIndex: []CpEntry{
 				{0, 0},
@@ -1268,7 +1268,7 @@ func TestCheckInvokedynamic_InvalidNameAndTypeType(t *testing.T) {
 
 func TestCheckInvokedynamic_InvalidNATDescriptorIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP: &CPool{
 			CpIndex: []CpEntry{
 				{0, 0},
@@ -1310,7 +1310,7 @@ func TestCheckInvokeinterface_HighLevel(t *testing.T) {
 func TestCheckInvokeinterface_ValidInterface(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, Interface),
 		Code: []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}, // count=2, zero=0
 		PC:   0,
@@ -2052,7 +2052,7 @@ func TestCheckMultianewarray_HighLevel(t *testing.T) {
 func TestCheckMultianewarray_ValidClassRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, ClassRef),
 		Code: []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02}, // dimensions = 2
 		PC:   0,
@@ -2129,7 +2129,7 @@ func TestCheckNewarray_HighLevel(t *testing.T) {
 func TestCheckNewarray_Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:           createBasicCP(),
 		Code:         []byte{opcodes.NEWARRAY, object.T_INT},
 		PC:           0,
@@ -2215,7 +2215,7 @@ func TestCheckPop_HighLevel(t *testing.T) {
 func TestCheckPop_StackDecrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 3}
+	ccvb := methData{StackEntries: 3}
 	result := checkPop(&ccvb)
 
 	if result != 1 {
@@ -2243,7 +2243,7 @@ func TestCheckPop2_HighLevel(t *testing.T) {
 func TestCheckPop2_StackDecrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{StackEntries: 3}
+	ccvb := methData{StackEntries: 3}
 	result := checkPop2(&ccvb)
 
 	if result != 1 {
@@ -2271,7 +2271,7 @@ func TestCheckPutfield_HighLevel(t *testing.T) {
 func TestCheckPutfield_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, FieldRef),
 		Code: []byte{opcodes.PUTFIELD, 0x00, 0x01},
 		PC:   0,
@@ -2344,7 +2344,7 @@ func TestCheckPutstatic_HighLevel(t *testing.T) {
 func TestCheckPutstatic_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		CP:   createCPWithEntry(1, FieldRef),
 		Code: []byte{opcodes.PUTSTATIC, 0x00, 0x01},
 		PC:   0,
@@ -2408,7 +2408,7 @@ func TestCodeCheckPutstatic(t *testing.T) {
 func TestCheckSipush_ValidLength(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.SIPUSH, 0x12, 0x34},
 		PC:           0,
 		StackEntries: 0,
@@ -2495,7 +2495,7 @@ func TestCheckTableswitch_InvalidRange(t *testing.T) {
 func TestCheckWide_Direct(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{wideInEffect: false}
+	ccvb := methData{wideInEffect: false}
 	result := checkWide(&ccvb)
 
 	if result != 1 {
@@ -2527,7 +2527,7 @@ func TestInvalidBytecode_Direct(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stderr = w
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code: []byte{0xCB},
 		PC:   0,
 	}
@@ -2656,7 +2656,7 @@ func TestCheckGotow_IllegalJump(t *testing.T) {
 func TestCheckDup2x1_64BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.LCONST_0, opcodes.DUP2_X1},
 		PC:           1,
 		PrevPC:       0,
@@ -2675,7 +2675,7 @@ func TestCheckDup2x1_64BitDirect(t *testing.T) {
 func TestCheckDup2x1_Next64BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LCONST_0},
 		PC:           1,
 		PrevPC:       0,
@@ -2694,7 +2694,7 @@ func TestCheckDup2x1_Next64BitDirect(t *testing.T) {
 func TestCheckDup2x1_32BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.ICONST_0, opcodes.DUP2_X1},
 		PC:           1,
 		PrevPC:       0,
@@ -2713,7 +2713,7 @@ func TestCheckDup2x1_32BitDirect(t *testing.T) {
 func TestCheckDup2x2_64BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.LCONST_0, opcodes.DUP2_X2},
 		PC:           1,
 		PrevPC:       0,
@@ -2732,7 +2732,7 @@ func TestCheckDup2x2_64BitDirect(t *testing.T) {
 func TestCheckDup2x2_Next64BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LCONST_0},
 		PC:           1,
 		PrevPC:       0,
@@ -2751,7 +2751,7 @@ func TestCheckDup2x2_Next64BitDirect(t *testing.T) {
 func TestCheckDup2x2_32BitDirect(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := ccvBlock_type{
+	ccvb := methData{
 		Code:         []byte{opcodes.ICONST_0, opcodes.DUP2_X2},
 		PC:           1,
 		PrevPC:       0,
@@ -2844,14 +2844,14 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		checkFunc   func(*ccvBlock_type) int
-		ccvb        ccvBlock_type
+		checkFunc   func(*methData) int
+		ccvb        methData
 		expectedStr string
 	}{
 		{
 			name:      "GETFIELD invalid CPslot",
 			checkFunc: checkGetfield,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				CP:   createBasicCP(),
 				Code: []byte{opcodes.GETFIELD, 0x00, 0xFF},
 				PC:   0,
@@ -2861,7 +2861,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "GETSTATIC invalid CPslot",
 			checkFunc: checkGetstatic,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				CP:   createBasicCP(),
 				Code: []byte{opcodes.GETSTATIC, 0x00, 0xFF},
 				PC:   0,
@@ -2871,7 +2871,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "JSR illegal jump",
 			checkFunc: checkGoto,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				Code: []byte{opcodes.JSR, 0x7F, 0xFF},
 				PC:   0,
 			},
@@ -2880,7 +2880,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "IF_ICMPEQ illegal jump",
 			checkFunc: checkIf,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				Code: []byte{opcodes.IF_ICMPEQ, 0x7F, 0xFF},
 				PC:   0,
 			},
@@ -2889,7 +2889,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "IFEQ illegal jump",
 			checkFunc: checkIfzero,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				Code: []byte{opcodes.IFEQ, 0x7F, 0xFF},
 				PC:   0,
 			},
@@ -2898,7 +2898,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "FLOAD_0 invalid locals",
 			checkFunc: checkIload0,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				Code:      []byte{opcodes.FLOAD_0},
 				PC:        0,
 				MaxLocals: 0,
@@ -2908,7 +2908,7 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		{
 			name:      "DLOAD_0 invalid locals",
 			checkFunc: checkLload0,
-			ccvb: ccvBlock_type{
+			ccvb: methData{
 				Code:      []byte{opcodes.DLOAD_0},
 				PC:        0,
 				MaxLocals: 1,
