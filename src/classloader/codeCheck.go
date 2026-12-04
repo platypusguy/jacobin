@@ -687,7 +687,7 @@ func checkAnewarray(meth *methData) int {
 		return ERROR_OCCURRED
 	}
 
-	meth.StackEntries += 1 // for the dimension of the array
+	meth.TOS -= 1 // for the dimension of the array
 
 	return 3
 }
@@ -695,7 +695,7 @@ func checkAnewarray(meth *methData) int {
 // BIPUSH 0x10 Push following byte onto op stack
 func checkBipush(meth *methData) int {
 	if len(meth.Code) > meth.PC+1 {
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 2
 	}
 	errMsg := fmt.Sprintf("%s:\n BIPUSH at %d: len(meth.Code) (%d) is exceeds meth.PC+1 (%d)",
@@ -706,7 +706,8 @@ func checkBipush(meth *methData) int {
 
 // DUP  Push a duplicate of the top stack value onto the stack.
 func checkDup1(meth *methData) int {
-	meth.StackEntries += 1
+	meth.StackOps[meth.TOS+1] = meth.StackOps[meth.TOS]
+	meth.TOS += 1
 	return 1
 }
 
@@ -722,11 +723,11 @@ func checkDup2(meth *methData) int {
 	// TODO: should we be testing the previous bytecode instead? That's what we do in Dup2x1
 	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the next bytecode is for a long or double
 		meth.Code[meth.PC] = 0x59 // change DUP2 to DUP
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 1
 	}
 dup2:
-	meth.StackEntries += 2
+	meth.TOS += 2
 	return 1
 }
 
@@ -738,17 +739,17 @@ func checkDup2x1(meth *methData) int {
 
 	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 1
 	}
 
 	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the next bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 1
 	}
 dup2x1:
-	meth.StackEntries += 2
+	meth.TOS += 2
 	return 1
 }
 
@@ -760,17 +761,17 @@ func checkDup2x2(meth *methData) int {
 
 	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 1
 	}
 
 	if meth.PC+1 < len(meth.Code) && bytecodeIsForLongOrDouble(meth.Code[meth.PC+1]) { // check if the following bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
-		meth.StackEntries += 1
+		meth.TOS += 1
 		return 1
 	}
 dup2x2:
-	meth.StackEntries += 2
+	meth.TOS += 2
 	return 1
 }
 
@@ -883,7 +884,7 @@ func checkIf(meth *methData) int { // most IF* bytecodes come here. Jump if cond
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries -= 2
+	meth.TOS -= 2
 	return 3
 }
 
@@ -896,7 +897,7 @@ func checkIfzero(meth *methData) int { // Jump if condition w.r.t 0 is met
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 3
 }
 
@@ -1147,12 +1148,12 @@ func checkInvokevirtual(meth *methData) int {
 
 // ISTORE
 func storeInt(meth *methData) int {
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 1
 }
 
 func storeIntRet2(meth *methData) int {
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 2
 }
 
@@ -1249,7 +1250,9 @@ func checkNew(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
-	meth.StackEntries += 1
+
+	meth.TOS += 1
+	meth.StackOps[meth.TOS] = frames.OpRef
 	return 3
 }
 
@@ -1268,13 +1271,13 @@ func checkNewArray(meth *methData) int {
 
 // POP
 func checkPop(meth *methData) int {
-	meth.StackEntries -= 1
+	meth.TOS -= 1
 	return 1
 }
 
 // POP2
 func checkPop2(meth *methData) int {
-	meth.StackEntries -= 2
+	meth.TOS -= 2
 	return 1
 }
 
@@ -1374,7 +1377,7 @@ func checkMultianewarray(meth *methData) int {
 	}
 
 	// we pop off as many ints from the stack as there are dimensions
-	meth.StackEntries -= int(dimensions)
+	meth.TOS -= int(dimensions)
 
 	return 4
 }
@@ -1382,7 +1385,8 @@ func checkMultianewarray(meth *methData) int {
 // SIPUSH 0x11 create int from next 2 bytes and push it
 func checkSipush(meth *methData) int {
 	if len(meth.Code) > meth.PC+2 {
-		meth.StackEntries += 1
+		meth.TOS += 1
+		meth.StackOps[meth.TOS] = frames.OpInt
 		return 3
 	}
 	errMsg := fmt.Sprintf("%s:\n SIPUSH at %d: len(meth.Code) (%d) is invalid",
@@ -1417,12 +1421,12 @@ func return5(*methData) int {
 }
 
 func pushIntRet2(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
 	return 2
 }
 
 func pushIntRet3(meth *methData) int {
-	meth.StackEntries += 1
+	meth.TOS += 1
 	return 3
 }
 

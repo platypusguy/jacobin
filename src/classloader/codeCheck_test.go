@@ -1,6 +1,6 @@
 /*
  * Jacobin VM - A Java virtual machine
- * Copyright (c) 2025 by the Jacobin Authors. All rights reserved.
+ * Copyright (c) 2025-6 by the Jacobin Authors. All rights reserved.
  * Licensed under Mozilla Public License 2.0 (MPL 2.0)  Consult jacobin.org.
  */
 
@@ -25,13 +25,39 @@ func createBasicCP() *CPool {
 	return &CP
 }
 
-// Helper function to create a constant pool with specific entry types
+// Helper function to create a constant pool with a specific entry type
 func createCPWithEntry(index int, entryType int) *CPool {
 	CP := createBasicCP()
 	if index < len(CP.CpIndex) {
 		CP.CpIndex[index] = CpEntry{Type: uint16(entryType), Slot: 0}
 	}
 	return CP
+}
+
+// Helper function to capture stderr output during a test call
+func captureStderr(fn func()) string {
+	normalStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		fn()
+		return ""
+	}
+	os.Stderr = w
+	defer func() {
+		os.Stderr = normalStderr
+	}()
+
+	outCh := make(chan string, 1)
+	go func() {
+		msg, _ := io.ReadAll(r)
+		_ = r.Close()
+		outCh <- string(msg)
+	}()
+
+	fn()
+
+	_ = w.Close()
+	return <-outCh
 }
 
 // ==================== CheckCodeValidity Main Functions ====================
@@ -44,7 +70,7 @@ func TestCheckCodeValidity_NilCodePointer(t *testing.T) {
 
 	err := CheckCodeValidity(nil, cp, 5, 6, af, nil)
 	if err == nil {
-		t.Errorf("Expected error for nil codePtr, but got none")
+		t.Fatalf("Expected error for nil codePtr, but got none")
 	}
 	if !strings.Contains(err.Error(), "ptr to code segment is nil") {
 		t.Errorf("Expected specific error message, got: %s", err.Error())
@@ -60,7 +86,7 @@ func TestCheckCodeValidity_EmptyCodeNonAbstract(t *testing.T) {
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
 	if err == nil {
-		t.Errorf("Expected error for empty code in non-abstract class, but got none")
+		t.Fatalf("Expected error for empty code in non-abstract class, but got none")
 	}
 	if !strings.Contains(err.Error(), "Empty code segment") {
 		t.Errorf("Expected specific error message, got: %s", err.Error())
@@ -83,11 +109,11 @@ func TestCheckCodeValidity_EmptyCodeAbstract(t *testing.T) {
 func TestCheckCodeValidity_NilConstantPool(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x00} // NOP
+	code := []byte{opcodes.NOP}
 
 	err := CheckCodeValidity(&code, nil, 5, 6, AccessFlags{}, nil)
 	if err == nil {
-		t.Errorf("Expected error for nil constant pool, but got none")
+		t.Fatalf("Expected error for nil constant pool, but got none")
 	}
 	if !strings.Contains(err.Error(), "ptr to constant pool is nil") {
 		t.Errorf("Expected specific error message, got: %s", err.Error())
@@ -97,13 +123,13 @@ func TestCheckCodeValidity_NilConstantPool(t *testing.T) {
 func TestCheckCodeValidity_EmptyConstantPool(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x00} // NOP
-	cp := CPool{}        // empty CP
+	code := []byte{opcodes.NOP}
+	cp := CPool{} // empty CP
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
 	if err == nil {
-		t.Errorf("Expected error for empty constant pool, but got none")
+		t.Fatalf("Expected error for empty constant pool, but got none")
 	}
 	if !strings.Contains(err.Error(), "empty constant pool") {
 		t.Errorf("Expected specific error message, got: %s", err.Error())
@@ -113,11 +139,12 @@ func TestCheckCodeValidity_EmptyConstantPool(t *testing.T) {
 func TestCheckCodeValidity_ValidCode(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x00, 0x01, 0xB1} // NOP, ACONST_NULL, RETURN
+	code := []byte{opcodes.NOP, opcodes.ACONST_NULL, opcodes.RETURN}
 	cp := createBasicCP()
 	af := AccessFlags{}
+	methName := "testMethod()V"
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, &methName)
 	if err != nil {
 		t.Errorf("Expected no error for valid code, but got: %s", err.Error())
 	}
@@ -127,23 +154,26 @@ func TestCheckCodeValidity_InvalidBytecodeLength(t *testing.T) {
 	globals.InitGlobals("test")
 
 	// BIPUSH requires 1 additional byte but we don't provide it
-	code := []byte{0x10} // BIPUSH
+	code := []byte{opcodes.BIPUSH}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
-		t.Errorf("Expected error for invalid bytecode length, but got none")
+		t.Fatalf("Expected error for invalid bytecode length, but got none")
 	}
 	if !strings.Contains(err.Error(), "Invalid bytecode or argument") {
 		t.Errorf("Expected specific error message, got: %s", err.Error())
 	}
 }
 
-func TestArith_StackDecrement(t *testing.T) { // test whether this is recognized as a 32-bit value push
+func TestArith_StackDecrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.IADD} // IADD
+	code := []byte{opcodes.IADD}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -153,77 +183,161 @@ func TestArith_StackDecrement(t *testing.T) { // test whether this is recognized
 	}
 }
 
-// ==================== Utility Functions Tests ====================
+// ==================== Instruction-Length & Helper Behavior via CheckCodeValidity ====================
 
 func TestReturn1(t *testing.T) {
-	result := return1(&methData{})
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.NOP, opcodes.SWAP, opcodes.I2L, opcodes.RETURN}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected valid 1-byte opcodes to pass, got: %v", err)
 	}
 }
 
 func TestReturn2(t *testing.T) {
-	result := return2(&methData{})
-	if result != 2 {
-		t.Errorf("Expected return value 2, got: %d", result)
+	globals.InitGlobals("test")
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	valid := []byte{opcodes.RET, 0x01, opcodes.NOP}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected RET (2-byte opcode) to pass, got: %v", err)
+	}
+
+	truncated := []byte{opcodes.RET}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated RET to fail length check, but got none")
 	}
 }
 
 func TestReturn3(t *testing.T) {
-	result := return3(&methData{})
-	if result != 3 {
-		t.Errorf("Expected return value 3, got: %d", result)
+	globals.InitGlobals("test")
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	valid := []byte{opcodes.IINC, 0x01, 0x01, opcodes.CHECKCAST, 0x00, 0x01, opcodes.NOP}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected 3-byte opcodes to pass, got: %v", err)
+	}
+
+	truncated := []byte{opcodes.IINC, 0x01}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated IINC to fail length check, but got none")
 	}
 }
 
 func TestReturn5(t *testing.T) {
-	result := return5(&methData{})
-	if result != 5 {
-		t.Errorf("Expected return value 5, got: %d", result)
+	globals.InitGlobals("test")
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	valid := []byte{opcodes.JSR_W, 0x00, 0x00, 0x00, 0x01, opcodes.NOP}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected JSR_W (5-byte opcode) to pass, got: %v", err)
+	}
+
+	truncated := []byte{opcodes.JSR_W, 0x00, 0x00, 0x00}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated JSR_W to fail length check, but got none")
 	}
 }
 
 func TestPushIntRet2(t *testing.T) {
-	ccvb := methData{StackEntries: 0}
-	result := pushIntRet2(&ccvb)
-	if result != 2 {
-		t.Errorf("Expected return value 2, got: %d", result)
+	globals.InitGlobals("test")
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	valid := []byte{opcodes.LDC, 0x01, opcodes.ALOAD, 0x02, opcodes.NOP}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected LDC/ALOAD (2-byte opcodes) to pass, got: %v", err)
 	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries 1, got: %d", ccvb.StackEntries)
+
+	truncated := []byte{opcodes.LDC}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated LDC to fail length check, but got none")
 	}
 }
 
 func TestByteCodeIsForLongOrDouble_LongDoubleCodes(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Test some long/double bytecodes
-	longDoubleCodes := []byte{0x09, 0x0A, 0x0E, 0x0F, 0x14, 0x16, 0x18}
-	for _, code := range longDoubleCodes {
-		result := bytecodeIsForLongOrDouble(code)
-		if !result {
-			t.Errorf("Expected true for long/double bytecode 0x%02X, got false", code)
-		}
+	// Following DUP2 with a long/double opcode (after a non-32-bit-push predecessor)
+	// should cause CheckCodeValidity to rewrite DUP2 to DUP.
+	cases := []struct {
+		name     string
+		sequence []byte
+	}{
+		{"LCONST_0", []byte{opcodes.NOP, opcodes.DUP2, opcodes.LCONST_0}},
+		{"LCONST_1", []byte{opcodes.NOP, opcodes.DUP2, opcodes.LCONST_1}},
+		{"DCONST_0", []byte{opcodes.NOP, opcodes.DUP2, opcodes.DCONST_0}},
+		{"DCONST_1", []byte{opcodes.NOP, opcodes.DUP2, opcodes.DCONST_1}},
+		{"LDC2_W", []byte{opcodes.NOP, opcodes.DUP2, opcodes.LDC2_W, 0x00, 0x01}},
+		{"LLOAD", []byte{opcodes.NOP, opcodes.DUP2, opcodes.LLOAD, 0x01}},
+		{"DLOAD", []byte{opcodes.NOP, opcodes.DUP2, opcodes.DLOAD, 0x01}},
+	}
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code := append([]byte(nil), tc.sequence...)
+			if err := CheckCodeValidity(&code, cp, 10, 6, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed for %s: %v", tc.name, err)
+			}
+			if code[1] != opcodes.DUP {
+				t.Errorf("Expected DUP2 to be converted to DUP before %s (0x%02X), got 0x%02X",
+					tc.name, tc.sequence[2], code[1])
+			}
+		})
 	}
 }
 
 func TestByteCodeIsForLongOrDouble_OtherCodes(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Test some non-long/double bytecodes
-	otherCodes := []byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11}
-	for _, code := range otherCodes {
-		result := bytecodeIsForLongOrDouble(code)
-		if result {
-			t.Errorf("Expected false for non-long/double bytecode 0x%02X, got true", code)
-		}
+	// Following DUP2 with a non-long/double opcode should leave DUP2 unchanged.
+	cases := []struct {
+		name     string
+		sequence []byte
+	}{
+		{"NOP", []byte{opcodes.NOP, opcodes.DUP2, opcodes.NOP}},
+		{"ACONST_NULL", []byte{opcodes.NOP, opcodes.DUP2, opcodes.ACONST_NULL}},
+		{"ICONST_M1", []byte{opcodes.NOP, opcodes.DUP2, opcodes.ICONST_M1}},
+		{"ICONST_0", []byte{opcodes.NOP, opcodes.DUP2, opcodes.ICONST_0}},
+		{"ICONST_1", []byte{opcodes.NOP, opcodes.DUP2, opcodes.ICONST_1}},
+		{"ICONST_2", []byte{opcodes.NOP, opcodes.DUP2, opcodes.ICONST_2}},
+		{"BIPUSH", []byte{opcodes.NOP, opcodes.DUP2, opcodes.BIPUSH, 0x01}},
+		{"SIPUSH", []byte{opcodes.NOP, opcodes.DUP2, opcodes.SIPUSH, 0x00, 0x01}},
+	}
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code := append([]byte(nil), tc.sequence...)
+			if err := CheckCodeValidity(&code, cp, 10, 6, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed for %s: %v", tc.name, err)
+			}
+			if code[1] != opcodes.DUP2 {
+				t.Errorf("Expected DUP2 to remain unchanged before %s (0x%02X), got 0x%02X",
+					tc.name, tc.sequence[2], code[1])
+			}
+		})
 	}
 }
 
 // ==================== Individual bytecode checks in alphabetical order of the instructions ========
 
 // ACONST_NULL
-
 func TestCheckAconstnull_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
@@ -243,27 +357,55 @@ func TestAnewarrayInvalidReference(t *testing.T) {
 
 	code := []byte{opcodes.ANEWARRAY, 0x00, 0x01, 0x00}
 	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10, 10)
+	cp.CpIndex = make([]CpEntry, 10)
 	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
 	cp.CpIndex[1] = CpEntry{Type: FieldRef, Slot: 0} // should be class or interface
-	// now create the pointed-to FieldRef
-	cp.FieldRefs = make([]ResolvedFieldEntry, 1, 1)
+	cp.FieldRefs = make([]ResolvedFieldEntry, 1)
 	cp.FieldRefs[0] = ResolvedFieldEntry{}
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	})
 	if err == nil {
-		t.Errorf("Expected error for invalid reference in ANEWARRAY, but got none")
-		return
+		t.Fatalf("Expected error for invalid reference in ANEWARRAY, but got none")
 	}
-
 	if !strings.Contains(err.Error(), "Invalid bytecode") {
 		t.Errorf("Expected error message to contain 'Invalid bytecode', got: %s", err.Error())
 	}
 }
 
-// BIPUSH
+func TestAnewarray_Interface(t *testing.T) {
+	globals.InitGlobals("test")
 
+	code := []byte{opcodes.ANEWARRAY, 0x00, 0x01}
+	cp := createCPWithEntry(1, int(Interface))
+	af := AccessFlags{}
+
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for ANEWARRAY with Interface: %v", err)
+	}
+}
+
+func TestCheckAnewarray_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.ANEWARRAY, 0x00, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid ANEWARRAY CP slot, but got none")
+	}
+}
+
+// BIPUSH
 func TestCheckBipush_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
@@ -280,16 +422,13 @@ func TestCheckBipush_HighLevel(t *testing.T) {
 func TestCheckBipush_ValidLength(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		Code:         []byte{opcodes.BIPUSH, 0x42},
-		PC:           0,
-		StackEntries: 0,
-	}
+	code := []byte{opcodes.BIPUSH, 0x42, opcodes.NOP}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkBipush(&ccvb)
-
-	if result != 2 {
-		t.Errorf("Expected return value 2, got: %d", result)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected BIPUSH followed by NOP to succeed, got: %v", err)
 	}
 }
 
@@ -300,18 +439,20 @@ func TestCheckBipush_InsufficientLength(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for insufficient BIPUSH length, but got none")
 	}
 }
 
 // DUP
-
 func TestDup_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.DUP} // DUP
+	code := []byte{opcodes.DUP}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -324,23 +465,21 @@ func TestDup_HighLevel(t *testing.T) {
 func TestDup(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{StackEntries: 1}
-	result := checkDup1(&ccvb)
+	code := []byte{opcodes.ICONST_0, opcodes.DUP, opcodes.DUP_X1, opcodes.DUP_X2, opcodes.RETURN}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if ccvb.StackEntries != 2 {
-		t.Errorf("Expected StackEntries to increase by 1, got: %d", ccvb.StackEntries)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for DUP/DUP_X1/DUP_X2: %v", err)
 	}
 }
 
 // DUP2
-
 func TestDup2_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x09, 0x5C, 0x00} // LCONST_0, DUP2, NOP (extra byte for DUP2 to check next instruction)
+	code := []byte{opcodes.LCONST_0, opcodes.DUP2, opcodes.NOP}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -353,7 +492,7 @@ func TestDup2_HighLevel(t *testing.T) {
 func TestDup2_HighLevel2(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x03, 0x5C} // ICONST_0, DUP2
+	code := []byte{opcodes.ICONST_0, opcodes.DUP2}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -361,172 +500,221 @@ func TestDup2_HighLevel2(t *testing.T) {
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
+	if code[1] != opcodes.DUP2 {
+		t.Errorf("Expected DUP2 after 32-bit push to remain DUP2, got: 0x%x", code[1])
+	}
 }
 
 func TestDup2_LongDoubleOperation(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.NOP, opcodes.DUP2, opcodes.LADD},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
+	code := []byte{opcodes.NOP, opcodes.DUP2, opcodes.LADD}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkDup2(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if ccvb.StackEntries != 2 {
-		t.Errorf("Expected StackEntries to increase by 1, got: %d", ccvb.StackEntries)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
 	// Check that DUP2 was converted to DUP
-	if ccvb.Code[ccvb.PC] != opcodes.DUP {
-		t.Errorf("Expected DUP2 to be converted to DUP, got: 0x%x", ccvb.Code[ccvb.PC])
+	if code[1] != opcodes.DUP {
+		t.Errorf("Expected DUP2 to be converted to DUP, got: 0x%x", code[1])
 	}
 }
 
 func TestDup2_RegularOperation(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is NOT for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.DUP2, opcodes.IADD},
-		PC:           0,
-		StackEntries: 2,
+	code := []byte{opcodes.DUP2, opcodes.IADD}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
-
-	result := checkDup2(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	if code[0] != opcodes.DUP2 {
+		t.Errorf("Expected DUP2 to remain unchanged before IADD, got: 0x%x", code[0])
 	}
 }
 
 func TestDupInstructionsAtEndOfCode(t *testing.T) {
+	globals.InitGlobals("test")
+
 	tests := []struct {
-		name  string
-		code  byte
-		check func(*methData) int
+		name   string
+		opcode byte
 	}{
-		{name: "DUP2", code: opcodes.DUP2, check: checkDup2},
-		{name: "DUP2_X1", code: opcodes.DUP2_X1, check: checkDup2x1},
-		{name: "DUP2_X2", code: opcodes.DUP2_X2, check: checkDup2x2},
+		{name: "DUP2", opcode: opcodes.DUP2},
+		{name: "DUP2_X1", opcode: opcodes.DUP2_X1},
+		{name: "DUP2_X2", opcode: opcodes.DUP2_X2},
 	}
+
+	cp := createBasicCP()
+	af := AccessFlags{}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			ccvb := methData{
-				Code:         []byte{test.code},
-				PC:           0,
-				PrevPC:       -1,
-				StackEntries: 1,
+			code := []byte{test.opcode}
+			if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed: %v", err)
 			}
-
-			if result := test.check(&ccvb); result != 1 {
-				t.Fatalf("Expected return value 1, got: %d", result)
-			}
-			if ccvb.Code[0] != test.code {
-				t.Errorf("Expected opcode 0x%x to remain unchanged, got: 0x%x", test.code, ccvb.Code[0])
-			}
-			if ccvb.StackEntries != 3 {
-				t.Errorf("Expected stack entries to be 3, got: %d", ccvb.StackEntries)
+			if code[0] != test.opcode {
+				t.Errorf("Expected opcode 0x%x to remain unchanged, got: 0x%x", test.opcode, code[0])
 			}
 		})
 	}
 }
 
-// DUP2_X1 test when the preceding bytecode is for long or double
+// DUP2_X1
 func TestDup2_X1_Preceding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.LADD, opcodes.DUP2_X1, opcodes.NOP},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
+	code := []byte{opcodes.LADD, opcodes.DUP2_X1, opcodes.NOP}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkDup2x1(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
-	// Check that DUP2_X1 was converted to DUP_X1
-	if ccvb.Code[ccvb.PC] != opcodes.DUP_X1 {
-		t.Errorf("Expected DUP2_X1 to be converted to DUP_X1, got: 0x%x", ccvb.Code[ccvb.PC])
+	if code[1] != opcodes.DUP_X1 {
+		t.Errorf("Expected DUP2_X1 to be converted to DUP_X1, got: 0x%x", code[1])
 	}
 }
 
-// DUP2_X1 test when the following bytecode is for long or double
 func TestDup2_X1_Following(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LADD},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
+	code := []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LADD}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkDup2x1(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
-	// Check that DUP2_X1 was converted to DUP_X1
-	if ccvb.Code[ccvb.PC] != opcodes.DUP_X1 {
-		t.Errorf("Expected DUP2_X1 to be converted to DUP_X1, got: 0x%x", ccvb.Code[ccvb.PC])
+	if code[1] != opcodes.DUP_X1 {
+		t.Errorf("Expected DUP2_X1 to be converted to DUP_X1, got: 0x%x", code[1])
 	}
 }
 
-// DUP2_X2 test when the preceding bytecode is for long or double
+func TestCheckDup2x1_64Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.LCONST_0, opcodes.DUP2_X1}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP_X1 {
+		t.Errorf("Expected opcode at index 1 to be converted to DUP_X1 (0x%02X), got 0x%02X", opcodes.DUP_X1, code[1])
+	}
+}
+
+func TestCheckDup2x1_Next64Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LCONST_0}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP_X1 {
+		t.Errorf("Expected opcode at index 1 to be converted to DUP_X1 (0x%02X), got 0x%02X", opcodes.DUP_X1, code[1])
+	}
+}
+
+func TestCheckDup2x1_32Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.ICONST_0, opcodes.DUP2_X1}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP2_X1 {
+		t.Errorf("Expected opcode at index 1 to remain DUP2_X1, got 0x%02X", code[1])
+	}
+}
+
+// DUP2_X2
 func TestDup2_X2_Preceding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.LADD, opcodes.DUP2_X2, opcodes.NOP},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
+	code := []byte{opcodes.LADD, opcodes.DUP2_X2, opcodes.NOP}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkDup2x2(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
-	// Check that DUP2_X1 was converted to DUP_X1
-	if ccvb.Code[ccvb.PC] != opcodes.DUP_X2 {
-		t.Errorf("Expected DUP2_X2 to be converted to DUP_X2, got: 0x%x", ccvb.Code[ccvb.PC])
+	if code[1] != opcodes.DUP_X2 {
+		t.Errorf("Expected DUP2_X2 to be converted to DUP_X2, got: 0x%x", code[1])
 	}
 }
 
-// DUP2_X2 test when the following bytecode is for long or double
 func TestDup2_X2_Following(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create code where next bytecode is for long/double
-	ccvb := methData{
-		Code:         []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LADD},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
+	code := []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LADD}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkDup2x2(&ccvb)
-
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
 	}
-	// Check that DUP2_X1 was converted to DUP_X1
-	if ccvb.Code[ccvb.PC] != opcodes.DUP_X2 {
-		t.Errorf("Expected DUP2_X2 to be converted to DUP_X2, got: 0x%x", ccvb.Code[ccvb.PC])
+	if code[1] != opcodes.DUP_X2 {
+		t.Errorf("Expected DUP2_X2 to be converted to DUP_X2, got: 0x%x", code[1])
+	}
+}
+
+func TestCheckDup2x2_64Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.LCONST_0, opcodes.DUP2_X2}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP_X2 {
+		t.Errorf("Expected opcode at index 1 to be converted to DUP_X2 (0x%02X), got 0x%02X", opcodes.DUP_X2, code[1])
+	}
+}
+
+func TestCheckDup2x2_Next64Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LCONST_0}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP_X2 {
+		t.Errorf("Expected opcode at index 1 to be converted to DUP_X2 (0x%02X), got 0x%02X", opcodes.DUP_X2, code[1])
+	}
+}
+
+func TestCheckDup2x2_32Bit(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.ICONST_0, opcodes.DUP2_X2}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if code[1] != opcodes.DUP2_X2 {
+		t.Errorf("Expected opcode at index 1 to remain DUP2_X2, got 0x%02X", code[1])
 	}
 }
 
@@ -534,7 +722,7 @@ func TestDup2_X2_Following(t *testing.T) {
 func TestPushFloat0_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.FCONST_0} // FCONST_0
+	code := []byte{opcodes.FCONST_0}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -548,17 +736,11 @@ func TestPushFloat0_HighLevel(t *testing.T) {
 func TestPushFloatRet2_StackIncrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with FLOAD (0x17) which calls pushFloatRet2
-	code := []byte{opcodes.FLOAD, 0x01} // FLOAD with local variable index 1
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.FLOAD, 0x01}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -568,17 +750,11 @@ func TestPushFloatRet2_StackIncrement(t *testing.T) {
 func TestStore_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with FSTORE (0x38) which calls storeFloatRet2
-	code := []byte{opcodes.FSTORE, 0x01} // FSTORE with local variable index 1
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.FSTORE, 0x01}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -588,17 +764,11 @@ func TestStore_HighLevel(t *testing.T) {
 func TestStore0_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with FSTORE_0 (0x43) which calls storeFloat
 	code := []byte{opcodes.FSTORE_0}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -608,7 +778,7 @@ func TestStore0_HighLevel(t *testing.T) {
 func TestCheckGetfield_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.GETFIELD, 0x00, 0x01} // GETFIELD with CP index 1
+	code := []byte{opcodes.GETFIELD, 0x00, 0x01}
 	cp := createCPWithEntry(1, int(FieldRef))
 	af := AccessFlags{}
 
@@ -618,65 +788,49 @@ func TestCheckGetfield_HighLevel(t *testing.T) {
 	}
 }
 
-// GETFIELD: valid field ref
 func TestCheckGetfield_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, FieldRef),
-		Code: []byte{opcodes.GETFIELD, 0x00, 0x01},
-		PC:   0,
-	}
-
-	result := checkGetfield(&ccvb)
-
-	if result != 3 {
-		t.Errorf("Expected return value 3, got: %d", result)
-	}
-}
-
-// GETFIELD: invalid CP slot
-func TestCheckGetfield_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.GETFIELD, 0x00, 0xFF} // GETFIELD with invalid CP index
-	cp := createBasicCP()
+	code := []byte{opcodes.GETFIELD, 0x00, 0x01, opcodes.NOP}
+	cp := createCPWithEntry(1, FieldRef)
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected GETFIELD with valid field ref to pass, got: %v", err)
+	}
+}
+
+func TestCheckGetfield_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.GETFIELD, 0x00, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid GETFIELD CP slot, but got none")
 	}
 }
 
-// GETFIELD: invalid field ref (points to method ref)
 func TestCodeCheckGetfield(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// redirect stderr so as not to pollute the test output with the expected error message
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.GETFIELD, 0x00, 0x01} // GETFIELD pointing to slot 1
-	CP := CPool{}
-	CP.CpIndex = make([]CpEntry, 10)
-	CP.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	CP.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0} // should be a field ref
-
+	code := []byte{opcodes.GETFIELD, 0x00, 0x01}
+	cp := createCPWithEntry(1, MethodRef) // should be a field ref
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &CP, 5, 6, af, nil)
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("GETFIELD: Expected error but did not get one.")
 	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
-
 	if !strings.Contains(errMsg, "java.lang.VerifyError") || !strings.Contains(errMsg, "not a field reference") {
 		t.Errorf("GETFIELD: Did not get expected error message, got: %s", errMsg)
 	}
@@ -686,7 +840,7 @@ func TestCodeCheckGetfield(t *testing.T) {
 func TestCheckGetstatic_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.GETSTATIC, 0x00, 0x01} // GETSTATIC with CP index 1
+	code := []byte{opcodes.GETSTATIC, 0x00, 0x01}
 	cp := createCPWithEntry(1, int(FieldRef))
 	af := AccessFlags{}
 
@@ -696,65 +850,49 @@ func TestCheckGetstatic_HighLevel(t *testing.T) {
 	}
 }
 
-// GETSTATIC: valid field ref
 func TestCheckGetstatic_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, FieldRef),
-		Code: []byte{opcodes.GETSTATIC, 0x00, 0x01},
-		PC:   0,
-	}
-
-	result := checkGetfield(&ccvb)
-
-	if result != 3 {
-		t.Errorf("GETSTATIC: Expected return value 3, got: %d", result)
-	}
-}
-
-// GETSTATIC: invalid CP slot
-func TestCheckGetstatic_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.GETSTATIC, 0x00, 0xFF} // GETSTATIC with invalid CP index
-	cp := createBasicCP()
+	code := []byte{opcodes.GETSTATIC, 0x00, 0x01, opcodes.NOP}
+	cp := createCPWithEntry(1, FieldRef)
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("GETSTATIC: Expected valid field ref to pass, got: %v", err)
+	}
+}
+
+func TestCheckGetstatic_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.GETSTATIC, 0x00, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid GETSTATIC CP slot, but got none")
 	}
 }
 
-// GETSTATIC: invalid field ref (points to method ref)
 func TestCodeCheckGetStatic(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// redirect stderr so as not to pollute the test output with the expected error message
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.GETSTATIC, 0x00, 0x01} // GETSTATIC pointing to slot 1
-	CP := CPool{}
-	CP.CpIndex = make([]CpEntry, 10)
-	CP.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	CP.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0} // should be a field ref
-
+	code := []byte{opcodes.GETSTATIC, 0x00, 0x01}
+	cp := createCPWithEntry(1, MethodRef) // should be a field ref
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &CP, 5, 6, af, nil)
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("GETSTATIC: Expected error but did not get one.")
 	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
-
 	if !strings.Contains(errMsg, "java.lang.VerifyError") || !strings.Contains(errMsg, "not a field reference") {
 		t.Errorf("GETSTATIC: Did not get expected error message, got: %s", errMsg)
 	}
@@ -774,7 +912,6 @@ func TestCheckGoto_ValidJump(t *testing.T) {
 	}
 }
 
-// GOTO
 func TestCheckGoto_InvalidJumpNegative(t *testing.T) {
 	globals.InitGlobals("test")
 
@@ -782,13 +919,15 @@ func TestCheckGoto_InvalidJumpNegative(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid GOTO jump, but got none")
 	}
 }
 
-// GOTO
 func TestCheckGoto_InvalidJumpOutOfBounds(t *testing.T) {
 	globals.InitGlobals("test")
 
@@ -796,87 +935,74 @@ func TestCheckGoto_InvalidJumpOutOfBounds(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for out-of-bounds GOTO jump, but got none")
 	}
 }
 
-// GOTO_W valid jump
+// GOTO_W
 func TestCheckGotow_ValidJump(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with GOTO_W (0xC8) with valid 4-byte offset
-	code := []byte{0xC8, 0x00, 0x00, 0x00, 0x05, 0x00} // GOTO_W, jump +5 bytes forward
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.GOTO_W, 0x00, 0x00, 0x00, 0x05, 0x00} // GOTO_W +5
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
 }
 
-// GOTO_W: invalid jump
 func TestCheckGotow_InvalidJumpFOrward(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with GOTO_W (0xC8) with valid 4-byte offset
-	code := []byte{opcodes.GOTO_W, 0x00, 0x00, 0x00, 0x05} // GOTO_W, jump +5 bytes forward, which is outside the code
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.GOTO_W, 0x00, 0x00, 0x00, 0x05} // jump +5 is outside code
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	// Redirect stderr to a pipe to avoid printing to console
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected an error because forward jump is too large")
 	}
 }
 
-// GOTO_W with invalid jump
 func TestCheckGotow_InvalidJumpNegative(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with GOTO_W (0xC8) with invalid negative jump beyond start
-	code := []byte{0x00, opcodes.GOTO_W, 0xFF, 0xFF, 0xFF, 0xFE} // NOP then GOTO_W, jump beyond start
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.NOP, opcodes.GOTO_W, 0xFF, 0xFF, 0xFF, 0xFE} // jump beyond start
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	// Redirect stderr to a pipe to avoid printing to console
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected CheckCodeValidity to fail for invalid GOTO_W jump")
+	}
+}
+
+func TestCheckGotow_IllegalJump(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.GOTO_W, 0x7F, 0xFF, 0xFF, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for out-of-bounds GOTO_W jump, but got none")
 	}
 }
 
@@ -884,7 +1010,7 @@ func TestCheckGotow_InvalidJumpNegative(t *testing.T) {
 func TestIconst0_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x03} // ICONST_0
+	code := []byte{opcodes.ICONST_0}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -898,13 +1024,29 @@ func TestIconst0_HighLevel(t *testing.T) {
 func TestCheckIfAcmpeq_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.IF_ACMPEQ, 0x00, 0x03, 0x00, 0x00, 0x00} // IF_ACMPEQ +3
+	code := []byte{opcodes.IF_ACMPEQ, 0x00, 0x03, 0x00, 0x00, 0x00}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
+	}
+}
+
+func TestCheckIf_IllegalJump(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.IF_ACMPEQ, 0x7F, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for out-of-bounds IF_ACMPEQ jump, but got none")
 	}
 }
 
@@ -912,7 +1054,7 @@ func TestCheckIfAcmpeq_HighLevel(t *testing.T) {
 func TestCheckIfeq_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.IFEQ, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00} // IFEQ +3
+	code := []byte{opcodes.IFEQ, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -922,35 +1064,56 @@ func TestCheckIfeq_HighLevel(t *testing.T) {
 	}
 }
 
+func TestCheckIfzero_IllegalJump(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.IFEQ, 0x7F, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for out-of-bounds IFEQ jump, but got none")
+	}
+}
+
 // ILOAD
 func TestCheckIload_Normal(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{StackEntries: 0, wideInEffect: false}
-	result := checkIload(&ccvb)
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 2 {
-		t.Errorf("Expected return value 2, got: %d", result)
+	valid := []byte{opcodes.ILOAD, 0x01, opcodes.NOP}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("CheckCodeValidity failed for normal ILOAD: %v", err)
 	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries 1, got: %d", ccvb.StackEntries)
+
+	truncated := []byte{opcodes.ILOAD}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated ILOAD to fail, but got none")
 	}
 }
 
 func TestCheckIload_Wide(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{StackEntries: 0, wideInEffect: true}
-	result := checkIload(&ccvb)
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 3 {
-		t.Errorf("Expected return value 3, got: %d", result)
+	// WIDE ILOAD consumes 3 bytes for ILOAD and resets wideInEffect so the second ILOAD consumes 2 bytes.
+	valid := []byte{opcodes.WIDE, opcodes.ILOAD, 0x00, 0x01, opcodes.ILOAD, 0x02}
+	if err := CheckCodeValidity(&valid, cp, 5, 6, af, nil); err != nil {
+		t.Errorf("CheckCodeValidity failed for WIDE ILOAD followed by normal ILOAD: %v", err)
 	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries 1, got: %d", ccvb.StackEntries)
-	}
-	if ccvb.wideInEffect {
-		t.Errorf("Expected wideInEffect to be false, got true")
+
+	// WIDE ILOAD with only 1 operand byte should fail because wide ILOAD requires 2 operand bytes (total 3).
+	truncated := []byte{opcodes.WIDE, opcodes.ILOAD, 0x01}
+	if err := CheckCodeValidity(&truncated, cp, 5, 6, af, nil); err == nil {
+		t.Errorf("Expected truncated WIDE ILOAD to fail, but got none")
 	}
 }
 
@@ -972,15 +1135,10 @@ func TestCheckIload0Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_0}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckIload0Valid failed: %v", err)
 	}
@@ -993,7 +1151,10 @@ func TestCheckIload0Invalid(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 10, 0, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 0, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for ILOAD_0 with MaxLocals=0, but got none")
 	}
@@ -1004,34 +1165,26 @@ func TestCheckIload1Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_1}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckIload1Valid failed: %v", err)
 	}
 }
 
-// ILOAD_1
 func TestCheckIload1Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_1}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[1] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckIload1Invalid failed to return error")
 	}
@@ -1042,34 +1195,26 @@ func TestCheckIload2Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_2}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckIload2Valid failed: %v", err)
 	}
 }
 
-// ILOAD_2
 func TestCheckIload2Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_2}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[2] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckIload2Invalid failed to return error")
 	}
@@ -1080,34 +1225,26 @@ func TestCheckIload3Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_3}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckIload3Valid failed: %v", err)
 	}
 }
 
-// ILOAD_3
 func TestCheckIload3Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ILOAD_3}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[3] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckIload3Invalid failed to return error")
 	}
@@ -1117,7 +1254,6 @@ func TestCheckIload3Invalid(t *testing.T) {
 func TestCheckInvokedynamic_Success(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Setup a valid CP
 	cp := CPool{
 		CpIndex: []CpEntry{
 			{Type: 0, Slot: 0},             // 0 dummy
@@ -1137,144 +1273,175 @@ func TestCheckInvokedynamic_Success(t *testing.T) {
 		},
 		Utf8Refs: []string{"name", "desc"},
 	}
-	ccvb := methData{
-		CP:   &cp,
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00, opcodes.NOP}
+	af := AccessFlags{}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != 5 {
-		t.Errorf("Expected return value 5, got: %d", result)
+	if err := CheckCodeValidity(&code, &cp, 5, 6, af, nil); err != nil {
+		t.Errorf("Expected INVOKEDYNAMIC to succeed, got: %v", err)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidCPslot(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP:   createBasicCP(),                                       // CP with only 10 entries (0-9)
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0xFF, 0x00, 0x00}, // Slot 255
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid CP slot, got: %d", result)
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0xFF, 0x00, 0x00}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid INVOKEDYNAMIC CP slot, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid CP slot") {
+		t.Errorf("Expected trace error about invalid CP slot, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidEntryType(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP:   createCPWithEntry(1, 99), // Type 99 (invalid)
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid CP entry type, got: %d", result)
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	cp := createCPWithEntry(1, 99) // invalid type
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid INVOKEDYNAMIC CP entry type, but got none")
+	}
+	if !strings.Contains(errMsg, "Invalid CP entry type") {
+		t.Errorf("Expected trace error about invalid CP entry type, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidInvokeDynamicSlot(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP: &CPool{
-			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 1}}, // Slot 1 is out of bounds
-			InvokeDynamics: []InvokeDynamicEntry{},                // Empty
-		},
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid InvokeDynamic slot, got: %d", result)
+	cp := &CPool{
+		CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 1}}, // Slot 1 is out of bounds
+		InvokeDynamics: []InvokeDynamicEntry{},                // Empty
+	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid InvokeDynamic slot, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid InvokeDynamic slot") {
+		t.Errorf("Expected trace error about invalid InvokeDynamic slot, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidBootstrapIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP: &CPool{
-			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
-			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 5, NameAndType: 0}}, // BSM 5 out of bounds
-			Bootstraps:     []BootstrapMethod{},
-		},
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid BootstrapIndex, got: %d", result)
+	cp := &CPool{
+		CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
+		InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 5, NameAndType: 0}}, // BSM 5 out of bounds
+		Bootstraps:     []BootstrapMethod{},
+	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid BootstrapIndex, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid BootstrapIndex") {
+		t.Errorf("Expected trace error about invalid BootstrapIndex, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidNameAndTypeIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP: &CPool{
-			CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
-			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 5}}, // NAT 5 out of bounds
-			Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
-		},
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid NAT index, got: %d", result)
+	cp := &CPool{
+		CpIndex:        []CpEntry{{0, 0}, {InvokeDynamic, 0}},
+		InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 5}}, // NAT 5 out of bounds
+		Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
+	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid NAT index, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid NameAndType index") {
+		t.Errorf("Expected trace error about invalid NameAndType index, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidNameAndTypeType(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP: &CPool{
-			CpIndex: []CpEntry{
-				{0, 0},
-				{InvokeDynamic, 0}, // Slot 1 points to InvokeDynamic
-				{0, 0},             // Slot 2: NAT index 2 points here (not NAT type)
-			},
-			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 2}},
-			Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
-		},
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid NAT type, got: %d", result)
+	cp := &CPool{
+		CpIndex: []CpEntry{
+			{0, 0},
+			{InvokeDynamic, 0}, // Slot 1 points to InvokeDynamic
+			{0, 0},             // Slot 2: NAT index 2 points here (not NAT type)
+		},
+		InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 2}},
+		Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
+	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid NAT type, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid NameAndType index") {
+		t.Errorf("Expected trace error about invalid NameAndType index, got: %s", errMsg)
 	}
 }
 
 func TestCheckInvokedynamic_InvalidNATDescriptorIndex(t *testing.T) {
 	globals.InitGlobals("test")
-	ccvb := methData{
-		CP: &CPool{
-			CpIndex: []CpEntry{
-				{0, 0},
-				{InvokeDynamic, 0},
-				{NameAndType, 0},
-				{UTF8, 0},
-				{MethodRef, 1}, // should be UTF8
-			},
-			InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 2}},
-			Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
-			NameAndTypes:   []NameAndTypeEntry{{NameIndex: 3, DescIndex: 4}}, // DescIndex 4 doesn't point to a UTF8
-			Utf8Refs:       []string{"name"},
-		},
-		Code: []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00},
-		PC:   0,
-	}
 
-	result := checkInvokedynamic(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED for invalid NAT DescIndex, got: %d", result)
+	cp := &CPool{
+		CpIndex: []CpEntry{
+			{0, 0},
+			{InvokeDynamic, 0},
+			{NameAndType, 0},
+			{UTF8, 0},
+			{MethodRef, 1}, // should be UTF8
+		},
+		InvokeDynamics: []InvokeDynamicEntry{{BootstrapIndex: 0, NameAndType: 2}},
+		Bootstraps:     []BootstrapMethod{{MethodRef: 0, Args: []uint16{}}},
+		NameAndTypes:   []NameAndTypeEntry{{NameIndex: 3, DescIndex: 4}}, // DescIndex 4 doesn't point to a UTF8
+		Utf8Refs:       []string{"name"},
+	}
+	code := []byte{opcodes.INVOKEDYNAMIC, 0x00, 0x01, 0x00, 0x00}
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid NAT DescIndex, but got none")
+	}
+	if !strings.Contains(errMsg, "invalid NameAndType name or descriptor field") {
+		t.Errorf("Expected trace error about invalid NameAndType descriptor field, got: %s", errMsg)
 	}
 }
 
@@ -1282,7 +1449,7 @@ func TestCheckInvokedynamic_InvalidNATDescriptorIndex(t *testing.T) {
 func TestCheckInvokeinterface_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00} // INVOKEINTERFACE with CP index 1, count 2, zero
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
 	cp := createCPWithEntry(1, int(Interface))
 	af := AccessFlags{}
 
@@ -1292,66 +1459,67 @@ func TestCheckInvokeinterface_HighLevel(t *testing.T) {
 	}
 }
 
-// INVOKEINTERFACE: valid interface
 func TestCheckInvokeinterface_ValidInterface(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, Interface),
-		Code: []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}, // count=2, zero=0
-		PC:   0,
-	}
-
-	result := checkInvokeinterface(&ccvb)
-
-	if result != 5 {
-		t.Errorf("Expected return value 5, got: %d", result)
-	}
-}
-
-// INVOKEINTERFACE: invalid interface
-func TestCheckInvokeinterface_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0xFF, 0x02, 0x00} // INVOKEINTERFACE with invalid CP index
-	cp := createBasicCP()
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00, opcodes.NOP}
+	cp := createCPWithEntry(1, Interface)
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected valid INVOKEINTERFACE followed by NOP to pass, got: %v", err)
+	}
+}
+
+func TestCheckInvokeinterface_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0xFF, 0x02, 0x00}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid INVOKEINTERFACE CP slot, but got none")
 	}
 }
 
-// INVOKEINTERFACE: invalid count byte
 func TestCheckInvokeinterface_ZeroCountByte(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x00, 0x00} // INVOKEINTERFACE with count 0
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x00, 0x00}
 	cp := createCPWithEntry(1, int(Interface))
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for zero count byte in INVOKEINTERFACE, but got none")
 	}
 }
 
-// INVOKEINTERFACE: invalid zero byte
 func TestCheckInvokeinterface_NonZeroZeroByte(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x01} // INVOKEINTERFACE with non-zero zero byte
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x01}
 	cp := createCPWithEntry(1, int(Interface))
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for non-zero zero byte in INVOKEINTERFACE, but got none")
 	}
 }
 
-// INVOKEINTERFACE: invalid entry type
 func TestCheckInvokeinterface_InvalidEntryType(t *testing.T) {
 	globals.InitGlobals("test")
 
@@ -1359,28 +1527,24 @@ func TestCheckInvokeinterface_InvalidEntryType(t *testing.T) {
 	cp := createCPWithEntry(1, int(FieldRef)) // should be Interface
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for non-interface entry in INVOKEINTERFACE, but got none")
 	}
 }
 
-// INVOKESPECIAL bytecode with valid method ref
+// INVOKESPECIAL
 func TestCheckInvokespecial_ValidMethodRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with INVOKESPECIAL (0xB7)
-	code := []byte{opcodes.INVOKESPECIAL, 0x00, 0x01} // INVOKESPECIAL with CP index 1
-
-	// Create constant pool with valid method ref
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	cp.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0}
-
+	code := []byte{opcodes.INVOKESPECIAL, 0x00, 0x01}
+	cp := createCPWithEntry(1, MethodRef)
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -1402,69 +1566,44 @@ func TestCheckInvokespecial_InterfaceMethodRef(t *testing.T) {
 func TestCheckInvokespecial_InvalidType(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
 	code := []byte{opcodes.INVOKESPECIAL, 0x00, 0x01}
-	cp := createCPWithEntry(1, int(FieldRef)) // should be MethodRef or InterfaceMethodRef
+	cp := createCPWithEntry(1, int(FieldRef)) // should be MethodRef or Interface
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for non-method ref in INVOKESPECIAL, but got none")
 	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
 }
 
-// INVOKESPECIAL bytecode with invalid CP slot
 func TestCheckInvokespecial_InvalidCPSlot(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with INVOKESPECIAL (0xB7) with invalid CP index
-	code := []byte{opcodes.INVOKESPECIAL, 0x00, 0xFF} // INVOKESPECIAL with invalid CP index
-
-	// Create small constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.INVOKESPECIAL, 0x00, 0xFF}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	// Redirect stderr to a pipe to avoid printing to console
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
-
 		t.Errorf("Expected CheckCodeValidity to fail for invalid INVOKESPECIAL CP slot")
 	}
 }
 
-// INVOKESTATIC with valid method ref
+// INVOKESTATIC
 func TestCheckInvokestatic_ValidMethodRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with INVOKESTATIC (0xB8)
-	code := []byte{opcodes.INVOKESTATIC, 0x00, 0x01} // INVOKESTATIC with CP index 1
-
-	// Create constant pool with valid method ref
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	cp.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0}
-
+	code := []byte{opcodes.INVOKESTATIC, 0x00, 0x01}
+	cp := createCPWithEntry(1, MethodRef)
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -1486,46 +1625,30 @@ func TestCheckInvokestatic_InterfaceMethodRef(t *testing.T) {
 func TestCheckInvokestatic_InvalidType(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
 	code := []byte{opcodes.INVOKESTATIC, 0x00, 0x01}
-	cp := createCPWithEntry(1, int(FieldRef)) // should be MethodRef or InterfaceMethodRef
+	cp := createCPWithEntry(1, int(FieldRef)) // should be MethodRef or Interface
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for non-method ref in INVOKESTATIC, but got none")
 	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
 }
 
-// INVOKESTATIC bytecode with invalid CP slot
 func TestCheckInvokestatic_InvalidCPSlot(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with INVOKESTATIC (0xB8) with invalid CP index
-	code := []byte{opcodes.INVOKESTATIC, 0x00, 0xFF} // INVOKESTATIC with invalid CP index
-
-	// Create small constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	code := []byte{opcodes.INVOKESTATIC, 0x00, 0xFF}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected CheckCodeValidity to fail for invalid INVOKESTATIC CP slot")
 	}
@@ -1535,7 +1658,7 @@ func TestCheckInvokestatic_InvalidCPSlot(t *testing.T) {
 func TestCheckInvokevirtual_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0x01} // INVOKEVIRTUAL with CP index 1
+	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0x01}
 	cp := createCPWithEntry(1, int(MethodRef))
 	af := AccessFlags{}
 
@@ -1545,58 +1668,48 @@ func TestCheckInvokevirtual_HighLevel(t *testing.T) {
 	}
 }
 
-// INVOKEVIRTUAL bytecode with invalid CP slot
 func TestCheckInvokevirtual_InvalidCPSlot(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0xFF} // INVOKEVIRTUAL with invalid CP index
+	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0xFF}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid INVOKEVIRTUAL CP slot, but got none")
 	}
 }
 
-// INVOKEVIRTUAL bytecode with valid method ref
 func TestNewInvokevirtualInvalidMethRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// redirect stderr so as not to pollute the test output with the expected error message
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0x01} // INVOKEVIRTUAL pointing to slot 1
+	code := []byte{opcodes.INVOKEVIRTUAL, 0x00, 0x01}
 	cp := CPool{}
 	cp.CpIndex = make([]CpEntry, 10)
 	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
 	cp.CpIndex[1] = CpEntry{Type: ClassRef, Slot: 0} // should be a method ref
-	// now create the pointed-to FieldRef
 	cp.FieldRefs = make([]ResolvedFieldEntry, 1)
 	cp.FieldRefs[0] = ResolvedFieldEntry{
 		ClName:  "testClass",
 		FldName: "testField",
 		FldType: "I",
 	}
-
 	af := AccessFlags{}
-	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("INVOKEVIRTUAL: Expected error but did not get one.")
 	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
-
 	if errMsg == "" {
-		t.Errorf("INVOKEVIRTUAL: Expected error but did not get one.")
+		t.Errorf("INVOKEVIRTUAL: Expected error trace but did not get one.")
 	}
-
 	if !strings.Contains(errMsg, "java.lang.VerifyError") || !strings.Contains(errMsg, "not a method reference") {
 		t.Errorf("INVOKEVIRTUAL: Did not get expected error message, got:\n %s", errMsg)
 	}
@@ -1606,13 +1719,11 @@ func TestNewInvokevirtualInvalidMethRef(t *testing.T) {
 func TestIstore_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.ISTORE, 0x01} // ISTORE with index
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
+	code := []byte{opcodes.ISTORE, 0x01}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -1623,12 +1734,10 @@ func TestIstore0_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.ISTORE_0}
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed: %v", err)
 	}
@@ -1638,17 +1747,12 @@ func TestIstore0_HighLevel(t *testing.T) {
 func TestPushIntRet3_StackIncrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// Create bytecode with LDC_W (0x13) which calls pushIntRet3
-	code := []byte{opcodes.LDC_W, 0x00, 0x01} // LDC_W with CP index 1
-
-	// Create basic constant pool with an integer constant
+	code := []byte{opcodes.LDC_W, 0x00, 0x01}
 	cp := CPool{}
 	cp.CpIndex = make([]CpEntry, 10)
 	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
 	cp.CpIndex[1] = CpEntry{Type: IntConst, Slot: 0}
-	cp.IntConsts = make([]int32, 1)
-	cp.IntConsts[0] = 42
-
+	cp.IntConsts = []int32{42}
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
@@ -1662,15 +1766,10 @@ func TestCheckLload0Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_0}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckLload0Valid failed: %v", err)
 	}
@@ -1683,7 +1782,10 @@ func TestCheckLload0Invalid(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for LLOAD_0 with MaxLocals=1, but got none")
 	}
@@ -1694,34 +1796,26 @@ func TestCheckLload1Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_1}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckLload1Valid failed: %v", err)
 	}
 }
 
-// LLOAD_1
 func TestCheckLload1Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_1}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[1] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckLload1Invalid failed to return error")
 	}
@@ -1732,34 +1826,26 @@ func TestCheckLload2Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_2}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckLload2Valid failed: %v", err)
 	}
 }
 
-// LLOAD_2
 func TestCheckLload2Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_2}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[2] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckLload2Invalid failed to return error")
 	}
@@ -1770,251 +1856,187 @@ func TestCheckLload3Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_3}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, cp, 10, 6, af, nil)
 	if err != nil {
 		t.Errorf("CheckLload3Valid failed: %v", err)
 	}
 }
 
-// LLOAD_3
 func TestCheckLload3Invalid(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.LLOAD_3}
-
-	// Create basic constant pool
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-
+	cp := createBasicCP()
 	af := AccessFlags{}
-	// only 1 local, so load from locals[3] should fail
-	err := CheckCodeValidity(&code, &cp, 10, 1, af, nil)
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 10, 1, af, nil)
+	})
 	if err == nil {
 		t.Errorf("CheckLload3Invalid failed to return error")
 	}
 }
 
-// LOOKUPSWITCH with zero padding (PC+1 is already 4-byte aligned)
+// LOOKUPSWITCH
 func TestLookupswitch_ZeroPadding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH at position 3 (PC+1=4, which is 4-byte aligned, so no padding needed)
+	// LOOKUPSWITCH at position 3 (PC+1=4, already 4-byte aligned, no padding)
 	code := []byte{
-		0x00, 0x00, 0x00, // 3 NOPs to align LOOKUPSWITCH at position 3
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=3
-		0x00, 0x00, 0x00, 0x10, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x02, // npairs = 2 (4 bytes)
-		0x00, 0x00, 0x00, 0x01, // match1 = 1 (4 bytes)
-		0x00, 0x00, 0x00, 0x20, // offset1 = 32 (4 bytes)
-		0x00, 0x00, 0x00, 0x05, // match2 = 5 (4 bytes)
-		0x00, 0x00, 0x00, 0x30, // offset2 = 48 (4 bytes)
+		0x00, 0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x00, 0x10, // default offset
+		0x00, 0x00, 0x00, 0x02, // npairs = 2
+		0x00, 0x00, 0x00, 0x01, // match1 = 1
+		0x00, 0x00, 0x00, 0x20, // offset1 = 32
+		0x00, 0x00, 0x00, 0x05, // match2 = 5
+		0x00, 0x00, 0x00, 0x30, // offset2 = 48
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for zero padding case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with 1-byte padding
 func TestLookupswitch_OneBytePadding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH at position 0 (PC+1=1, needs 3 padding bytes to align to 4)
+	// LOOKUPSWITCH at position 0 (PC+1=1, needs 3 padding bytes)
 	code := []byte{
-		opcodes.LOOKUPSWITCH, // 0xAB - LOOKUPSWITCH at PC=0
-		0x00, 0x00, 0x00,     // 3 padding bytes
-		0x00, 0x00, 0x00, 0x18, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x01, // npairs = 1 (4 bytes)
-		0x00, 0x00, 0x00, 0x42, // match1 = 66 (4 bytes)
-		0x00, 0x00, 0x00, 0x28, // offset1 = 40 (4 bytes)
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x00, // 3 padding bytes
+		0x00, 0x00, 0x00, 0x18, // default offset
+		0x00, 0x00, 0x00, 0x01, // npairs = 1
+		0x00, 0x00, 0x00, 0x42, // match1 = 66
+		0x00, 0x00, 0x00, 0x28, // offset1 = 40
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for one byte padding case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with 2-byte padding
 func TestLookupswitch_TwoBytePadding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH at position 1 (PC+1=2, needs 2 padding bytes to align to 4)
+	// LOOKUPSWITCH at position 1 (PC+1=2, needs 2 padding bytes)
 	code := []byte{
-		0x00,                 // NOP to position LOOKUPSWITCH at PC=1
-		opcodes.LOOKUPSWITCH, // 0xAB - LOOKUPSWITCH at PC=1
-		0x00, 0x00,           // 2 padding bytes
-		0x00, 0x00, 0x00, 0x14, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x01, // npairs = 1 (4 bytes)
-		0x00, 0x00, 0x00, 0x7B, // match1 = 123 (4 bytes)
-		0x00, 0x00, 0x00, 0x24, // offset1 = 36 (4 bytes)
+		0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, // 2 padding bytes
+		0x00, 0x00, 0x00, 0x14, // default offset
+		0x00, 0x00, 0x00, 0x01, // npairs = 1
+		0x00, 0x00, 0x00, 0x7B, // match1 = 123
+		0x00, 0x00, 0x00, 0x24, // offset1 = 36
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for two byte padding case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with 3-byte padding
 func TestLookupswitch_ThreeBytePadding(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH at position 2 (PC+1=3, needs 1 padding byte to align to 4)
+	// LOOKUPSWITCH at position 2 (PC+1=3, needs 1 padding byte)
 	code := []byte{
-		0x00, 0x00, // 2 NOPs to position LOOKUPSWITCH at PC=2
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=2
+		0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
 		0x00,                   // 1 padding byte
-		0x00, 0x00, 0x00, 0x10, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x01, // npairs = 1 (4 bytes)
-		0x00, 0x00, 0x00, 0x99, // match1 = 153 (4 bytes)
-		0x00, 0x00, 0x00, 0x20, // offset1 = 32 (4 bytes)
+		0x00, 0x00, 0x00, 0x10, // default offset
+		0x00, 0x00, 0x00, 0x01, // npairs = 1
+		0x00, 0x00, 0x00, 0x99, // match1 = 153
+		0x00, 0x00, 0x00, 0x20, // offset1 = 32
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for three byte padding case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with zero pairs (npairs = 0)
 func TestLookupswitch_ZeroPairs(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH with 0 pairs
 	code := []byte{
-		0x00, 0x00, 0x00, // 3 NOPs to align LOOKUPSWITCH at position 3
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=3
-		0x00, 0x00, 0x00, 0x0C, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x00, // npairs = 0 (4 bytes)
-		// No match/offset pairs since npairs = 0
+		0x00, 0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x00, 0x0C, // default offset
+		0x00, 0x00, 0x00, 0x00, // npairs = 0
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for zero pairs case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with multiple pairs (npairs > 1)
 func TestLookupswitch_MultiplePairs(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH with 3 pairs
 	code := []byte{
-		0x00, 0x00, 0x00, // 3 NOPs to align LOOKUPSWITCH at position 3
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=3
-		0x00, 0x00, 0x00, 0x24, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x03, // npairs = 3 (4 bytes)
-		0x00, 0x00, 0x00, 0x0A, // match1 = 10 (4 bytes)
-		0x00, 0x00, 0x00, 0x30, // offset1 = 48 (4 bytes)
-		0x00, 0x00, 0x00, 0x14, // match2 = 20 (4 bytes)
-		0x00, 0x00, 0x00, 0x38, // offset2 = 56 (4 bytes)
-		0x00, 0x00, 0x00, 0x1E, // match3 = 30 (4 bytes)
-		0x00, 0x00, 0x00, 0x40, // offset3 = 64 (4 bytes)
+		0x00, 0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x00, 0x24, // default offset
+		0x00, 0x00, 0x00, 0x03, // npairs = 3
+		0x00, 0x00, 0x00, 0x0A, // match1 = 10
+		0x00, 0x00, 0x00, 0x30, // offset1 = 48
+		0x00, 0x00, 0x00, 0x14, // match2 = 20
+		0x00, 0x00, 0x00, 0x38, // offset2 = 56
+		0x00, 0x00, 0x00, 0x1E, // match3 = 30
+		0x00, 0x00, 0x00, 0x40, // offset3 = 64
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for multiple pairs case: %v", err)
 	}
 }
 
-// LOOKUPSWITCH with large npairs value
 func TestLookupswitch_LargePairs(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH with 255 pairs (testing larger npairs)
 	npairs := 255
-
 	code := []byte{
-		0x00, 0x00, 0x00, // 3 NOPs to align LOOKUPSWITCH at position 3
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=3
-		0x00, 0x00, 0x01, 0x08, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0xFF, // npairs = 255 (4 bytes)
+		0x00, 0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x01, 0x08, // default offset
+		0x00, 0x00, 0x00, 0xFF, // npairs = 255
 	}
 
-	// Add 255 match/offset pairs
 	for i := 0; i < npairs; i++ {
 		matchValue := uint32(i + 1)
 		offsetValue := uint32(0x100 + i*4)
-
 		code = append(code, byte(matchValue>>24), byte(matchValue>>16), byte(matchValue>>8), byte(matchValue))
 		code = append(code, byte(offsetValue>>24), byte(offsetValue>>16), byte(offsetValue>>8), byte(offsetValue))
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err != nil {
 		t.Errorf("CheckCodeValidity failed for large pairs case: %v", err)
 	}
 }
 
-// Lookupswitch edge case where the calculated length exceeds available code
 func TestLookupswitch_CalculatedLengthExceedsCode(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// LOOKUPSWITCH claiming to have more pairs than the code contains
 	code := []byte{
-		0x00, 0x00, 0x00, // 3 NOPs to align LOOKUPSWITCH at position 3
-		opcodes.LOOKUPSWITCH,   // 0xAB - LOOKUPSWITCH at PC=3
-		0x00, 0x00, 0x00, 0x10, // default offset (4 bytes)
-		0x00, 0x00, 0x00, 0x10, // npairs = 16 (but we don't provide 16 pairs)
-		0x00, 0x00, 0x00, 0x01, // match1 = 1 (4 bytes)
-		0x00, 0x00, 0x00, 0x20, // offset1 = 32 (4 bytes)
-		// Missing 15 more pairs
+		0x00, 0x00, 0x00,
+		opcodes.LOOKUPSWITCH,
+		0x00, 0x00, 0x00, 0x10, // default offset
+		0x00, 0x00, 0x00, 0x10, // npairs = 16 (truncated)
+		0x00, 0x00, 0x00, 0x01, // match1
+		0x00, 0x00, 0x00, 0x20, // offset1
 	}
 
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, &cp, 10, 6, af, nil)
+	err := CheckCodeValidity(&code, createBasicCP(), 10, 6, AccessFlags{}, nil)
 	if err == nil {
 		t.Errorf("Expected CheckCodeValidity to fail when calculated length exceeds code, but got no error")
 	}
@@ -2024,7 +2046,7 @@ func TestLookupswitch_CalculatedLengthExceedsCode(t *testing.T) {
 func TestCheckMultianewarray_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02} // MULTIANEWARRAY with CP index 1, dimensions 2
+	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02}
 	cp := createCPWithEntry(1, int(ClassRef))
 	af := AccessFlags{}
 
@@ -2034,32 +2056,30 @@ func TestCheckMultianewarray_HighLevel(t *testing.T) {
 	}
 }
 
-// MULTIANEWARRAY
 func TestCheckMultianewarray_ValidClassRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, ClassRef),
-		Code: []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02}, // dimensions = 2
-		PC:   0,
-	}
-
-	result := checkMultianewarray(&ccvb)
-
-	if result != 4 {
-		t.Errorf("Expected return value 4, got: %d", result)
-	}
-}
-
-// MULTIANEWARRAY
-func TestCheckMultianewarray_ZeroDimensions(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x00} // MULTIANEWARRAY with 0 dimensions
-	cp := createCPWithEntry(1, int(ClassRef))
+	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02, opcodes.NOP}
+	cp := createCPWithEntry(1, ClassRef)
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected MULTIANEWARRAY followed by NOP to pass, got: %v", err)
+	}
+}
+
+func TestCheckMultianewarray_ZeroDimensions(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x00}
+	cp := createCPWithEntry(1, int(ClassRef))
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for zero dimensions in MULTIANEWARRAY, but got none")
 	}
@@ -2072,7 +2092,10 @@ func TestCheckMultianewarray_InvalidCPSlot(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid MULTIANEWARRAY CP slot, but got none")
 	}
@@ -2081,21 +2104,17 @@ func TestCheckMultianewarray_InvalidCPSlot(t *testing.T) {
 func TestCheckMultianewarray_InvalidCPType(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
 	code := []byte{opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02}
 	cp := createCPWithEntry(1, int(FieldRef)) // should be ClassRef
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for non-class ref in MULTIANEWARRAY, but got none")
 	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
 }
 
 // NEWARRAY
@@ -2115,19 +2134,14 @@ func TestCheckNewarray_HighLevel(t *testing.T) {
 func TestCheckNewarray_Valid(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:           createBasicCP(),
-		Code:         []byte{opcodes.NEWARRAY, object.T_INT},
-		PC:           0,
-		StackEntries: 1,
-	}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkNewArray(&ccvb)
-	if result != 2 {
-		t.Errorf("Expected return value 2, got: %d", result)
-	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries 1, got: %d", ccvb.StackEntries)
+	for atype := byte(4); atype <= 11; atype++ {
+		code := []byte{opcodes.NEWARRAY, atype, opcodes.NOP}
+		if err := CheckCodeValidity(&code, cp, 5, 6, af, nil); err != nil {
+			t.Errorf("Expected NEWARRAY with valid atype %d to pass, got: %v", atype, err)
+		}
 	}
 }
 
@@ -2138,7 +2152,10 @@ func TestCheckNewarray_InvalidType(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid NEWARRAY array type, but got none")
 	}
@@ -2150,22 +2167,51 @@ func TestNewInvalidReference(t *testing.T) {
 
 	code := []byte{opcodes.NEW, 0x00, 0x01, 0x00}
 	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10, 10)
+	cp.CpIndex = make([]CpEntry, 10)
 	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
 	cp.CpIndex[1] = CpEntry{Type: FieldRef, Slot: 0} // should be class or interface
-	// now create the pointed-to FieldRef
-	cp.FieldRefs = make([]ResolvedFieldEntry, 1, 1)
+	cp.FieldRefs = make([]ResolvedFieldEntry, 1)
 	cp.FieldRefs[0] = ResolvedFieldEntry{}
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	})
 	if err == nil {
-		t.Errorf("Expected error for invalid reference in NEW, but got none")
-		return
+		t.Fatalf("Expected error for invalid reference in NEW, but got none")
 	}
-
 	if !strings.Contains(err.Error(), "Invalid bytecode") {
 		t.Errorf("Expected error message to contain 'Invalid bytecode', got: %s", err.Error())
+	}
+}
+
+func TestCheckNew_Interface(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.NEW, 0x00, 0x01}
+	cp := createCPWithEntry(1, int(Interface))
+	af := AccessFlags{}
+
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for NEW with Interface: %v", err)
+	}
+}
+
+func TestCheckNew_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.NEW, 0x00, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid NEW CP slot, but got none")
 	}
 }
 
@@ -2173,7 +2219,7 @@ func TestNewInvalidReference(t *testing.T) {
 func TestNop(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.NOP} // NOP
+	code := []byte{opcodes.NOP}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -2187,7 +2233,7 @@ func TestNop(t *testing.T) {
 func TestCheckPop_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.POP} // POP
+	code := []byte{opcodes.POP}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -2197,18 +2243,16 @@ func TestCheckPop_HighLevel(t *testing.T) {
 	}
 }
 
-// POP
 func TestCheckPop_StackDecrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{StackEntries: 3}
-	result := checkPop(&ccvb)
+	code := []byte{opcodes.ICONST_0, opcodes.POP, opcodes.RETURN}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if ccvb.StackEntries != 2 {
-		t.Errorf("Expected StackEntries to decrease by 1, got: %d", ccvb.StackEntries)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for POP sequence: %v", err)
 	}
 }
 
@@ -2229,14 +2273,13 @@ func TestCheckPop2_HighLevel(t *testing.T) {
 func TestCheckPop2_StackDecrement(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{StackEntries: 3}
-	result := checkPop2(&ccvb)
+	code := []byte{opcodes.ICONST_0, opcodes.ICONST_1, opcodes.POP2, opcodes.RETURN}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if ccvb.StackEntries != 1 {
-		t.Errorf("Expected StackEntries to decrease by 2, got: %d", ccvb.StackEntries)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for POP2 sequence: %v", err)
 	}
 }
 
@@ -2244,7 +2287,7 @@ func TestCheckPop2_StackDecrement(t *testing.T) {
 func TestCheckPutfield_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.PUTFIELD, 0x00, 0x01} // PUTFIELD with CP index 1
+	code := []byte{opcodes.PUTFIELD, 0x00, 0x01}
 	cp := createCPWithEntry(1, int(FieldRef))
 	af := AccessFlags{}
 
@@ -2257,15 +2300,13 @@ func TestCheckPutfield_HighLevel(t *testing.T) {
 func TestCheckPutfield_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, FieldRef),
-		Code: []byte{opcodes.PUTFIELD, 0x00, 0x01},
-		PC:   0,
-	}
+	code := []byte{opcodes.PUTFIELD, 0x00, 0x01, opcodes.NOP}
+	cp := createCPWithEntry(1, FieldRef)
+	af := AccessFlags{}
 
-	result := checkPutfield(&ccvb)
-	if result != 3 {
-		t.Errorf("Expected return value 3, got: %d", result)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected PUTFIELD followed by NOP to pass, got: %v", err)
 	}
 }
 
@@ -2276,7 +2317,10 @@ func TestCheckPutfield_InvalidCPSlot(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid PUTFIELD CP slot, but got none")
 	}
@@ -2285,28 +2329,17 @@ func TestCheckPutfield_InvalidCPSlot(t *testing.T) {
 func TestCheckPutfield_InvalidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-
 	code := []byte{opcodes.PUTFIELD, 0x00, 0x01}
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	cp.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0} // should be a field ref
-
+	cp := createCPWithEntry(1, MethodRef) // should be a field ref
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("PUTFIELD: Expected error but did not get one.")
 	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
 	if !strings.Contains(errMsg, "java.lang.VerifyError") || !strings.Contains(errMsg, "not a field reference") {
 		t.Errorf("PUTFIELD: Did not get expected error message, got: %s", errMsg)
 	}
@@ -2316,7 +2349,7 @@ func TestCheckPutfield_InvalidFieldRef(t *testing.T) {
 func TestCheckPutstatic_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{opcodes.PUTSTATIC, 0x00, 0x01} // PUTSTATIC with CP index 1
+	code := []byte{opcodes.PUTSTATIC, 0x00, 0x01}
 	cp := createCPWithEntry(1, int(FieldRef))
 	af := AccessFlags{}
 
@@ -2326,65 +2359,49 @@ func TestCheckPutstatic_HighLevel(t *testing.T) {
 	}
 }
 
-// PUTSTATIC with valid field ref
 func TestCheckPutstatic_ValidFieldRef(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		CP:   createCPWithEntry(1, FieldRef),
-		Code: []byte{opcodes.PUTSTATIC, 0x00, 0x01},
-		PC:   0,
-	}
-
-	result := checkPutstatic(&ccvb)
-
-	if result != 3 {
-		t.Errorf("Putstatic expected return value 3, got: %d", result)
-	}
-}
-
-// PUTSTATIC with invalic CP slot
-func TestCheckPutstatic_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.PUTSTATIC, 0x00, 0xFF} // PUTSTATIC with invalid CP index
-	cp := createBasicCP()
+	code := []byte{opcodes.PUTSTATIC, 0x00, 0x01, opcodes.NOP}
+	cp := createCPWithEntry(1, FieldRef)
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected PUTSTATIC followed by NOP to pass, got: %v", err)
+	}
+}
+
+func TestCheckPutstatic_InvalidCPSlot(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.PUTSTATIC, 0x00, 0xFF}
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid PUTSTATIC CP slot, but got none")
 	}
 }
 
-// PUTSTATIC with invalid field ref
 func TestCodeCheckPutstatic(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// redirect stderr so as not to pollute the test output with the expected error message
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.PUTSTATIC, 0x00, 0x01} // PUTSTATIC pointing to slot 1
-	cp := CPool{}
-	cp.CpIndex = make([]CpEntry, 10)
-	cp.CpIndex[0] = CpEntry{Type: 0, Slot: 0}
-	cp.CpIndex[1] = CpEntry{Type: MethodRef, Slot: 0} // should be a field ref
-
+	code := []byte{opcodes.PUTSTATIC, 0x00, 0x01}
+	cp := createCPWithEntry(1, MethodRef) // should be a field ref
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, &cp, 5, 6, af, nil)
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("PUTSTATIC: Expected error but did not get one.")
 	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
-
 	if !strings.Contains(errMsg, "java.lang.VerifyError") || !strings.Contains(errMsg, "not a field reference") {
 		t.Errorf("PUTSTATIC: Did not get expected error message, got: %s", errMsg)
 	}
@@ -2394,23 +2411,20 @@ func TestCodeCheckPutstatic(t *testing.T) {
 func TestCheckSipush_ValidLength(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{
-		Code:         []byte{opcodes.SIPUSH, 0x12, 0x34},
-		PC:           0,
-		StackEntries: 0,
-	}
+	code := []byte{opcodes.SIPUSH, 0x12, 0x34, opcodes.NOP}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	result := checkSipush(&ccvb)
-
-	if result != 3 {
-		t.Errorf("Expected return value 3, got: %d", result)
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("Expected SIPUSH followed by NOP to pass, got: %v", err)
 	}
 }
 
 func TestCheckSipush_ValidLength2(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x11, 0x01, 0x00} // SIPUSH 256
+	code := []byte{opcodes.SIPUSH, 0x01, 0x00}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
@@ -2423,11 +2437,14 @@ func TestCheckSipush_ValidLength2(t *testing.T) {
 func TestCheckSipush_InsufficientLength(t *testing.T) {
 	globals.InitGlobals("test")
 
-	code := []byte{0x11, 0x01} // SIPUSH with missing byte
+	code := []byte{opcodes.SIPUSH, 0x01} // SIPUSH with missing byte
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for insufficient SIPUSH length, but got none")
 	}
@@ -2437,9 +2454,8 @@ func TestCheckSipush_InsufficientLength(t *testing.T) {
 func TestCheckTableswitch_ValidRange(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// TABLESWITCH with proper padding and valid range
 	code := []byte{
-		0xAA,             // TABLESWITCH
+		opcodes.TABLESWITCH,
 		0x00, 0x00, 0x00, // padding to 4-byte boundary
 		0x00, 0x00, 0x00, 0x0A, // default offset
 		0x00, 0x00, 0x00, 0x01, // low = 1
@@ -2460,9 +2476,8 @@ func TestCheckTableswitch_ValidRange(t *testing.T) {
 func TestCheckTableswitch_InvalidRange(t *testing.T) {
 	globals.InitGlobals("test")
 
-	// TABLESWITCH with invalid range (low > high)
 	code := []byte{
-		0xAA,             // TABLESWITCH
+		opcodes.TABLESWITCH,
 		0x00, 0x00, 0x00, // padding to 4-byte boundary
 		0x00, 0x00, 0x00, 0x0A, // default offset
 		0x00, 0x00, 0x00, 0x05, // low = 5
@@ -2471,24 +2486,26 @@ func TestCheckTableswitch_InvalidRange(t *testing.T) {
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid TABLESWITCH range, but got none")
 	}
 }
 
 // WIDE
-func TestCheckWide_Direct(t *testing.T) {
+func TestCheckWide_Lload(t *testing.T) {
 	globals.InitGlobals("test")
 
-	ccvb := methData{wideInEffect: false}
-	result := checkWide(&ccvb)
+	code := []byte{opcodes.WIDE, opcodes.LLOAD, 0x00, 0x01, opcodes.NOP}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	if result != 1 {
-		t.Errorf("Expected return value 1, got: %d", result)
-	}
-	if !ccvb.wideInEffect {
-		t.Errorf("Expected wideInEffect to be true, got false")
+	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	if err != nil {
+		t.Errorf("CheckCodeValidity failed for WIDE LLOAD: %v", err)
 	}
 }
 
@@ -2506,27 +2523,20 @@ func TestCheckWide_HighLevel(t *testing.T) {
 }
 
 // INVALID BYTECODE
-func TestInvalidBytecode_Direct(t *testing.T) {
+func TestInvalidBytecode_0xCB(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
+	code := []byte{0xCB}
+	cp := createBasicCP()
+	af := AccessFlags{}
 
-	ccvb := methData{
-		Code: []byte{0xCB},
-		PC:   0,
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid bytecode 0xCB, but got none")
 	}
-	result := invalidBytecode(&ccvb)
-	if result != ERROR_OCCURRED {
-		t.Errorf("Expected ERROR_OCCURRED, got: %d", result)
-	}
-
-	_ = w.Close()
-	msg, _ := io.ReadAll(r)
-	os.Stderr = normalStderr
-
-	errMsg := string(msg)
 	if !strings.Contains(errMsg, "Invalid bytecode instruction") {
 		t.Errorf("Expected error message to contain 'Invalid bytecode instruction', got: %s", errMsg)
 	}
@@ -2535,249 +2545,20 @@ func TestInvalidBytecode_Direct(t *testing.T) {
 func TestInvalidBytecode_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
 	code := []byte{0xFE}
 	cp := createBasicCP()
 	af := AccessFlags{}
 
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	var err error
+	captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
 	if err == nil {
 		t.Errorf("Expected error for invalid bytecode 0xFE, but got none")
 	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
 }
 
-// Additional opcode branch coverage tests
-func TestAnewarray_Interface(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.ANEWARRAY, 0x00, 0x01}
-	cp := createCPWithEntry(1, int(Interface))
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err != nil {
-		t.Errorf("CheckCodeValidity failed for ANEWARRAY with Interface: %v", err)
-	}
-}
-
-func TestCheckNew_Interface(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.NEW, 0x00, 0x01}
-	cp := createCPWithEntry(1, int(Interface))
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err != nil {
-		t.Errorf("CheckCodeValidity failed for NEW with Interface: %v", err)
-	}
-}
-
-func TestCheckIf_IllegalJump(t *testing.T) {
-	globals.InitGlobals("test")
-
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.IF_ACMPEQ, 0x7F, 0xFF}
-	cp := createBasicCP()
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err == nil {
-		t.Errorf("Expected error for out-of-bounds IF_ACMPEQ jump, but got none")
-	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-}
-
-func TestCheckIfzero_IllegalJump(t *testing.T) {
-	globals.InitGlobals("test")
-
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.IFEQ, 0x7F, 0xFF}
-	cp := createBasicCP()
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err == nil {
-		t.Errorf("Expected error for out-of-bounds IFEQ jump, but got none")
-	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-}
-
-func TestCheckGotow_IllegalJump(t *testing.T) {
-	globals.InitGlobals("test")
-
-	normalStderr := os.Stderr
-	_, w, _ := os.Pipe()
-	os.Stderr = w
-
-	code := []byte{opcodes.GOTO_W, 0x7F, 0xFF, 0xFF, 0xFF}
-	cp := createBasicCP()
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err == nil {
-		t.Errorf("Expected error for out-of-bounds GOTO_W jump, but got none")
-	}
-
-	_ = w.Close()
-	os.Stderr = normalStderr
-}
-
-func TestCheckDup2x1_64BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.LCONST_0, opcodes.DUP2_X1},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x1(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP_X1 {
-		t.Errorf("Expected opcode at index 1 to be converted to DUP_X1 (0x%02X), got 0x%02X", opcodes.DUP_X1, ccvb.Code[1])
-	}
-}
-
-func TestCheckDup2x1_Next64BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.NOP, opcodes.DUP2_X1, opcodes.LCONST_0},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x1(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP_X1 {
-		t.Errorf("Expected opcode at index 1 to be converted to DUP_X1 (0x%02X), got 0x%02X", opcodes.DUP_X1, ccvb.Code[1])
-	}
-}
-
-func TestCheckDup2x1_32BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.ICONST_0, opcodes.DUP2_X1},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x1(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP2_X1 {
-		t.Errorf("Expected opcode at index 1 to remain DUP2_X1, got 0x%02X", ccvb.Code[1])
-	}
-}
-
-func TestCheckDup2x2_64BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.LCONST_0, opcodes.DUP2_X2},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x2(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP_X2 {
-		t.Errorf("Expected opcode at index 1 to be converted to DUP_X2 (0x%02X), got 0x%02X", opcodes.DUP_X2, ccvb.Code[1])
-	}
-}
-
-func TestCheckDup2x2_Next64BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.NOP, opcodes.DUP2_X2, opcodes.LCONST_0},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x2(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP_X2 {
-		t.Errorf("Expected opcode at index 1 to be converted to DUP_X2 (0x%02X), got 0x%02X", opcodes.DUP_X2, ccvb.Code[1])
-	}
-}
-
-func TestCheckDup2x2_32BitDirect(t *testing.T) {
-	globals.InitGlobals("test")
-
-	ccvb := methData{
-		Code:         []byte{opcodes.ICONST_0, opcodes.DUP2_X2},
-		PC:           1,
-		PrevPC:       0,
-		StackEntries: 1,
-	}
-
-	result := checkDup2x2(&ccvb)
-	if result != 1 {
-		t.Errorf("Expected return 1, got %d", result)
-	}
-	if ccvb.Code[1] != opcodes.DUP2_X2 {
-		t.Errorf("Expected opcode at index 1 to remain DUP2_X2, got 0x%02X", ccvb.Code[1])
-	}
-}
-
-func TestCheckAnewarray_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.ANEWARRAY, 0x00, 0xFF}
-	cp := createBasicCP()
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err == nil {
-		t.Errorf("Expected error for invalid ANEWARRAY CP slot, but got none")
-	}
-}
-
-func TestCheckNew_InvalidCPSlot(t *testing.T) {
-	globals.InitGlobals("test")
-
-	code := []byte{opcodes.NEW, 0x00, 0xFF}
-	cp := createBasicCP()
-	af := AccessFlags{}
-
-	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
-	if err == nil {
-		t.Errorf("Expected error for invalid NEW CP slot, but got none")
-	}
-}
+// ==================== Concurrency & Error Trace Tests ====================
 
 func TestCheckCodeValidity_8Threads5Opcodes(t *testing.T) {
 	globals.InitGlobals("test")
@@ -2787,7 +2568,6 @@ func TestCheckCodeValidity_8Threads5Opcodes(t *testing.T) {
 	const maxStack = 100
 	const maxLocals = 100
 
-	// Bytecode sequence
 	code := []byte{
 		opcodes.DUP2,
 		opcodes.ICONST_1,
@@ -2830,95 +2610,67 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		checkFunc   func(*methData) int
-		ccvb        methData
+		code        []byte
+		maxLocals   int
 		expectedStr string
 	}{
 		{
-			name:      "GETFIELD invalid CPslot",
-			checkFunc: checkGetfield,
-			ccvb: methData{
-				CP:   createBasicCP(),
-				Code: []byte{opcodes.GETFIELD, 0x00, 0xFF},
-				PC:   0,
-			},
+			name:        "GETFIELD invalid CPslot",
+			code:        []byte{opcodes.GETFIELD, 0x00, 0xFF},
+			maxLocals:   6,
 			expectedStr: "GETFIELD at 0: invalid CPslot (255)",
 		},
 		{
-			name:      "GETSTATIC invalid CPslot",
-			checkFunc: checkGetstatic,
-			ccvb: methData{
-				CP:   createBasicCP(),
-				Code: []byte{opcodes.GETSTATIC, 0x00, 0xFF},
-				PC:   0,
-			},
+			name:        "GETSTATIC invalid CPslot",
+			code:        []byte{opcodes.GETSTATIC, 0x00, 0xFF},
+			maxLocals:   6,
 			expectedStr: "GETSTATIC at 0: invalid CPslot (255)",
 		},
 		{
-			name:      "JSR illegal jump",
-			checkFunc: checkGoto,
-			ccvb: methData{
-				Code: []byte{opcodes.JSR, 0x7F, 0xFF},
-				PC:   0,
-			},
+			name:        "JSR illegal jump",
+			code:        []byte{opcodes.JSR, 0x7F, 0xFF},
+			maxLocals:   6,
 			expectedStr: "JSR at 0: illegal jump",
 		},
 		{
-			name:      "IF_ICMPEQ illegal jump",
-			checkFunc: checkIf,
-			ccvb: methData{
-				Code: []byte{opcodes.IF_ICMPEQ, 0x7F, 0xFF},
-				PC:   0,
-			},
+			name:        "IF_ICMPEQ illegal jump",
+			code:        []byte{opcodes.IF_ICMPEQ, 0x7F, 0xFF},
+			maxLocals:   6,
 			expectedStr: "IF_ICMPEQ at 0: illegal jump",
 		},
 		{
-			name:      "IFEQ illegal jump",
-			checkFunc: checkIfzero,
-			ccvb: methData{
-				Code: []byte{opcodes.IFEQ, 0x7F, 0xFF},
-				PC:   0,
-			},
+			name:        "IFEQ illegal jump",
+			code:        []byte{opcodes.IFEQ, 0x7F, 0xFF},
+			maxLocals:   6,
 			expectedStr: "IFEQ at 0: illegal jump",
 		},
 		{
-			name:      "FLOAD_0 invalid locals",
-			checkFunc: checkIload0,
-			ccvb: methData{
-				Code:      []byte{opcodes.FLOAD_0},
-				PC:        0,
-				MaxLocals: 0,
-			},
+			name:        "FLOAD_0 invalid locals",
+			code:        []byte{opcodes.FLOAD_0},
+			maxLocals:   0,
 			expectedStr: "FLOAD_0 at 0: index 0 into locals is invalid",
 		},
 		{
-			name:      "DLOAD_0 invalid locals",
-			checkFunc: checkLload0,
-			ccvb: methData{
-				Code:      []byte{opcodes.DLOAD_0},
-				PC:        0,
-				MaxLocals: 1,
-			},
+			name:        "DLOAD_0 invalid locals",
+			code:        []byte{opcodes.DLOAD_0},
+			maxLocals:   1,
 			expectedStr: "DLOAD_0 at 0: index 0 into locals is invalid",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			normalStderr := os.Stderr
-			r, w, _ := os.Pipe()
-			os.Stderr = w
+			cp := createBasicCP()
+			af := AccessFlags{}
+			code := append([]byte(nil), tc.code...)
 
-			res := tc.checkFunc(&tc.ccvb)
-			if res != ERROR_OCCURRED {
-				t.Errorf("%s: expected ERROR_OCCURRED, got %d", tc.name, res)
+			var err error
+			errMsg := captureStderr(func() {
+				err = CheckCodeValidity(&code, cp, 5, tc.maxLocals, af, nil)
+			})
+			if err == nil {
+				t.Errorf("%s: expected error from CheckCodeValidity, got nil", tc.name)
 			}
-
-			_ = w.Close()
-			msg, _ := io.ReadAll(r)
-			os.Stderr = normalStderr
-
-			errMsg := string(msg)
 			if !strings.Contains(errMsg, tc.expectedStr) {
 				t.Errorf("%s: expected trace error containing '%s', got: %s", tc.name, tc.expectedStr, errMsg)
 			}
