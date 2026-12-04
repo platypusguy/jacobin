@@ -3177,6 +3177,7 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 
 	// Depending on objClassType, execute one of the cast checks.
 	// Per JVMS §6.5, checkcast never mutates the object or the operand stack on success.
+	// At this point, objClassType is either Array, Interface, or NonArrayObject.
 	var checkcastStatus bool
 	switch objClassType {
 	case types.NonArrayObject:
@@ -3185,13 +3186,6 @@ func doCheckcast(fr *frames.Frame, _ int64) int {
 		checkcastStatus = checkcastArray(obj, targetClassName)
 	case types.Interface:
 		checkcastStatus = checkcastInterface(obj, targetClassName)
-	default:
-		errMsg := fmt.Sprintf("CHECKCAST: expected to verify class or interface, but got: %s", objClassType)
-		status := exceptions.ThrowEx(excNames.InvalidTypeException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
 	}
 
 	// If false (failure) return, throw an exception.
