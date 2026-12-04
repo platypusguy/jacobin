@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Download all executables into one directory
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         pattern: stage-*
         path: dist
@@ -105,7 +105,7 @@ jobs:
       TAG: ${{ inputs.tag }}
     steps:
     - name: Download combined executables
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: jacobin-executables
         path: dist
