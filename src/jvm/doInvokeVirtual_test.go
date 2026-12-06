@@ -639,3 +639,91 @@ func TestDoInvokeVirtual_MethodCachingOnFirstCall(t *testing.T) {
 		t.Errorf("Expected CP entry to be rewritten to CachedMeth after first call, got type: %d", entryType)
 	}
 }
+
+// INVOKEVIRTUAL: dynamic dispatch to a more specific subclass G-function override
+// must preserve MethName and MethType on mtEntry so RunGfunction wraps and pushes
+// the return value onto the caller's operand stack (preventing underflow on the
+// subsequent astore_3).
+func TestDoInvokeVirtual_DynamicDispatchGFunctionOverride(t *testing.T) {
+	globals.InitGlobals("test")
+
+	if err := classloader.Init(); err != nil {
+		t.Fatalf("Failure to load classes: %s", err.Error())
+	}
+
+	baseClass := "jacobin/src/test/DynBase"
+	subClass := "jacobin/src/test/DynSub"
+	methodName := "toString"
+	methodType := "()Ljava/lang/String;"
+	baseFQN := baseClass + "." + methodName + methodType
+	subFQN := subClass + "." + methodName + methodType
+
+	baseCalled := false
+	subCalled := false
+
+	classloader.AddEntry(&classloader.MTable, baseFQN, classloader.MTentry{
+		MType: 'G',
+		Meth: ghelpers.GMeth{
+			ParamSlots: 0,
+			GFunction: func(params []any) any {
+				baseCalled = true
+				return object.StringObjectFromGoString("base-toString")
+			},
+		},
+	})
+
+	ghelpers.MethodSignatures[subFQN] = ghelpers.GMeth{
+		ParamSlots: 0,
+		GFunction: func(params []any) any {
+			subCalled = true
+			return object.StringObjectFromGoString("sub-toString")
+		},
+	}
+	defer delete(ghelpers.MethodSignatures, subFQN)
+
+	normalStderr := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	f := newFrame(opcodes.INVOKEVIRTUAL)
+	f.Meth = []byte{
+		opcodes.INVOKEVIRTUAL, 0x00, 0x01, // invoke DynBase.toString()Ljava/lang/String;
+		opcodes.ASTORE_3, // store returned String into locals[3]
+		opcodes.RETURN,
+	}
+	f.Locals = make([]frames.Operand, 4)
+	f.CP = buildInvokeVirtualCP(t, baseClass, methodName, methodType)
+
+	// Receiver has runtime class DynSub, which overrides toString() as a G-function.
+	recvObj := object.MakeEmptyObjectWithClassName(&subClass)
+	push(f, frames.SetOpRef(recvObj))
+
+	fs := frames.CreateFrameStack()
+	fs.PushFront(f)
+	f.FrameStack = fs
+	interpret(fs)
+
+	_ = w.Close()
+	msg, _ := io.ReadAll(r)
+	os.Stderr = normalStderr
+
+	if errMsg := string(msg); errMsg != "" {
+		t.Fatalf("Expected no error during dynamic G-function dispatch, got: %s", errMsg)
+	}
+	if !subCalled {
+		t.Errorf("Expected subclass override G-function %s to be called, but it was not", subFQN)
+	}
+	if baseCalled {
+		t.Errorf("Expected base G-function %s not to be called when overridden by subclass", baseFQN)
+	}
+	if f.TOS != -1 {
+		t.Errorf("Expected empty operand stack (TOS -1) after ASTORE_3, got TOS=%d", f.TOS)
+	}
+	if f.Locals[3].Cat != frames.OpRef {
+		t.Fatalf("Expected locals[3] to hold an object reference, got category %c", f.Locals[3].Cat)
+	}
+	gotStr := object.GoStringFromStringObject(frames.GetOpRef(f.Locals[3]))
+	if gotStr != "sub-toString" {
+		t.Errorf("Expected locals[3] to contain %q, got %q", "sub-toString", gotStr)
+	}
+}
