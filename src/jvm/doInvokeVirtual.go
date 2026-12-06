@@ -262,10 +262,13 @@ func invokevirtualGfunction(fr *frames.Frame,
 		specificFQN := objClassName + "." + methodName + methodType
 		if specificGmeth, ok := ghelpers.MethodSignatures[specificFQN]; ok {
 			// We found a more specific G-function. Use it instead.
-			mtEntry = classloader.MTentry{
-				Meth:  specificGmeth,
-				MType: 'G',
-			}
+			mtEntry.Meth = specificGmeth
+			mtEntry.MType = 'G'
+			mtEntry.MethClass = objRef.KlassName
+			// mtEntry = classloader.MTentry{
+			// 	Meth:  specificGmeth,
+			// 	MType: 'G',
+			// }
 			className = objClassName
 		}
 	}
