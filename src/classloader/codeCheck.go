@@ -549,12 +549,12 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 	meth.PrevPC = -1 // -1 means no previous PC
 	meth.MaxStack = maxStack
 	meth.MaxLocals = maxLocals
-	meth.StackOps = make([]byte, 1000) // eventually, size will == MaxStack
+	meth.StackOps = make([]byte, 10_000) // eventually, size will == MaxStack
 	meth.StackEntries = 0
 	if deployOK {
 		meth.TOS = 0
 	} else {
-		meth.TOS = 100 // arbitrary value, will be eliminated when all bytecodes are checked
+		meth.TOS = 1000 // arbitrary value, will be eliminated when all bytecodes are checked
 	}
 	meth.wideInEffect = false
 
