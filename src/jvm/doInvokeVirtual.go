@@ -144,7 +144,7 @@ processMTentry:
 	// 	To resolve a J method (i.e., a Java method) for invokevirtual:
 	//  - If it's a native Java function (written in C/C++), Jacobin does not support it.
 	//  - Get the reference object from the stack.
-	// 	- S the reference object class and its superclasses for any override of the method.
+	// 	- Check the reference object class and its superclasses for any override of the method.
 	// 	- If an override is not found, try the reference object class's interface hierarchy.
 	//  - If still not found, use the present mtEntry.
 	if mtEntry.MType == 'J' { // it's a Java function
