@@ -75,9 +75,9 @@ func TestBcFL_ConstantsAndLocals(t *testing.T) {
 		{"ICONST_5", doIconst5, frames.SetOpInt(5)},
 		{"LCONST_0", doLconst0, frames.SetOpInt64(0)},
 		{"LCONST_1", doLconst1, frames.SetOpInt64(1)},
-		{"FCONST_0", doFconst0, frames.SetOpFloat64(0)},
-		{"FCONST_1", doFconst1, frames.SetOpFloat64(1)},
-		{"FCONST_2", doFconst2, frames.SetOpFloat64(2)},
+		{"FCONST_0", doFconst0, frames.SetOpFloat(0)},
+		{"FCONST_1", doFconst1, frames.SetOpFloat(1)},
+		{"FCONST_2", doFconst2, frames.SetOpFloat(2)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := flNewFrame(0)

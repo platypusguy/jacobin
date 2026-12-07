@@ -436,7 +436,7 @@ func doAconstNull(fr *frames.Frame, _ int64) int { // 0x01 ACONST_NULL push null
 	return 1
 }
 
-// 0x02 - 0x0A ICONST push an integer -1
+// 0x02 push an integer -1
 func doIconstM1(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(-1))
 	fr.TOS += 1
@@ -444,7 +444,7 @@ func doIconstM1(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 0
+// 0x03 push an integer 0
 func doIconst0(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(0))
 	fr.TOS += 1
@@ -452,7 +452,7 @@ func doIconst0(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 1
+// 0x04 push an integer 1
 func doIconst1(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(1))
 	fr.TOS += 1
@@ -460,7 +460,7 @@ func doIconst1(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 2
+// 0x05 push an integer 2
 func doIconst2(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(2))
 	fr.TOS += 1
@@ -468,7 +468,7 @@ func doIconst2(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 3
+// 0x06 push an integer 3
 func doIconst3(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(3))
 	fr.TOS += 1
@@ -476,7 +476,7 @@ func doIconst3(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 4
+// 0x07 push an integer 4
 func doIconst4(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(4))
 	fr.TOS += 1
@@ -484,7 +484,7 @@ func doIconst4(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// push an integer 5
+// 0x08 push an integer 5
 func doIconst5(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(5))
 	fr.TOS += 1
@@ -492,15 +492,61 @@ func doIconst5(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-func doLconst0(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(0)) }
-func doLconst1(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(1)) }
+// 0x09 push long 0
+func doLconst0(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(0))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstLong0
+	return 1
+}
 
-// 0x0B - 0x0F push float
-func doFconst0(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(0)) }
-func doFconst1(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(1)) }
-func doFconst2(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(2)) }
-func doDconst0(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(0)) }
-func doDconst1(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(1)) }
+// 0x0A push long 1
+func doLconst1(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(1))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstLong1
+	return 1
+}
+
+// 0x0B push float 0
+func doFconst0(fr *frames.Frame, _ int64) int {
+	// return pushFloat(fr, int64(0))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstFloat0
+	return 1
+}
+
+// 0x0C push float 1
+func doFconst1(fr *frames.Frame, _ int64) int {
+	// return pushFloat(fr, int64(1))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstFloat1
+	return 1
+}
+
+// OxOD push float 2
+func doFconst2(fr *frames.Frame, _ int64) int {
+	// return pushFloat(fr, int64(2))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstFloat2
+	return 1
+}
+
+// 0x0E push double 0
+func doDconst0(fr *frames.Frame, _ int64) int {
+	// return pushFloat(fr, int64(0))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstDouble0
+	return 1
+}
+
+// 0x0F push double 1
+func doDconst1(fr *frames.Frame, _ int64) int {
+	// return pushFloat(fr, int64(1))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstDouble1
+	return 1
+}
 
 // 0x10 BIPUSH push following byte onto stack
 func doBipush(fr *frames.Frame, _ int64) int {

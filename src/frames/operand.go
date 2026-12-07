@@ -32,13 +32,24 @@ const ( // possible values for Operand.Cat
 	OpNil    byte = 0 // nil or uninitialized
 )
 
-var OpConstIntNeg1 = Operand{Int: int64(-1), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt0 = Operand{Int: int64(0), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt1 = Operand{Int: int64(1), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt2 = Operand{Int: int64(2), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt3 = Operand{Int: int64(3), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt4 = Operand{Int: int64(4), Flt: 0, Ref: nil, Cat: 'I'}
-var OpConstInt5 = Operand{Int: int64(5), Flt: 0, Ref: nil, Cat: 'I'}
+// pre-existing constants (mostly used in ICONST, FCONST-style, etc. bytecode instructions)
+var OpConstIntNeg1 = Operand{Int: int64(-1), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt0 = Operand{Int: int64(0), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt1 = Operand{Int: int64(1), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt2 = Operand{Int: int64(2), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt3 = Operand{Int: int64(3), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt4 = Operand{Int: int64(4), Flt: 0, Ref: nil, Cat: OpInt}
+var OpConstInt5 = Operand{Int: int64(5), Flt: 0, Ref: nil, Cat: OpInt}
+
+var OpConstLong0 = Operand{Int: int64(0), Flt: 0, Ref: nil, Cat: OpLong}
+var OpConstLong1 = Operand{Int: int64(1), Flt: 0, Ref: nil, Cat: OpLong}
+
+var OpConstFloat0 = Operand{Int: 0, Flt: 0.0, Ref: nil, Cat: OpFloat}
+var OpConstFloat1 = Operand{Int: 0, Flt: 1.0, Ref: nil, Cat: OpFloat}
+var OpConstFloat2 = Operand{Int: 0, Flt: 2.0, Ref: nil, Cat: OpFloat}
+
+var OpConstDouble0 = Operand{Int: 0, Flt: 0.0, Ref: nil, Cat: OpDouble}
+var OpConstDouble1 = Operand{Int: 0, Flt: 1.0, Ref: nil, Cat: OpDouble}
 
 // ====== Create Operand from primitive or reference =======
 
