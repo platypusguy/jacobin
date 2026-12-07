@@ -438,14 +438,57 @@ func doAconstNull(fr *frames.Frame, _ int64) int { // 0x01 ACONST_NULL push null
 
 // 0x02 - 0x0A ICONST and LCONST, push int or long onto stack
 func doIconstM1(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(-1)) }
-func doIconst0(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(0)) }
-func doIconst1(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(1)) }
-func doIconst2(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(2)) }
-func doIconst3(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(3)) }
-func doIconst4(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(4)) }
-func doIconst5(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(5)) }
-func doLconst0(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(0)) }
-func doLconst1(fr *frames.Frame, _ int64) int  { return pushInt(fr, int64(1)) }
+
+// push an integer 0
+func doIconst0(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(0))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt0
+	return 1
+}
+
+// push an integer 1
+func doIconst1(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(1))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt1
+	return 1
+}
+
+// push an integer 2
+func doIconst2(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(2))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt2
+	return 1
+}
+
+// push an integer 3
+func doIconst3(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(3))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt3
+	return 1
+}
+
+// push an integer 4
+func doIconst4(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(4))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt4
+	return 1
+}
+
+// push an integer 5
+func doIconst5(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(5))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstInt0
+	return 1
+}
+
+func doLconst0(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(0)) }
+func doLconst1(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(1)) }
 
 // 0x0B - 0x0F push float
 func doFconst0(fr *frames.Frame, _ int64) int { return pushFloat(fr, int64(0)) }
@@ -1277,9 +1320,12 @@ func doFadd(fr *frames.Frame, _ int64) int {
 
 // 0x63 DADD double addition, push result
 func doDadd(fr *frames.Frame, _ int64) int {
-	rhs := pop(fr).Flt
-	lhs := pop(fr).Flt
-	push(fr, frames.SetOpDouble(lhs+rhs))
+	// rhs := pop(fr).Flt
+	// lhs := pop(fr).Flt
+	// push(fr, frames.SetOpDouble(lhs+rhs))
+	topDouble := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt += topDouble
 	return 1
 }
 
@@ -1311,9 +1357,12 @@ func doFsub(fr *frames.Frame, _ int64) int {
 
 // 0x67 DSUB subtract double at TOS from TOS-1
 func doDsub(fr *frames.Frame, _ int64) int {
-	rhs := pop(fr).Flt
-	lhs := pop(fr).Flt
-	push(fr, frames.SetOpDouble(lhs-rhs))
+	// rhs := pop(fr).Flt
+	// lhs := pop(fr).Flt
+	// push(fr, frames.SetOpDouble(lhs-rhs))
+	topDouble := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt -= topDouble
 	return 1
 }
 
@@ -1345,9 +1394,12 @@ func doFmul(fr *frames.Frame, _ int64) int {
 
 // 0x6B DMUL multiply doubles
 func doDmul(fr *frames.Frame, _ int64) int {
-	rhs := pop(fr).Flt
-	lhs := pop(fr).Flt
-	push(fr, frames.SetOpDouble(lhs*rhs))
+	// rhs := pop(fr).Flt
+	// lhs := pop(fr).Flt
+	// push(fr, frames.SetOpDouble(lhs*rhs))
+	topDouble := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt *= topDouble
 	return 1
 }
 
@@ -1416,9 +1468,12 @@ func doFdiv(fr *frames.Frame, _ int64) int {
 
 // 0x6F DDIV double-precision floating-point division
 func doDdiv(fr *frames.Frame, _ int64) int {
-	val1 := pop(fr).Flt // divisor
-	val2 := pop(fr).Flt // dividend
-	push(fr, frames.SetOpDouble(val2/val1))
+	// val1 := pop(fr).Flt // divisor
+	// val2 := pop(fr).Flt // dividend
+	// push(fr, frames.SetOpDouble(val2/val1))
+	topDouble := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt /= topDouble
 	return 1
 }
 
@@ -2213,9 +2268,8 @@ func doReturn(fr *frames.Frame, _ int64) int {
 }
 
 // 0xB2 GETSTATIC
-// statics are stored in the minimal java/lang/Class mirror of the loaded class
-// so we get that mirror from the statics table (using the class name), then
-// get its table of static fields, and finally read the value there.
+// a list of a class' statics is given in the minimal java/lang/Class mirror
+// of the loaded class. The actual values are stored in the statics table.
 func doGetStatic(fr *frames.Frame, _ int64) int {
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
 	CP := fr.CP.(*classloader.CPool)
@@ -2363,21 +2417,13 @@ func doPutStatic(fr *frames.Frame, _ int64) int {
 		// value arrives widened from the uniform 64-bit operand stack.
 		// var value int64
 		v := pop(fr).Int
-		// switch v.(type) { // could be passed a byte or an integral type for a value
-		// case int64:
-		// 	value = v.(int64)
-		// case uint8:
-		// 	value = int64(v.(uint8))
-		// case types.JavaByte:
-		// 	value = int64(v.(types.JavaByte))
-		// }
-		statics.AddStatic(fieldName, statics.Static{
+		_ = statics.AddStatic(fieldName, statics.Static{
 			Type:  prevLoaded.Type,
 			Value: v,
 		})
 	case types.Float, types.Double:
 		value = pop(fr).Flt
-		statics.AddStatic(fieldName, statics.Static{
+		_ = statics.AddStatic(fieldName, statics.Static{
 			Type:  prevLoaded.Type,
 			Value: value,
 		})

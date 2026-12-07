@@ -32,6 +32,13 @@ const ( // possible values for Operand.Cat
 	OpNil    byte = 0 // nil or uninitialized
 )
 
+var OpConstInt0 = Operand{Int: int64(0), Flt: 0, Ref: nil, Cat: 'I'}
+var OpConstInt1 = Operand{Int: int64(1), Flt: 0, Ref: nil, Cat: 'I'}
+var OpConstInt2 = Operand{Int: int64(2), Flt: 0, Ref: nil, Cat: 'I'}
+var OpConstInt3 = Operand{Int: int64(3), Flt: 0, Ref: nil, Cat: 'I'}
+var OpConstInt4 = Operand{Int: int64(4), Flt: 0, Ref: nil, Cat: 'I'}
+var OpConstInt5 = Operand{Int: int64(5), Flt: 0, Ref: nil, Cat: 'I'}
+
 // ====== Create Operand from primitive or reference =======
 
 func SetOpLong(arg int64) Operand  { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: 'J'} }
