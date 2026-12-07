@@ -63,6 +63,19 @@ func doInvokeDynamic(fr *frames.Frame, _ int64) int {
 	mtEntry := methHandle.FieldTable["$target"].Fvalue.(classloader.MTentry)
 
 	// presently, all callsite method handles point to gfunctions
+	if mtEntry.MType != 'G' {
+		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+		className := *stringPool.GetStringPointer(mtEntry.MethClass)
+		methodName := *stringPool.GetStringPointer(mtEntry.MethName)
+		methodType := *stringPool.GetStringPointer(mtEntry.MethType)
+		errMsg := fmt.Sprintf("INVOKEDYNAMIC: mtEntry.MType for %s.%s%s does not indicate a G function",
+			className, methodName, methodType)
+		status := exceptions.ThrowEx(excNames.ClassFormatError, errMsg, fr)
+		if status != exceptions.Caught {
+			return ERROR_OCCURRED // applies only if in test
+		}
+		return RESUME_HERE // caught
+	}
 	gmethData := mtEntry.Meth.(ghelpers.GMeth)
 	paramCount := gmethData.ParamSlots
 	var params []frames.Operand
