@@ -1381,28 +1381,38 @@ func doDadd(fr *frames.Frame, _ int64) int {
 }
 
 // Ox64 ISUB subtract subtract TOS-1 from TOS
+// in subtraction: minuend - subtrahend = difference
 func doIsub(fr *frames.Frame, _ int64) int {
-	i2 := pop(fr).Int
-	i1 := pop(fr).Int
-	diff := int32(i1) - int32(i2)
-	push(fr, frames.SetOpInt(diff))
+	// i2 := pop(fr).Int
+	// i1 := pop(fr).Int
+	// diff := int32(i1) - int32(i2)
+	// push(fr, frames.SetOpInt(diff))
+	subtrahend := fr.OpStack[fr.TOS].Int
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Int -= subtrahend
 	return 1
 }
 
 // 0x65 LSUB subtract subtract TOS-1 from TOS
 func doLsub(fr *frames.Frame, _ int64) int {
-	i2 := pop(fr).Int
-	i1 := pop(fr).Int
-	diff := i1 - i2
-	push(fr, frames.SetOpLong(diff))
+	// i2 := pop(fr).Int
+	// i1 := pop(fr).Int
+	// diff := i1 - i2
+	// push(fr, frames.SetOpLong(diff))
+	subtrahend := fr.OpStack[fr.TOS].Int
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Int -= subtrahend
 	return 1
 }
 
 // 0x66 FSUB subtract float at TOS from TOS-1
 func doFsub(fr *frames.Frame, _ int64) int {
-	rhs := float32(pop(fr).Flt)
-	lhs := float32(pop(fr).Flt)
-	push(fr, frames.SetOpFloat(lhs-rhs))
+	// rhs := float32(pop(fr).Flt)
+	// lhs := float32(pop(fr).Flt)
+	// push(fr, frames.SetOpFloat(lhs-rhs))
+	subtrahend := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt -= subtrahend
 	return 1
 }
 
@@ -1411,35 +1421,44 @@ func doDsub(fr *frames.Frame, _ int64) int {
 	// rhs := pop(fr).Flt
 	// lhs := pop(fr).Flt
 	// push(fr, frames.SetOpDouble(lhs-rhs))
-	topDouble := fr.OpStack[fr.TOS].Flt
+	subtrahend := fr.OpStack[fr.TOS].Flt
 	fr.TOS -= 1
-	fr.OpStack[fr.TOS].Flt -= topDouble
+	fr.OpStack[fr.TOS].Flt -= subtrahend
 	return 1
 }
 
 // 0x68 IMUL multiply two int32s
 func doImul(fr *frames.Frame, _ int64) int {
-	i2 := int32(pop(fr).Int)
-	i1 := int32(pop(fr).Int)
-	product := multiply(i1, i2)
-	push(fr, frames.SetOpInt(product))
+	// i2 := int32(pop(fr).Int)
+	// i1 := int32(pop(fr).Int)
+	// product := multiply(i1, i2)
+	// push(fr, frames.SetOpInt(product))
+	multiplier := fr.OpStack[fr.TOS].Int
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Int *= multiplier
 	return 1
 }
 
 // 0x68 LMUL multiply two int64s, i.e. longs
 func doLmul(fr *frames.Frame, _ int64) int {
-	i2 := pop(fr).Int
-	i1 := pop(fr).Int
-	product := multiply(i1, i2)
-	push(fr, frames.SetOpLong(product))
+	// i2 := pop(fr).Int
+	// i1 := pop(fr).Int
+	// product := multiply(i1, i2)
+	// push(fr, frames.SetOpLong(product))
+	multiplier := fr.OpStack[fr.TOS].Int
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Int *= multiplier
 	return 1
 }
 
 // 0x6A FMUL multiply floats
 func doFmul(fr *frames.Frame, _ int64) int {
-	rhs := float32(pop(fr).Flt)
-	lhs := float32(pop(fr).Flt)
-	push(fr, frames.SetOpFloat(lhs*rhs))
+	// rhs := float32(pop(fr).Flt)
+	// lhs := float32(pop(fr).Flt)
+	// push(fr, frames.SetOpFloat(lhs*rhs))
+	topDouble := fr.OpStack[fr.TOS].Flt
+	fr.TOS -= 1
+	fr.OpStack[fr.TOS].Flt *= topDouble
 	return 1
 }
 
