@@ -436,8 +436,13 @@ func doAconstNull(fr *frames.Frame, _ int64) int { // 0x01 ACONST_NULL push null
 	return 1
 }
 
-// 0x02 - 0x0A ICONST and LCONST, push int or long onto stack
-func doIconstM1(fr *frames.Frame, _ int64) int { return pushInt(fr, int64(-1)) }
+// 0x02 - 0x0A ICONST push an integer -1
+func doIconstM1(fr *frames.Frame, _ int64) int {
+	// return pushInt(fr, int64(-1))
+	fr.TOS += 1
+	fr.OpStack[fr.TOS] = frames.OpConstIntNeg1
+	return 1
+}
 
 // push an integer 0
 func doIconst0(fr *frames.Frame, _ int64) int {
@@ -483,7 +488,7 @@ func doIconst4(fr *frames.Frame, _ int64) int {
 func doIconst5(fr *frames.Frame, _ int64) int {
 	// return pushInt(fr, int64(5))
 	fr.TOS += 1
-	fr.OpStack[fr.TOS] = frames.OpConstInt0
+	fr.OpStack[fr.TOS] = frames.OpConstInt5
 	return 1
 }
 

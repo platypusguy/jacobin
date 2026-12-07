@@ -66,13 +66,13 @@ func TestBcFL_ConstantsAndLocals(t *testing.T) {
 		h    func(*frames.Frame, int64) int
 		want frames.Operand
 	}{
-		{"ICONST_M1", doIconstM1, frames.SetOpInt64(-1)},
-		{"ICONST_0", doIconst0, frames.SetOpInt64(0)},
-		{"ICONST_1", doIconst1, frames.SetOpInt64(1)},
-		{"ICONST_2", doIconst2, frames.SetOpInt64(2)},
-		{"ICONST_3", doIconst3, frames.SetOpInt64(3)},
-		{"ICONST_4", doIconst4, frames.SetOpInt64(4)},
-		{"ICONST_5", doIconst5, frames.SetOpInt64(5)},
+		{"ICONST_M1", doIconstM1, frames.SetOpInt(-1)},
+		{"ICONST_0", doIconst0, frames.SetOpInt(0)},
+		{"ICONST_1", doIconst1, frames.SetOpInt(1)},
+		{"ICONST_2", doIconst2, frames.SetOpInt(2)},
+		{"ICONST_3", doIconst3, frames.SetOpInt(3)},
+		{"ICONST_4", doIconst4, frames.SetOpInt(4)},
+		{"ICONST_5", doIconst5, frames.SetOpInt(5)},
 		{"LCONST_0", doLconst0, frames.SetOpInt64(0)},
 		{"LCONST_1", doLconst1, frames.SetOpInt64(1)},
 		{"FCONST_0", doFconst0, frames.SetOpFloat64(0)},

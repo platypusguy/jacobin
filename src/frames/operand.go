@@ -32,6 +32,7 @@ const ( // possible values for Operand.Cat
 	OpNil    byte = 0 // nil or uninitialized
 )
 
+var OpConstIntNeg1 = Operand{Int: int64(-1), Flt: 0, Ref: nil, Cat: 'I'}
 var OpConstInt0 = Operand{Int: int64(0), Flt: 0, Ref: nil, Cat: 'I'}
 var OpConstInt1 = Operand{Int: int64(1), Flt: 0, Ref: nil, Cat: 'I'}
 var OpConstInt2 = Operand{Int: int64(2), Flt: 0, Ref: nil, Cat: 'I'}
