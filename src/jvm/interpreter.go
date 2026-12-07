@@ -1270,8 +1270,10 @@ func doPop(fr *frames.Frame, _ int64) int {
 
 // 0x59 DUP duplicate item at TOS
 func doDup(fr *frames.Frame, _ int64) int {
-	tosItem := peek(fr)
-	push(fr, tosItem)
+	// tosItem := peek(fr)
+	// push(fr, tosItem)
+	fr.OpStack[fr.TOS+1] = fr.OpStack[fr.TOS]
+	fr.TOS += 1
 	return 1
 }
 
@@ -1346,26 +1348,35 @@ func doSwap(fr *frames.Frame, _ int64) int {
 
 // 0x60 IADD integer addition, push result
 func doIadd(fr *frames.Frame, _ int64) int {
-	i2 := pop(fr).Int
-	i1 := pop(fr).Int
-	sum := int32(i1) + int32(i2)
-	push(fr, frames.SetOpInt(sum))
+	// i2 := pop(fr).Int
+	// i1 := pop(fr).Int
+	fr.OpStack[fr.TOS-1].Int = int64(
+		frames.GetOpInt(fr.OpStack[fr.TOS]) +
+			frames.GetOpInt(fr.OpStack[fr.TOS-1]))
+	fr.TOS -= 1
 	return 1
 }
 
 // 0x61 LADD integer addition, push result
 func doLadd(fr *frames.Frame, _ int64) int {
-	i2 := pop(fr).Int
-	i1 := pop(fr).Int
-	push(fr, frames.SetOpLong(i1+i2))
+	// i2 := pop(fr).Int
+	// i1 := pop(fr).Int
+	// push(fr, frames.SetOpLong(i1+i2))
+	fr.OpStack[fr.TOS-1].Int =
+		frames.GetOpLong(fr.OpStack[fr.TOS]) + frames.GetOpLong(fr.OpStack[fr.TOS-1])
+	fr.TOS -= 1
 	return 1
 }
 
 // 0x62 FADD float addition, push result
 func doFadd(fr *frames.Frame, _ int64) int {
-	rhs := float32(pop(fr).Flt)
-	lhs := float32(pop(fr).Flt)
-	push(fr, frames.SetOpFloat(lhs+rhs))
+	// rhs := float32(pop(fr).Flt)
+	// lhs := float32(pop(fr).Flt)
+	// push(fr, frames.SetOpFloat(lhs+rhs))
+	fr.OpStack[fr.TOS-1].Flt = float64(
+		frames.GetOpFloat(fr.OpStack[fr.TOS]) +
+			frames.GetOpFloat(fr.OpStack[fr.TOS-1]))
+	fr.TOS -= 1
 	return 1
 }
 
