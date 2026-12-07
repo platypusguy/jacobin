@@ -53,26 +53,29 @@ var OpConstDouble1 = Operand{Int: 0, Flt: 1.0, Ref: nil, Cat: OpDouble}
 
 // ====== Create Operand from primitive or reference =======
 
-func SetOpLong(arg int64) Operand  { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: 'J'} }
-func SetOpInt(arg int32) Operand   { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'I'} }
-func SetOpShort(arg int16) Operand { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'S'} }
-func SetOpChar(arg uint16) Operand { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'C'} }
-func SetOpByte(arg int8) Operand   { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'B'} }
-func SetOpBool(arg int64) Operand  { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: 'Z'} }
-
-func SetOpDouble(arg float64) Operand     { return Operand{Int: 0, Flt: arg, Ref: nil, Cat: 'D'} }
-func SetOpFloat(arg float32) Operand      { return Operand{Int: 0, Flt: float64(arg), Ref: nil, Cat: 'F'} }
-func SetOpRef(obj *object.Object) Operand { return Operand{Int: 0, Flt: 0, Ref: obj, Cat: 'L'} }
+func SetOpLong(arg int64) Operand     { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: OpLong} }
+func SetOpInt(arg int32) Operand      { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpInt} }
+func SetOpShort(arg int16) Operand    { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpShort} }
+func SetOpChar(arg uint16) Operand    { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpChar} }
+func SetOpByte(arg int8) Operand      { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpByte} }
+func SetOpBool(arg int64) Operand     { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: OpBool} }
+func SetOpDouble(arg float64) Operand { return Operand{Int: 0, Flt: arg, Ref: nil, Cat: OpDouble} }
+func SetOpFloat(arg float32) Operand {
+	return Operand{Int: 0, Flt: float64(arg), Ref: nil, Cat: OpFloat}
+}
+func SetOpRef(obj *object.Object) Operand { return Operand{Int: 0, Flt: 0, Ref: obj, Cat: OpRef} }
 func SetOpEmpty() Operand                 { return Operand{} }
 
 // Aliases for above methods, using argument width
 
-func SetOpInt64(arg int64) Operand     { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: 'J'} }
-func SetOpInt32(arg int32) Operand     { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'I'} }
-func SetOpInt16(arg int16) Operand     { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'S'} }
-func SetOpInt8(arg int8) Operand       { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: 'B'} }
-func SetOpFloat64(arg float64) Operand { return Operand{Int: 0, Flt: arg, Ref: nil, Cat: 'D'} }
-func SetOpFloat32(arg float32) Operand { return Operand{Int: 0, Flt: float64(arg), Ref: nil, Cat: 'F'} }
+func SetOpInt64(arg int64) Operand     { return Operand{Int: arg, Flt: 0, Ref: nil, Cat: OpLong} }
+func SetOpInt32(arg int32) Operand     { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpInt} }
+func SetOpInt16(arg int16) Operand     { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpShort} }
+func SetOpInt8(arg int8) Operand       { return Operand{Int: int64(arg), Flt: 0, Ref: nil, Cat: OpByte} }
+func SetOpFloat64(arg float64) Operand { return Operand{Int: 0, Flt: arg, Ref: nil, Cat: OpDouble} }
+func SetOpFloat32(arg float32) Operand {
+	return Operand{Int: 0, Flt: float64(arg), Ref: nil, Cat: OpFloat}
+}
 
 // ======= Extract field from operand ========
 
