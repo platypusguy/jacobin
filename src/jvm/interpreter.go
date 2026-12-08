@@ -909,8 +909,10 @@ func doIstore(fr *frames.Frame, _ int64) int {
 		PCadvance = 1
 	}
 
-	popped := pop(fr)
-	fr.Locals[index] = popped
+	// popped := pop(fr)
+	// fr.Locals[index] = popped
+	fr.Locals[index] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
 	return PCadvance + 1
 }
 
@@ -926,7 +928,10 @@ func doFstore(fr *frames.Frame, _ int64) int {
 		index = int(fr.Meth[fr.PC+1])
 		PCadvance = 1
 	}
-	fr.Locals[index] = pop(fr)
+
+	// fr.Locals[index] = pop(fr)
+	fr.Locals[index] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
 	return PCadvance + 1
 }
 
@@ -943,31 +948,60 @@ func doAstore(fr *frames.Frame, _ int64) int {
 		PCadvance = 1
 	}
 
-	popped := pop(fr)
-	fr.Locals[index] = popped
+	// popped := pop(fr)
+	fr.Locals[index] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
 	return PCadvance + 1
 }
 
 // 0x3B - 0x3E ISTORE_x: Store popped TOS into locals[x]
 // 0x3F - 0x42 LSTORE_x:    "    "     "   "     "
-func doIstore0(fr *frames.Frame, _ int64) int { return storeInt(fr, int64(0)) }
-func doIstore1(fr *frames.Frame, _ int64) int { return storeInt(fr, int64(1)) }
-func doIstore2(fr *frames.Frame, _ int64) int { return storeInt(fr, int64(2)) }
-func doIstore3(fr *frames.Frame, _ int64) int { return storeInt(fr, int64(3)) }
+// // 0x3B Store popped TOS into locals[0]
+func doIstore0(fr *frames.Frame, _ int64) int {
+	// return storeInt(fr, int64(0))
+	fr.Locals[int64(0)] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
+	return 1
+}
+
+// 0x3C Store popped TOS into locals[1]
+func doIstore1(fr *frames.Frame, _ int64) int {
+	// return storeInt(fr, int64(1))
+	fr.Locals[int64(1)] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
+	return 1
+}
+
+// 0x3D Store popped TOS into locals[2]
+func doIstore2(fr *frames.Frame, _ int64) int {
+	// return storeInt(fr, int64(2))
+	fr.Locals[int64(2)] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
+	return 1
+}
+
+// 0x3E Store popped TOS into locals[3]
+func doIstore3(fr *frames.Frame, _ int64) int {
+	// return storeInt(fr, int64(3))
+	fr.Locals[int64(3)] = fr.OpStack[fr.TOS]
+	fr.TOS -= 1
+	return 1
+}
 
 // 0x4B - 0x4E ASTORE_x: Store popped address into locals[x]
-func doAstore0(fr *frames.Frame, _ int64) int { return store(fr, int64(0)) }
-func doAstore1(fr *frames.Frame, _ int64) int { return store(fr, int64(1)) }
-func doAstore2(fr *frames.Frame, _ int64) int { return store(fr, int64(2)) }
-func doAstore3(fr *frames.Frame, _ int64) int { return store(fr, int64(3)) }
+// This is the same logic as the ISTORE* instructions, so we just call
+// those functions here, rather than duplicating the logic.
+func doAstore0(fr *frames.Frame, _ int64) int { return doIstore0(fr, int64(0)) }
+func doAstore1(fr *frames.Frame, _ int64) int { return doIstore1(fr, int64(1)) }
+func doAstore2(fr *frames.Frame, _ int64) int { return doIstore2(fr, int64(2)) }
+func doAstore3(fr *frames.Frame, _ int64) int { return doIstore3(fr, int64(3)) }
 
 // 0x43 - 0x4A FSTORE_x and DSTORE_x: Store popped TOS into locals[x]
-// These are the same as the ISTORE_x functions. However, at some point,
-// we might want to verify or handle floats differently from ints.
-func doFstore0(fr *frames.Frame, _ int64) int { return store(fr, int64(0)) }
-func doFstore1(fr *frames.Frame, _ int64) int { return store(fr, int64(1)) }
-func doFstore2(fr *frames.Frame, _ int64) int { return store(fr, int64(2)) }
-func doFstore3(fr *frames.Frame, _ int64) int { return store(fr, int64(3)) }
+// These are the same as the ISTORE_x functions.
+func doFstore0(fr *frames.Frame, _ int64) int { return doIstore0(fr, int64(0)) }
+func doFstore1(fr *frames.Frame, _ int64) int { return doIstore1(fr, int64(1)) }
+func doFstore2(fr *frames.Frame, _ int64) int { return doIstore2(fr, int64(2)) }
+func doFstore3(fr *frames.Frame, _ int64) int { return doIstore3(fr, int64(3)) }
 
 // 0x4F, 0x50 IASTORE, LASTORE store an int, long into an array
 // 0x55, 0x56 CASTORE, SASTORE store an char, short into an array

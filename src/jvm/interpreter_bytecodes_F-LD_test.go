@@ -73,8 +73,8 @@ func TestBcFL_ConstantsAndLocals(t *testing.T) {
 		{"ICONST_3", doIconst3, frames.SetOpInt(3)},
 		{"ICONST_4", doIconst4, frames.SetOpInt(4)},
 		{"ICONST_5", doIconst5, frames.SetOpInt(5)},
-		{"LCONST_0", doLconst0, frames.SetOpInt64(0)},
-		{"LCONST_1", doLconst1, frames.SetOpInt64(1)},
+		{"LCONST_0", doLconst0, frames.SetOpLong(0)},
+		{"LCONST_1", doLconst1, frames.SetOpLong(1)},
 		{"FCONST_0", doFconst0, frames.SetOpFloat(0)},
 		{"FCONST_1", doFconst1, frames.SetOpFloat(1)},
 		{"FCONST_2", doFconst2, frames.SetOpFloat(2)},
@@ -141,7 +141,7 @@ func TestBcFL_ConstantsAndLocals(t *testing.T) {
 			adRunFrame(fr)
 			want := tc.val
 			if tc.op >= opcodes.ISTORE_0 && tc.op <= opcodes.ISTORE_3 {
-				want = frames.SetOpLong(tc.val.Int)
+				want = frames.SetOpInt(int32(tc.val.Int))
 			}
 			if fr.Locals[index] != want || fr.TOS != -1 {
 				t.Fatalf("local[%d] = %#v, TOS=%d; want %#v and -1", index, fr.Locals[index], fr.TOS, want)
