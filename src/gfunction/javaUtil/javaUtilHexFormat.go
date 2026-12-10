@@ -100,19 +100,19 @@ func Load_Util_HexFormat() {
 	ghelpers.MethodSignatures["java/util/HexFormat.parseHex([CII)[B"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfParseHexChars,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.parseHex(Ljava/lang/CharSequence;)V"] =
+	ghelpers.MethodSignatures["java/util/HexFormat.parseHex(Ljava/lang/CharSequence;)[B"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfParseHexCharSequence,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.parseHex(Ljava/lang/CharSequence;II)V"] =
+	ghelpers.MethodSignatures["java/util/HexFormat.parseHex(Ljava/lang/CharSequence;II)[B"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfParseHexCharSequenceRange,
 		}
 
 	ghelpers.MethodSignatures["java/util/HexFormat.prefix()Ljava/lang/String;"] =
@@ -476,12 +476,10 @@ func hfFormatHexFromBytes(params []interface{}) interface{} {
 	fld := params[1].(*object.Object).FieldTable["value"]
 	var byteArray []byte
 	switch fld.Fvalue.(type) {
-	case []byte:
-		byteArray = fld.Fvalue.([]byte)
 	case []types.JavaByte:
 		byteArray = object.GoByteArrayFromJavaByteArray(fld.Fvalue.([]types.JavaByte))
 	default:
-		errMsg := fmt.Sprintf("hfFormatHexFromBytes: Expected []byte or []types.JavaByte, observed %s", fld.Ftype)
+		errMsg := fmt.Sprintf("hfFormatHexFromBytes: Expected []types.JavaByte, observed %s", fld.Ftype)
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	var fromIndex int
@@ -498,8 +496,12 @@ func hfFormatHexFromBytes(params []interface{}) interface{} {
 			return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
 		}
 		if toIndex <= fromIndex {
-			errMsg := fmt.Sprintf("hfFormatHexFromBytes: to index <= from index: %d", fromIndex)
-			return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+			// According to the API, we are supposed to throw an exception:
+			// "IndexOutOfBoundsException - if the array range is out of bounds"
+			// But, Hotspot doesn't throw an exception in this case; it returns an empty String.
+			//errMsg := fmt.Sprintf("hfFormatHexFromBytes: to index <= from index: %d", fromIndex)
+			//return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+			return object.StringObjectFromGoString("")
 		}
 	} else {
 		fromIndex = 0
@@ -662,4 +664,226 @@ func hfEquals(params []interface{}) interface{} {
 
 	return types.JavaBoolTrue
 
+}
+
+// Helper to extract a string field (delimiter, prefix, suffix) from a HexFormat object.
+func hfGetFieldString(obj *object.Object, fieldName string) string {
+	fld, ok := obj.FieldTable[fieldName]
+	if !ok || fld.Fvalue == nil {
+		return ""
+	}
+	switch v := fld.Fvalue.(type) {
+	case []types.JavaByte:
+		return object.GoStringFromJavaByteArray(v)
+	case []byte:
+		return string(v)
+	default:
+		return ""
+	}
+}
+
+// Helper to extract a Go string from a Java CharSequence object.
+func hfCharSequenceToGoString(csObj *object.Object) string {
+	if object.IsStringObject(csObj) {
+		return object.GoStringFromStringObject(csObj)
+	}
+	className := object.GoStringFromStringPoolIndex(csObj.KlassName)
+	if className == "java/lang/StringBuilder" || className == "java/lang/StringBuffer" {
+		if fld, ok := csObj.FieldTable["value"]; ok && fld.Fvalue != nil {
+			var byteArray []types.JavaByte
+			switch v := fld.Fvalue.(type) {
+			case []types.JavaByte:
+				byteArray = v
+			case []byte:
+				byteArray = object.JavaByteArrayFromGoByteArray(v)
+			}
+			if countFld, ok := csObj.FieldTable["count"]; ok {
+				if count, ok := countFld.Fvalue.(int64); ok && count >= 0 && int(count) <= len(byteArray) {
+					return object.GoStringFromJavaByteArray(byteArray[:count])
+				}
+			}
+			return object.GoStringFromJavaByteArray(byteArray)
+		}
+	}
+	return object.StringifyAnythingGo(csObj)
+}
+
+// Helper to decode a single hex digit rune (case-insensitive).
+func hfHexDigitValue(r rune) (int, bool) {
+	switch {
+	case r >= '0' && r <= '9':
+		return int(r - '0'), true
+	case r >= 'A' && r <= 'F':
+		return int(r-'A') + 10, true
+	case r >= 'a' && r <= 'f':
+		return int(r-'a') + 10, true
+	default:
+		return 0, false
+	}
+}
+
+// Helper to compare two rune slices for exact equality.
+func hfRunesEqual(a, b []rune) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Common implementation for parsing a rune slice into a Java byte[] according to HexFormat settings.
+func hfParseHexRunes(this *object.Object, runes []rune) interface{} {
+	length := len(runes)
+	if length == 0 {
+		return object.MakePrimitiveObject(types.JavaByteArray, types.JavaByteArray, []types.JavaByte{})
+	}
+
+	prefix := []rune(hfGetFieldString(this, "prefix"))
+	suffix := []rune(hfGetFieldString(this, "suffix"))
+	delimiter := []rune(hfGetFieldString(this, "delimiter"))
+
+	prefixLen := len(prefix)
+	suffixLen := len(suffix)
+	delimLen := len(delimiter)
+	valueChars := prefixLen + 2 + suffixLen
+	stride := valueChars + delimLen
+
+	if length < valueChars || (length-valueChars)%stride != 0 {
+		errMsg := fmt.Sprintf("hfParseHex: input length %d is not valid for format", length)
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	numBytes := (length-valueChars)/stride + 1
+	out := make([]types.JavaByte, numBytes)
+	pos := 0
+
+	for i := 0; i < numBytes; i++ {
+		if i > 0 && delimLen > 0 {
+			if !hfRunesEqual(runes[pos:pos+delimLen], delimiter) {
+				errMsg := fmt.Sprintf("hfParseHex: expected delimiter %q at index %d", string(delimiter), pos)
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+			}
+			pos += delimLen
+		}
+		if prefixLen > 0 {
+			if !hfRunesEqual(runes[pos:pos+prefixLen], prefix) {
+				errMsg := fmt.Sprintf("hfParseHex: expected prefix %q at index %d", string(prefix), pos)
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+			}
+			pos += prefixLen
+		}
+
+		hi, ok1 := hfHexDigitValue(runes[pos])
+		lo, ok2 := hfHexDigitValue(runes[pos+1])
+		if !ok1 || !ok2 {
+			errMsg := fmt.Sprintf("hfParseHex: invalid hexadecimal digits at index %d", pos)
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+		}
+		out[i] = types.JavaByte(byte((hi << 4) | lo))
+		pos += 2
+
+		if suffixLen > 0 {
+			if !hfRunesEqual(runes[pos:pos+suffixLen], suffix) {
+				errMsg := fmt.Sprintf("hfParseHex: expected suffix %q at index %d", string(suffix), pos)
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+			}
+			pos += suffixLen
+		}
+	}
+
+	return object.MakePrimitiveObject(types.JavaByteArray, types.JavaByteArray, out)
+}
+
+// java/util/HexFormat.parseHex(Ljava/lang/CharSequence;)[B
+func hfParseHexCharSequence(params []interface{}) interface{} {
+	this, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(this) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequence: HexFormat object is null")
+	}
+	if params[1] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequence: string is null")
+	}
+	csObj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequence: string is null")
+	}
+
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	return hfParseHexRunes(this, runes)
+}
+
+// java/util/HexFormat.parseHex(Ljava/lang/CharSequence;II)[B
+func hfParseHexCharSequenceRange(params []interface{}) interface{} {
+	this, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(this) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: HexFormat object is null")
+	}
+	if params[1] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: string is null")
+	}
+	csObj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: string is null")
+	}
+
+	fromIndex, ok1 := params[2].(int64)
+	toIndex, ok2 := params[3].(int64)
+	if !ok1 || !ok2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexCharSequenceRange: invalid index parameters")
+	}
+
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > int64(len(runes)) {
+		errMsg := fmt.Sprintf("hfParseHexCharSequenceRange: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(runes))
+		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+	}
+
+	return hfParseHexRunes(this, runes[fromIndex:toIndex])
+}
+
+// java/util/HexFormat.parseHex([CII)[B
+func hfParseHexChars(params []interface{}) interface{} {
+	this, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(this) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexChars: HexFormat object is null")
+	}
+	if params[1] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexChars: char array is null")
+	}
+	charArrObj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(charArrObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexChars: char array is null")
+	}
+
+	fld, ok := charArrObj.FieldTable["value"]
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexChars: missing value field in char array")
+	}
+	charSlice, ok := fld.Fvalue.([]int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfParseHexChars: expected []int64, observed %T", fld.Fvalue))
+	}
+
+	fromIndex, ok1 := params[2].(int64)
+	toIndex, ok2 := params[3].(int64)
+	if !ok1 || !ok2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexChars: invalid index parameters")
+	}
+
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > int64(len(charSlice)) {
+		errMsg := fmt.Sprintf("hfParseHexChars: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(charSlice))
+		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+	}
+
+	subLen := int(toIndex - fromIndex)
+	runes := make([]rune, subLen)
+	for i := 0; i < subLen; i++ {
+		runes[i] = rune(charSlice[int(fromIndex)+i])
+	}
+
+	return hfParseHexRunes(this, runes)
 }
