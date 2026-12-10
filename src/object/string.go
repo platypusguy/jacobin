@@ -331,16 +331,20 @@ func ObjectFieldToString(obj *Object, fieldName string) string {
 		}
 		str = strings.TrimSuffix(str, " ")
 		return str
-	case types.Double, types.Float:
+	case types.Double:
 		return JavaFloatingToString(fld.Fvalue.(float64), 64)
+	case types.Float:
+		return JavaFloatingToString(fld.Fvalue.(float64), 32)
 	case types.DoubleArray, types.FloatArray:
-		var str string
-		for _, elem := range fld.Fvalue.([]float64) {
-			str += JavaFloatingToString(elem, 64)
-			str += " "
+		bits := 64
+		if fld.Ftype == types.FloatArray {
+			bits = 32
 		}
-		str = strings.TrimSuffix(str, " ")
-		return str
+		var str strings.Builder
+		for _, elem := range fld.Fvalue.([]float64) {
+			str.WriteString(JavaFloatingToString(elem, bits) + " ")
+		}
+		return strings.TrimSuffix(str.String(), " ")
 	case types.FileHandle:
 		return "FileHandle"
 	case types.Ref, types.RefArray, "[Ljava/lang/Object;":

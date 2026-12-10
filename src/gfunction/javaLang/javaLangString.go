@@ -1680,26 +1680,14 @@ func valueOfCharSubarray(params []interface{}) interface{} {
 
 // "java/lang/String.valueOf(D)Ljava/lang/String;"
 func valueOfDouble(params []interface{}) interface{} {
-	// params[0]: input double
 	value := params[0].(float64)
-	str := object.JavaFloatingToString(value, 64)
-	if !strings.Contains(str, ".") {
-		str += ".0"
-	}
-	obj := object.StringObjectFromGoString(str)
-	return obj
+	return object.StringObjectFromGoString(object.JavaFloatingToString(value, 64))
 }
 
 // "java/lang/String.valueOf(F)Ljava/lang/String;"
 func valueOfFloat(params []interface{}) interface{} {
-	// params[0]: input float
 	value := params[0].(float64)
-	str := object.JavaFloatingToString(value, 32)
-	if !strings.Contains(str, ".") {
-		str += ".0"
-	}
-	obj := object.StringObjectFromGoString(str)
-	return obj
+	return object.StringObjectFromGoString(object.JavaFloatingToString(value, 32))
 }
 
 // "java/lang/String.valueOf(I)Ljava/lang/String;"
