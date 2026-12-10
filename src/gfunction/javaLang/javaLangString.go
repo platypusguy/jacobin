@@ -16,7 +16,6 @@ import (
 	"jacobin/src/types"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -1683,7 +1682,7 @@ func valueOfCharSubarray(params []interface{}) interface{} {
 func valueOfDouble(params []interface{}) interface{} {
 	// params[0]: input double
 	value := params[0].(float64)
-	str := strconv.FormatFloat(value, 'f', -1, 64)
+	str := object.JavaFloatingToString(value, 64)
 	if !strings.Contains(str, ".") {
 		str += ".0"
 	}
@@ -1695,7 +1694,7 @@ func valueOfDouble(params []interface{}) interface{} {
 func valueOfFloat(params []interface{}) interface{} {
 	// params[0]: input float
 	value := params[0].(float64)
-	str := strconv.FormatFloat(value, 'f', -1, 64)
+	str := object.JavaFloatingToString(value, 32)
 	if !strings.Contains(str, ".") {
 		str += ".0"
 	}

@@ -12,6 +12,7 @@ import (
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/object"
 	"jacobin/src/types"
+	"math"
 	"strings"
 )
 
@@ -101,17 +102,47 @@ func Load_Util_Arrays() {
 		}
 	ghelpers.MethodSignatures["java/util/Arrays.copyOf([Ljava/lang/Object;ILjava/lang/Class;)[Ljava/lang/Object;"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfObjectWithClass}
 
+	// copyOfRange
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([BII)[B"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([CII)[C"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([DII)[D"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([FII)[F"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([III)[I"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([JII)[J"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([SII)[S"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([ZII)[Z"] = ghelpers.GMeth{ParamSlots: 3, GFunction: utilArraysCopyOfRangePrimitive}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([Ljava/lang/Object;II)[Ljava/lang/Object;"] =
+		ghelpers.GMeth{
+			ParamSlots: 3,
+			GFunction:  utilArraysCopyOfRange,
+		}
+	ghelpers.MethodSignatures["java/util/Arrays.copyOfRange([Ljava/lang/Object;IILjava/lang/Class;)[Ljava/lang/Object;"] =
+		ghelpers.GMeth{
+			ParamSlots: 4,
+			GFunction:  utilArraysCopyOfRangeObjectWithClass,
+		}
+
 	// equals
 	ghelpers.MethodSignatures["java/util/Arrays.equals([B[B)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([BII[BII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([C[C)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([CII[CII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([D[D)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([DII[DII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([F[F)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([FII[FII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([I[I)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([III[III)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([J[J)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([JII[JII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([S[S)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([SII[SII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([Z[Z)Z"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([ZII[ZII)Z"] = ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 	ghelpers.MethodSignatures["java/util/Arrays.equals([Ljava/lang/Object;[Ljava/lang/Object;)Z"] =
 		ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysEquals}
+	ghelpers.MethodSignatures["java/util/Arrays.equals([Ljava/lang/Object;II[Ljava/lang/Object;II)Z"] =
+		ghelpers.GMeth{ParamSlots: 6, GFunction: utilArraysEqualsRange}
 
 	// fill
 	ghelpers.MethodSignatures["java/util/Arrays.fill([BB)V"] = ghelpers.GMeth{ParamSlots: 2, GFunction: utilArraysFill}
@@ -389,6 +420,158 @@ func utilArraysEquals(params []interface{}) interface{} {
 	}
 }
 
+func checkArraysEqualsRange(arrayLen, fromIndex, toIndex int) *ghelpers.GErrBlk {
+	if fromIndex > toIndex {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException,
+			fmt.Sprintf("utilArraysEqualsRange: fromIndex(%d) > toIndex(%d)", fromIndex, toIndex))
+	}
+	if fromIndex < 0 {
+		return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+			fmt.Sprintf("utilArraysEqualsRange: fromIndex(%d) < 0", fromIndex))
+	}
+	if toIndex > arrayLen {
+		return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+			fmt.Sprintf("utilArraysEqualsRange: toIndex(%d) > length(%d)", toIndex, arrayLen))
+	}
+	return nil
+}
+
+func floatElementsEqual(a, b float64, isFloat32 bool) bool {
+	if math.IsNaN(a) && math.IsNaN(b) {
+		return true
+	}
+	if math.IsNaN(a) || math.IsNaN(b) {
+		return false
+	}
+	if isFloat32 {
+		return math.Float32bits(float32(a)) == math.Float32bits(float32(b))
+	}
+	return math.Float64bits(a) == math.Float64bits(b)
+}
+
+// Arrays.equals(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) -> boolean
+func utilArraysEqualsRange(params []interface{}) interface{} {
+	if len(params) < 6 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysEqualsRange: too few arguments")
+	}
+
+	if object.IsNull(params[0]) || object.IsNull(params[3]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "utilArraysEqualsRange: null array argument")
+	}
+
+	objA, okA := params[0].(*object.Object)
+	objB, okB := params[3].(*object.Object)
+	if !okA || !okB {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysEqualsRange: arguments must be array objects")
+	}
+
+	aFromVal, ok1 := params[1].(int64)
+	aToVal, ok2 := params[2].(int64)
+	bFromVal, ok3 := params[4].(int64)
+	bToVal, ok4 := params[5].(int64)
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysEqualsRange: invalid index arguments")
+	}
+	aFrom, aTo := int(aFromVal), int(aToVal)
+	bFrom, bTo := int(bFromVal), int(bToVal)
+
+	fieldA, okA := objA.FieldTable["value"]
+	fieldB, okB := objB.FieldTable["value"]
+	if !okA || !okB {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysEqualsRange: missing array value field")
+	}
+
+	switch a := fieldA.Fvalue.(type) {
+	case []*object.Object:
+		b, ok := fieldB.Fvalue.([]*object.Object)
+		if !ok {
+			return types.JavaBoolFalse
+		}
+		if err := checkArraysEqualsRange(len(a), aFrom, aTo); err != nil {
+			return err
+		}
+		if err := checkArraysEqualsRange(len(b), bFrom, bTo); err != nil {
+			return err
+		}
+		aLen := aTo - aFrom
+		if aLen != bTo-bFrom {
+			return types.JavaBoolFalse
+		}
+		for i := 0; i < aLen; i++ {
+			if !objectElementsEqual(a[aFrom+i], b[bFrom+i]) {
+				return types.JavaBoolFalse
+			}
+		}
+		return types.JavaBoolTrue
+	case []types.JavaByte:
+		b, ok := fieldB.Fvalue.([]types.JavaByte)
+		if !ok {
+			return types.JavaBoolFalse
+		}
+		if err := checkArraysEqualsRange(len(a), aFrom, aTo); err != nil {
+			return err
+		}
+		if err := checkArraysEqualsRange(len(b), bFrom, bTo); err != nil {
+			return err
+		}
+		aLen := aTo - aFrom
+		if aLen != bTo-bFrom {
+			return types.JavaBoolFalse
+		}
+		for i := 0; i < aLen; i++ {
+			if a[aFrom+i] != b[bFrom+i] {
+				return types.JavaBoolFalse
+			}
+		}
+		return types.JavaBoolTrue
+	case []int64:
+		b, ok := fieldB.Fvalue.([]int64)
+		if !ok {
+			return types.JavaBoolFalse
+		}
+		if err := checkArraysEqualsRange(len(a), aFrom, aTo); err != nil {
+			return err
+		}
+		if err := checkArraysEqualsRange(len(b), bFrom, bTo); err != nil {
+			return err
+		}
+		aLen := aTo - aFrom
+		if aLen != bTo-bFrom {
+			return types.JavaBoolFalse
+		}
+		for i := 0; i < aLen; i++ {
+			if a[aFrom+i] != b[bFrom+i] {
+				return types.JavaBoolFalse
+			}
+		}
+		return types.JavaBoolTrue
+	case []float64:
+		b, ok := fieldB.Fvalue.([]float64)
+		if !ok {
+			return types.JavaBoolFalse
+		}
+		if err := checkArraysEqualsRange(len(a), aFrom, aTo); err != nil {
+			return err
+		}
+		if err := checkArraysEqualsRange(len(b), bFrom, bTo); err != nil {
+			return err
+		}
+		aLen := aTo - aFrom
+		if aLen != bTo-bFrom {
+			return types.JavaBoolFalse
+		}
+		isFloat32 := fieldA.Ftype == types.FloatArray
+		for i := 0; i < aLen; i++ {
+			if !floatElementsEqual(a[aFrom+i], b[bFrom+i], isFloat32) {
+				return types.JavaBoolFalse
+			}
+		}
+		return types.JavaBoolTrue
+	default:
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysEqualsRange: unsupported array type")
+	}
+}
+
 // Copy the specified array of pointers, truncating or padding with nulls so the copy has the specified length.
 func utilArraysCopyOf(params []interface{}) interface{} {
 	if len(params) < 2 {
@@ -463,6 +646,144 @@ func utilArraysCopyOfObjectWithClass(params []interface{}) interface{} {
 	}
 	// Reuse utilArraysCopyOf for copying behavior
 	return utilArraysCopyOf([]interface{}{params[0], params[1]})
+}
+
+// Copy the specified range of the specified array into a new array, truncating or padding with zero/null values as needed.
+func utilArraysCopyOfRange(params []interface{}) interface{} {
+	return copyOfRangeWithType(params, "")
+}
+
+// utilArraysCopyOfRangePrimitive handles primitive array copyOfRange variants uniformly.
+func utilArraysCopyOfRangePrimitive(params []interface{}) interface{} {
+	return copyOfRangeWithType(params, "")
+}
+
+// utilArraysCopyOfRangeObjectWithClass: copyOfRange(U[] original, int from, int to, Class<? extends T[]> newType)
+func utilArraysCopyOfRangeObjectWithClass(params []interface{}) interface{} {
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRangeObjectWithClass: too few arguments")
+	}
+	if object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "utilArraysCopyOfRange: null array argument")
+	}
+	if object.IsNull(params[3]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "utilArraysCopyOfRangeObjectWithClass: null newType argument")
+	}
+
+	targetType := ""
+	if classObj, ok := params[3].(*object.Object); ok {
+		if nameField, exists := classObj.FieldTable["name"]; exists {
+			var typeName string
+			switch v := nameField.Fvalue.(type) {
+			case *object.Object:
+				if !object.IsNull(v) && object.IsStringObject(v) {
+					typeName = object.GoStringFromStringObject(v)
+				}
+			case string:
+				typeName = v
+			}
+			if strings.HasPrefix(typeName, "[") {
+				targetType = strings.ReplaceAll(typeName, ".", "/")
+			}
+		}
+	}
+
+	return copyOfRangeWithType([]interface{}{params[0], params[1], params[2]}, targetType)
+}
+
+func copyOfRangeWithType(params []interface{}, targetType string) interface{} {
+	if len(params) < 3 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRange: too few arguments")
+	}
+
+	if object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "utilArraysCopyOfRange: null array argument")
+	}
+
+	parmObj, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRange: first arg not an object")
+	}
+
+	fromVal, okFrom := params[1].(int64)
+	toVal, okTo := params[2].(int64)
+	if !okFrom || !okTo {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRange: invalid index arguments")
+	}
+	from := int(fromVal)
+	to := int(toVal)
+
+	if from > to {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("utilArraysCopyOfRange: %d > %d", from, to))
+	}
+
+	arrField, ok := parmObj.FieldTable["value"]
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRange: missing array value field")
+	}
+
+	newLen := to - from
+
+	switch old := arrField.Fvalue.(type) {
+	case []*object.Object:
+		oldLen := len(old)
+		if from < 0 || from > oldLen {
+			return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+				fmt.Sprintf("utilArraysCopyOfRange: from index %d out of bounds for length %d", from, oldLen))
+		}
+		copyLen := oldLen - from
+		if copyLen > newLen {
+			copyLen = newLen
+		}
+		arrType := arrField.Ftype
+		if targetType != "" {
+			arrType = targetType
+		}
+		newArr := make([]*object.Object, newLen)
+		copy(newArr, old[from:from+copyLen])
+		return object.MakePrimitiveObject(arrType, arrType, newArr)
+	case []types.JavaByte:
+		oldLen := len(old)
+		if from < 0 || from > oldLen {
+			return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+				fmt.Sprintf("utilArraysCopyOfRange: from index %d out of bounds for length %d", from, oldLen))
+		}
+		copyLen := oldLen - from
+		if copyLen > newLen {
+			copyLen = newLen
+		}
+		newArr := make([]types.JavaByte, newLen)
+		copy(newArr, old[from:from+copyLen])
+		return object.MakePrimitiveObject(arrField.Ftype, arrField.Ftype, newArr)
+	case []int64:
+		oldLen := len(old)
+		if from < 0 || from > oldLen {
+			return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+				fmt.Sprintf("utilArraysCopyOfRange: from index %d out of bounds for length %d", from, oldLen))
+		}
+		copyLen := oldLen - from
+		if copyLen > newLen {
+			copyLen = newLen
+		}
+		newArr := make([]int64, newLen)
+		copy(newArr, old[from:from+copyLen])
+		return object.MakePrimitiveObject(arrField.Ftype, arrField.Ftype, newArr)
+	case []float64:
+		oldLen := len(old)
+		if from < 0 || from > oldLen {
+			return ghelpers.GetGErrBlk(excNames.ArrayIndexOutOfBoundsException,
+				fmt.Sprintf("utilArraysCopyOfRange: from index %d out of bounds for length %d", from, oldLen))
+		}
+		copyLen := oldLen - from
+		if copyLen > newLen {
+			copyLen = newLen
+		}
+		newArr := make([]float64, newLen)
+		copy(newArr, old[from:from+copyLen])
+		return object.MakePrimitiveObject(arrField.Ftype, arrField.Ftype, newArr)
+	default:
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "utilArraysCopyOfRange: unsupported array type")
+	}
 }
 
 // Arrays.asList([Ljava/lang/Object;)Ljava/util/List;

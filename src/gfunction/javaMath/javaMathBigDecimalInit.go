@@ -19,7 +19,7 @@ func bigdecimalInitDouble(params []interface{}) interface{} {
 	valObj := params[1].(float64)
 
 	// Convert float64 to string with full precision
-	valStr := strconv.FormatFloat(valObj, 'g', -1, 64)
+	valStr := object.JavaFloatingToString(valObj, 64)
 
 	// Get *big.Int value and scale.
 	bigInt, scale, ok := parseDecimalString(valStr)

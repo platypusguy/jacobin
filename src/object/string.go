@@ -24,7 +24,6 @@ import (
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"jacobin/src/types"
-	"strconv"
 	"strings"
 )
 
@@ -333,11 +332,11 @@ func ObjectFieldToString(obj *Object, fieldName string) string {
 		str = strings.TrimSuffix(str, " ")
 		return str
 	case types.Double, types.Float:
-		return strconv.FormatFloat(fld.Fvalue.(float64), 'f', -1, 64)
+		return JavaFloatingToString(fld.Fvalue.(float64), 64)
 	case types.DoubleArray, types.FloatArray:
 		var str string
 		for _, elem := range fld.Fvalue.([]float64) {
-			str += strconv.FormatFloat(elem, 'f', -1, 64)
+			str += JavaFloatingToString(elem, 64)
 			str += " "
 		}
 		str = strings.TrimSuffix(str, " ")

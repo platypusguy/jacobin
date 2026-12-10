@@ -150,27 +150,13 @@ func StringifyAnythingGo(arg interface{}) string {
 			if !ok {
 				return "*** ERROR, StringifyAnythingGo: corrupted Double object, missing \"value\" field"
 			}
-
-			// Ensure at least one digit after the decimal point for whole numbers
-			s := strconv.FormatFloat(fld.Fvalue.(float64), 'g', -1, 64)
-			if !strings.Contains(s, ".") {
-				s += ".0"
-			}
-			return s
+			return JavaFloatingToString(fld.Fvalue.(float64), 64)
 		case "Float":
 			fld, ok := obj.FieldTable["value"]
 			if !ok {
 				return "*** ERROR, StringifyAnythingGo: corrupted Float object, missing \"value\" field"
 			}
-
-			// Format using bitSize 32 and prec -1 for shortest exact representation
-			s := strconv.FormatFloat(fld.Fvalue.(float64), 'g', -1, 32)
-
-			// Ensure at least one digit after the decimal point for whole numbers
-			if !strings.Contains(s, ".") {
-				s += ".0"
-			}
-			return s
+			return JavaFloatingToString(fld.Fvalue.(float64), 32)
 		case "Integer", "Long", "Short":
 			fld, ok := obj.FieldTable["value"]
 			if !ok {
@@ -227,7 +213,7 @@ func StringifyAnythingGo(arg interface{}) string {
 			}
 			strBuffer := "["
 			for ix := 0; ix < len(array); ix++ {
-				strBuffer += strconv.FormatFloat(array[ix], 'g', -1, 64) + ", "
+				strBuffer += JavaFloatingToString(array[ix], 64) + ", "
 			}
 			return strBuffer[:len(strBuffer)-2] + "]"
 		case types.FloatArray:
@@ -237,7 +223,7 @@ func StringifyAnythingGo(arg interface{}) string {
 			}
 			strBuffer := "["
 			for ix := 0; ix < len(array); ix++ {
-				strBuffer += strconv.FormatFloat(array[ix], 'g', -1, 32) + ", "
+				strBuffer += JavaFloatingToString(array[ix], 32) + ", "
 			}
 			return strBuffer[:len(strBuffer)-2] + "]"
 		case types.IntArray, types.LongArray, types.ShortArray:
@@ -363,9 +349,9 @@ func StringifyAnythingGo(arg interface{}) string {
 			}
 			return strValue
 		case types.Double:
-			return strconv.FormatFloat(fld.Fvalue.(float64), 'g', -1, 64)
+			return JavaFloatingToString(fld.Fvalue.(float64), 64)
 		case types.Float:
-			return strconv.FormatFloat(fld.Fvalue.(float64), 'g', -1, 32)
+			return JavaFloatingToString(fld.Fvalue.(float64), 32)
 		case types.LinkedList: // LinkedList must contain objects, not primitives due to recursive call to this function
 			strBuffer := "["
 			llst := fld.Fvalue.(*list.List)
@@ -440,7 +426,7 @@ func StringifyAnythingGo(arg interface{}) string {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return strconv.FormatUint(val.Uint(), 10)
 	case reflect.Float32, reflect.Float64:
-		return strconv.FormatFloat(val.Float(), 'g', -1, 64)
+		return JavaFloatingToString(val.Float(), 64)
 	case reflect.Bool:
 		if val.Bool() {
 			return "true"

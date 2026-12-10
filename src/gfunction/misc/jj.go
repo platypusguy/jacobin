@@ -21,7 +21,6 @@ import (
 	"os/exec"
 	"reflect"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 )
@@ -32,7 +31,7 @@ import (
 //
 // Note this is a rough first design that will surely be refined. (JACOBIN-624)
 
-func Load_jj()  {
+func Load_jj() {
 
 	ghelpers.MethodSignatures["jj._dumpStatics(Ljava/lang/String;ILjava/lang/String;)V"] =
 		ghelpers.GMeth{
@@ -118,9 +117,9 @@ func jjStringifyScalar(ftype string, fvalue any) *object.Object {
 	case types.Char, types.Rune:
 		str = fmt.Sprintf("%c", fvalue.(int64))
 	case types.Double:
-		str = strconv.FormatFloat(fvalue.(float64), 'g', -1, 64)
+		str = object.JavaFloatingToString(fvalue.(float64), 64)
 	case types.Float:
-		str = strconv.FormatFloat(float64(fvalue.(float64)), 'g', -1, 64)
+		str = object.JavaFloatingToString(float64(fvalue.(float64)), 32)
 	case types.Int:
 		str = fmt.Sprintf("%d", fvalue.(int64))
 	case types.Long:
