@@ -878,7 +878,6 @@ func checkIadd(meth *methData) int {
 		return 1
 	}
 
-	/* // TODO: handle XADD in interpreter
 	// Here, we test to see whether the two previous instructions were ILOAD_*s.
 	// If they were, then we rewrite as follows: XADD bytecode followed by two
 	// one-byte values indicating which locals to add. So XADD, 0, 2 would indicate
@@ -893,67 +892,67 @@ func checkIadd(meth *methData) int {
 			case byte(26): // ILOAD_0
 				switch prev1inst {
 				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(27): // ILOAD_1
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(28): // ILOAD_2
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(28): // ILOAD_1
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(29): // ILOAD_3
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(28): // ILOAD_1
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(29): // ILOAD_2
-					meth.Code[meth.PC-2] = 0x0D // XADD instruction
+					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				}
 			}
 		}
 	}
-	*/
+
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 sum, hence net of -1
 	return 1
 }

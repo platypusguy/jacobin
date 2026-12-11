@@ -272,7 +272,7 @@ var DispatchTable = [256]BytecodeFunc{
 	invalidBytecode,   // 0xDD
 	invalidBytecode,   // 0xDE
 	invalidBytecode,   // 0xDF
-	invalidBytecode,   // 0xE0
+	doXadd,            // 0xE0 // XADD Jacobin-optimization 0xE1
 	invalidBytecode,   // 0xE1
 	invalidBytecode,   // 0xE2
 	invalidBytecode,   // 0xE3
@@ -3840,6 +3840,22 @@ func doJsrw(fr *frames.Frame, _ int64) int {
 	return int(jumpTo)
 }
 
+// ======== JACOBIN-specific bytecode instructions =======
+
+// 0xE1 XADD Jacobin-optimization of IADD instruction
+func doXadd(fr *frames.Frame, _ int64) int {
+	fr.TOS += 1
+	fr.OpStack[fr.TOS].Int =
+		fr.Locals[fr.PC+1].Int + fr.Locals[fr.PC+2].Int
+	fr.OpStack[fr.TOS].Cat = frames.OpInt
+
+	if globals.TraceStats {
+		globals.XaddFrequency += 1
+	}
+	return 3 // two locals[] one-byte indexes, + next bytecode
+}
+
+// ======== Utility functions =======
 func invalidBytecode(fr *frames.Frame, _ int64) int {
 	opcode := fr.Meth[fr.PC]
 	errMsg := fmt.Sprintf("bytecode %d is invalid in class file", opcode)

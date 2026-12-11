@@ -153,6 +153,9 @@ var global Globals
 // Running on Windows?
 var OnWindows = runtime.GOOS == "windows"
 
+// Optimization trackers
+var XaddFrequency int // how many times were XADD-style optimizations performed
+
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {
 
