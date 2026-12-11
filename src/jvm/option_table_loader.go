@@ -114,6 +114,9 @@ func LoadOptionsTable(Global *globals.Globals) {
 	cachedMethods := globals.Option{Supported: true, Set: false, ArgStyle: 0, Action: disableCachedMethods}
 	Global.Options["-cacheMethods"] = cachedMethods
 
+	xadd := globals.Option{Supported: true, Set: false, ArgStyle: 0, Action: enableXadd}
+	Global.Options["-xadd"] = xadd
+
 	traceInstruction := globals.Option{Supported: true, Set: false, ArgStyle: 10, Action: enableTrace}
 	Global.Options["-trace"] = traceInstruction
 
@@ -143,6 +146,12 @@ func clientVM(pos int, name string, gl *globals.Globals) (int, error) {
 func disableCachedMethods(pos int, name string, gl *globals.Globals) (int, error) {
 	globals.CacheMeths = false
 	setOptionToSeen("-XX:-cacheMethods", gl)
+	return pos, nil
+}
+
+func enableXadd(pos int, name string, gl *globals.Globals) (int, error) {
+	globals.Xadd = true
+	setOptionToSeen("-xadd", gl)
 	return pos, nil
 }
 

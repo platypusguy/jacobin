@@ -3846,7 +3846,7 @@ func doJsrw(fr *frames.Frame, _ int64) int {
 func doXadd(fr *frames.Frame, _ int64) int {
 	fr.TOS += 1
 	fr.OpStack[fr.TOS].Int =
-		fr.Locals[fr.PC+1].Int + fr.Locals[fr.PC+2].Int
+		fr.Locals[fr.Meth[fr.PC+1]].Int + fr.Locals[fr.Meth[fr.PC+2]].Int
 	fr.OpStack[fr.TOS].Cat = frames.OpInt
 
 	if globals.TraceStats {

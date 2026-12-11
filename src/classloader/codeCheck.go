@@ -873,7 +873,7 @@ func checkGotow(meth *methData) int {
 // IADD 0x60 add the two popped TOS values and push their sum. Note: we do
 // Jacobin-specific bytecode optimizations with instruction rewriting.
 func checkIadd(meth *methData) int {
-	if globals.TraceInst { // if we're tracing, then no optimization
+	if globals.TraceInst || globals.Xadd == false { // if we're tracing, then no optimization
 		meth.TOS -= 1
 		return 1
 	}

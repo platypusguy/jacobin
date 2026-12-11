@@ -123,6 +123,7 @@ var Galt bool // gfunction alternative processing flag -- used strictly for test
 
 // ---- Optimization flags
 var CacheMeths bool
+var Xadd bool
 
 // ---- Trace categories
 var TraceClass bool
@@ -197,6 +198,7 @@ func InitGlobals(progName string) *Globals {
 
 	// ----- Optimization flags
 	CacheMeths = true
+	Xadd = false
 
 	// ----- Tracing flags
 	TraceClass = false
