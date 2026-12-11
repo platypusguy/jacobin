@@ -13,7 +13,6 @@ import (
 	"jacobin/src/gfunction/misc"
 	"jacobin/src/object"
 	"jacobin/src/types"
-	"strconv"
 )
 
 /*
@@ -623,7 +622,7 @@ func PrintlnDouble(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	xx := params[1].(float64) // contains to a float64--the equivalent of a Java double
-	_, _ = fmt.Fprintln(writer, strconv.FormatFloat(xx, 'g', -1, 64))
+	_, _ = fmt.Fprintln(writer, object.JavaFloatingToString(xx, 64))
 	return nil
 }
 
@@ -635,7 +634,7 @@ func PrintlnFloat(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	xx := params[1].(float64) // contains to a float64--the equivalent of a Java double
-	_, _ = fmt.Fprintln(writer, strconv.FormatFloat(xx, 'g', -1, 32))
+	_, _ = fmt.Fprintln(writer, object.JavaFloatingToString(float64(xx), 32))
 	return nil
 }
 
@@ -709,7 +708,7 @@ func PrintDouble(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	xx := params[1].(float64) // contains to a float64--the equivalent of a Java double
-	_, _ = fmt.Fprint(writer, strconv.FormatFloat(xx, 'g', -1, 64))
+	_, _ = fmt.Fprint(writer, object.JavaFloatingToString(float64(xx), 64))
 	return nil
 }
 
@@ -721,7 +720,7 @@ func PrintFloat(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	xx := params[1].(float64) // contains to a float64--the equivalent of a Java double
-	_, _ = fmt.Fprint(writer, strconv.FormatFloat(xx, 'g', -1, 32))
+	_, _ = fmt.Fprint(writer, object.JavaFloatingToString(float64(xx), 32))
 	return nil
 }
 
