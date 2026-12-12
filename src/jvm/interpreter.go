@@ -33,7 +33,6 @@ import (
 	"math"
 	"os"
 	"reflect"
-	"runtime"
 	"runtime/debug"
 	"strings"
 )
@@ -324,10 +323,6 @@ const ( // result values from bytecode interpretation
 	// which is the value tested against in interpret()'s principal
 	// loop to identify special cases
 	SPECIAL_CASE = math.MaxInt32 - 10
-	// the number of instructions to execute before allowing gosched
-	// to run, which yields the processor. Gemini recommends 1000.
-	// We need to experiment for the ideal default value, if there is one.
-	GOSCHED_COUNTDOWN = 1000
 )
 
 // the main interpreter loop. This loop takes responsibility for
@@ -389,19 +384,11 @@ func interpret(fs *list.List) {
 		return shutdown.OK
 	}()
 
-	countDown := GOSCHED_COUNTDOWN // to enable other threads to execute
-
 	// the main bytecode interpreter loop
 	for fr.PC < len(fr.Meth) {
 		if globals.TraceInst {
 			traceInfo := EmitTraceData(fr)
 			trace.Trace(traceInfo)
-		}
-
-		countDown--
-		if countDown < 1 {
-			countDown = GOSCHED_COUNTDOWN
-			runtime.Gosched()
 		}
 
 		opcode := fr.Meth[fr.PC]

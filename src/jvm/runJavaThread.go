@@ -18,7 +18,6 @@ import (
 	"jacobin/src/shutdown"
 	"jacobin/src/trace"
 	"jacobin/src/types"
-	"runtime"
 	"runtime/debug"
 )
 
@@ -161,7 +160,6 @@ func RunJavaThread(args []any) {
 	// Execute the thread's frame set.
 	for fs.Len() > 0 {
 		interpret(fs)
-		runtime.Gosched()
 	}
 
 	// If run() is synchronized, unlock the Thread object.
