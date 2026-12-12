@@ -234,7 +234,8 @@ var BytecodeNames = [204]string{
 
 type methData struct {
 	PC           int
-	PrevPC       int // allows us to view the preceding opcode if we need it for analysis
+	Prev1Inst    int // allows us to view the preceding opcode if we need it for analysis
+	Prev2Inst    int // two instructions ago
 	CP           *CPool
 	Code         []byte
 	TOS          int
@@ -548,7 +549,7 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 
 	meth.Code = code
 	meth.PC = 0
-	meth.PrevPC = -1 // -1 means no previous PC
+	meth.Prev1Inst = -1 // -1 means no previous PC
 	meth.MaxStack = maxStack
 	meth.MaxLocals = maxLocals
 	meth.StackOps = make([]byte, 10_000) // eventually, size will == MaxStack
@@ -586,7 +587,7 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 			return errors.New(errMsg)
 		}
 
-		meth.PrevPC = meth.PC
+		meth.Prev1Inst = meth.PC
 		meth.PC += ret
 	}
 	return nil
@@ -718,7 +719,7 @@ func checkDup1(meth *methData) int {
 // take up 1 stack entry, so we need to check whether the operation is on a double or long. If
 // it is, then we convert DUP2 to DUP, which duplicates only the top stack entry.
 func checkDup2(meth *methData) int {
-	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst > -1 && bytecodePushes32BitValue(meth.Code[meth.Prev1Inst]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2 // if so, we can safely use DUP2
 	}
 
@@ -735,11 +736,11 @@ dup2:
 
 // checkDup2x1 converts DUP2_X1 to DUP_X1 when it detects that the bytecode is handling a 64-bit value.
 func checkDup2x1(meth *methData) int {
-	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst > -1 && bytecodePushes32BitValue(meth.Code[meth.Prev1Inst]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x1 // if so, we can safely use DUP2
 	}
 
-	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
+	if meth.Prev1Inst > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.Prev1Inst]) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
 		meth.TOS += 1
 		return 1
@@ -757,11 +758,11 @@ dup2x1:
 
 // DUP2_X2: *NOTE* checkDup2x2 converts DUP2_X2 to DUP_X2 when it detects that the bytecode is handling a 64-bit value.
 func checkDup2x2(meth *methData) int {
-	if meth.PrevPC > -1 && bytecodePushes32BitValue(meth.Code[meth.PrevPC]) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst > -1 && bytecodePushes32BitValue(meth.Code[meth.Prev1Inst]) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x2 // if so, we can safely use DUP2
 	}
 
-	if meth.PrevPC > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.PrevPC]) { // check if the preceding bytecode is for a long or double
+	if meth.Prev1Inst > -1 && bytecodeIsForLongOrDouble(meth.Code[meth.Prev1Inst]) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
 		meth.TOS += 1
 		return 1
@@ -925,7 +926,7 @@ func checkIadd(meth *methData) int {
 					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
-				case byte(28): // ILOAD_1
+				case byte(27): // ILOAD_1
 					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
@@ -940,11 +941,11 @@ func checkIadd(meth *methData) int {
 					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
-				case byte(28): // ILOAD_1
+				case byte(27): // ILOAD_1
 					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
-				case byte(29): // ILOAD_2
+				case byte(28): // ILOAD_2
 					meth.Code[meth.PC-2] = 0xE0 // XADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
