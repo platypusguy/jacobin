@@ -16,8 +16,10 @@ import (
 	"jacobin/src/gfunction"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
+	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
+	"jacobin/src/util"
 	"math"
 	"runtime/debug"
 )
@@ -125,6 +127,12 @@ func doInvokeSpecial(fr *frames.Frame, _ int64) int {
 		if len(m.Code) == 0 {
 			return throwInvokeSpecial(fr, excNames.AbstractMethodError,
 				"INVOKESPECIAL: J class method code is empty: "+className+"."+methodName+methodType)
+		}
+
+		argCount := len(util.ParseIncomingParamsFromMethTypeString(methodType))
+		if fr.TOS-argCount >= 0 && object.IsNull(frames.GetOpRef(fr.OpStack[fr.TOS-argCount])) {
+			return throwInvokeSpecial(fr, excNames.NullPointerException,
+				"INVOKESPECIAL: Stack reference object is nil in "+className+"."+methodName+methodType)
 		}
 
 		newFr, err := createAndInitNewFrame(className, methodName, methodType, &m, true, fr)
