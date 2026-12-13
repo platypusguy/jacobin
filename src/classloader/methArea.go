@@ -57,6 +57,7 @@ func MethAreaPreload() {
 		types.LongArray,
 		types.RefArray,
 		types.RuneArray,
+		types.ObjectClassName,
 	}
 
 	for _, x := range classesToPreload {
