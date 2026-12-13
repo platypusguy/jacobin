@@ -41,6 +41,7 @@ func TestLoadSecurityMessageDigest_Registers(t *testing.T) {
 		sig   string
 		slots int
 	}{
+		{"java/security/MessageDigest.<init>()V", 0},
 		{"java/security/MessageDigest.getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;", 1},
 		{"java/security/MessageDigest.getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/MessageDigest;", 2},
 		{"java/security/MessageDigest.getAlgorithm()Ljava/lang/String;", 0},
@@ -64,6 +65,112 @@ func TestLoadSecurityMessageDigest_Registers(t *testing.T) {
 		if gm.ParamSlots != c.slots {
 			t.Errorf("%s: expected %d slots, got %d", c.sig, c.slots, gm.ParamSlots)
 		}
+	}
+}
+
+func TestMsgDig_Init(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Security_Provider()
+	Load_Security_MessageDigest()
+
+	gm, ok := ghelpers.MethodSignatures["java/security/MessageDigest.<init>()V"]
+	if !ok {
+		t.Fatalf("expected java/security/MessageDigest.<init>()V to be registered")
+	}
+	if gm.ParamSlots != 0 {
+		t.Errorf("expected ParamSlots 0, got %d", gm.ParamSlots)
+	}
+	if gm.NeedsContext {
+		t.Errorf("expected NeedsContext false")
+	}
+
+	// Valid receiver
+	md := object.MakeEmptyObjectWithClassName(&types.ClassNameMessageDigest)
+	if res := gm.GFunction([]any{md}); res != nil {
+		t.Fatalf("expected nil return on valid init, got %v", res)
+	}
+	algFld, ok := md.FieldTable["algorithm"]
+	if !ok {
+		t.Fatalf("expected algorithm field to be initialized")
+	}
+	algObj, ok := algFld.Fvalue.(*object.Object)
+	if !ok || !object.IsStringObject(algObj) || object.GoStringFromStringObject(algObj) != "" {
+		t.Errorf("expected empty String in algorithm field, got %v", algFld.Fvalue)
+	}
+	provFld, ok := md.FieldTable["provider"]
+	if !ok || provFld.Ftype != types.ClassNameSecurityProvider || provFld.Fvalue == nil {
+		t.Errorf("expected provider field to be initialized, got %+v", provFld)
+	}
+	bufFld, ok := md.FieldTable["buffer"]
+	if !ok || bufFld.Ftype != types.JavaByteArray {
+		t.Fatalf("expected buffer field to be initialized, got %+v", bufFld)
+	}
+	if buf, ok := bufFld.Fvalue.([]types.JavaByte); !ok || len(buf) != 0 {
+		t.Errorf("expected empty buffer slice, got %v", bufFld.Fvalue)
+	}
+
+	// Verify initialized MessageDigest works with MessageDigest methods
+	if gotAlg, ok := msgdigGetAlgorithm([]any{md}).(*object.Object); !ok || object.GoStringFromStringObject(gotAlg) != "" {
+		t.Errorf("expected getAlgorithm() to return empty string")
+	}
+	if gotProv := msgdigGetProvider([]any{md}); gotProv == nil {
+		t.Errorf("expected getProvider() to return non-nil provider")
+	}
+	if gotLen := msgdigGetDigestLength([]any{md}); gotLen != int64(0) {
+		t.Errorf("expected getDigestLength() to return 0, got %v", gotLen)
+	}
+	if gotStr, ok := msgdigToString([]any{md}).(*object.Object); !ok || object.GoStringFromStringObject(gotStr) != "MessageDigest[]" {
+		t.Errorf("expected toString() to return MessageDigest[], got %v", gotStr)
+	}
+	if res := msgdigUpdateByte([]any{md, int64(0x41)}); res != nil {
+		t.Errorf("expected update(B) to succeed, got %v", res)
+	}
+	if cloned, ok := msgdigClone([]any{md}).(*object.Object); !ok || cloned == nil {
+		t.Errorf("expected clone() to return *object.Object, got %v", cloned)
+	}
+	if res := msgdigReset([]any{md}); res != nil {
+		t.Errorf("expected reset() to succeed, got %v", res)
+	}
+
+	// Receiver with nil FieldTable
+	mdNilFields := object.MakeEmptyObjectWithClassName(&types.ClassNameMessageDigest)
+	mdNilFields.FieldTable = nil
+	if res := gm.GFunction([]any{mdNilFields}); res != nil {
+		t.Fatalf("expected nil return for receiver with nil FieldTable, got %v", res)
+	}
+	if _, ok := mdNilFields.FieldTable["algorithm"]; !ok {
+		t.Errorf("expected algorithm field to be initialized when FieldTable was nil")
+	}
+	if _, ok := mdNilFields.FieldTable["buffer"]; !ok {
+		t.Errorf("expected buffer field to be initialized when FieldTable was nil")
+	}
+
+	// Missing receiver
+	if res := gm.GFunction([]any{}); res == nil {
+		t.Errorf("expected NullPointerException for empty params, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for empty params, got %v", res)
+	}
+
+	// Nil receiver
+	if res := gm.GFunction([]any{nil}); res == nil {
+		t.Errorf("expected NullPointerException for nil receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for nil receiver, got %v", res)
+	}
+
+	// Null receiver
+	if res := gm.GFunction([]any{object.Null}); res == nil {
+		t.Errorf("expected NullPointerException for Null receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+	}
+
+	// Invalid receiver type
+	if res := gm.GFunction([]any{int64(42)}); res == nil {
+		t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
 	}
 }
 

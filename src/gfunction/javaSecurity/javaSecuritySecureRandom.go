@@ -135,7 +135,7 @@ func Load_Security_SecureRandom() {
 	ghelpers.MethodSignatures["java/security/SecureRandom.next(I)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapProtected,
+			GFunction:  secureRandomNext,
 		}
 
 	ghelpers.MethodSignatures["java/security/SecureRandom.nextBoolean()Z"] =
@@ -334,6 +334,51 @@ func secureRandomSetSeed(params []interface{}) interface{} {
 	}
 
 	return nil
+}
+
+// secureRandomNext generates an integer containing the user-specified number of
+// pseudo-random bits (right justified, with leading zeros).
+func secureRandomNext(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "secureRandomNext: missing receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		errMsg := fmt.Sprintf("secureRandomNext: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "secureRandomNext: missing numBits parameter")
+	}
+	numBits64, ok := params[1].(int64)
+	if !ok {
+		errMsg := fmt.Sprintf("secureRandomNext: numBits parameter must be an int, observed: %T", params[1])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	numBits := int32(numBits64)
+	if numBits <= 0 {
+		return int64(0)
+	}
+	if numBits > 32 {
+		numBits = 32
+	}
+
+	numBytes := int((numBits + 7) / 8)
+	byteArray := make([]byte, numBytes)
+	_, err := rand.Read(byteArray)
+	if err != nil {
+		return ghelpers.GetGErrBlk(excNames.RuntimeException, fmt.Sprintf("secureRandomNext: rand.Read(byteArray) failed, err: %v", err))
+	}
+
+	var next uint32
+	for i := 0; i < numBytes; i++ {
+		next = (next << 8) | uint32(byteArray[i])
+	}
+
+	shift := uint(numBytes*8 - int(numBits))
+	result := next >> shift
+	return int64(int32(result))
 }
 
 // secureRandomNextBytes generates a specified number of random bytes

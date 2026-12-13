@@ -33,7 +33,7 @@ func Load_Security_MessageDigest() {
 	ghelpers.MethodSignatures["java/security/MessageDigest.<init>()V"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapProtected,
+			GFunction:  msgdigInit,
 		}
 
 	// ---------- Member Functions ----------
@@ -48,24 +48,6 @@ func Load_Security_MessageDigest() {
 
 	ghelpers.MethodSignatures["java/security/MessageDigest.digest([BII)I"] =
 		ghelpers.GMeth{ParamSlots: 3, GFunction: msgdigDigestBytesII}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineDigest()[B"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineDigest([BII)I"] =
-		ghelpers.GMeth{ParamSlots: 3, GFunction: ghelpers.TrapProtected}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineGetDigestLength()I"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineReset()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineUpdate(B)V"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapProtected}
-
-	ghelpers.MethodSignatures["java/security/MessageDigest.engineUpdate([BII)V"] =
-		ghelpers.GMeth{ParamSlots: 3, GFunction: ghelpers.TrapProtected}
 
 	ghelpers.MethodSignatures["java/security/MessageDigest.getAlgorithm()Ljava/lang/String;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: msgdigGetAlgorithm}
@@ -190,6 +172,43 @@ func extractJavaBytes(bytesObj *object.Object) ([]types.JavaByte, error) {
 }
 
 // ===================== MessageDigest Methods =====================
+
+func msgdigInit(params []any) any {
+	if len(params) == 0 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "msgdigInit: missing receiver")
+	}
+	this, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(this) {
+		errMsg := fmt.Sprintf("msgdigInit: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	if this.FieldTable == nil {
+		this.FieldTable = make(map[string]object.Field)
+	}
+	if fld, exists := this.FieldTable["algorithm"]; !exists || fld.Fvalue == nil || object.IsNull(fld.Fvalue) {
+		this.FieldTable["algorithm"] = object.Field{
+			Ftype:  types.StringClassName,
+			Fvalue: object.StringObjectFromGoString(""),
+		}
+	}
+	if fld, exists := this.FieldTable["provider"]; !exists || fld.Fvalue == nil {
+		providerObj := ghelpers.GetDefaultSecurityProvider()
+		if providerObj == nil {
+			providerObj = object.Null
+		}
+		this.FieldTable["provider"] = object.Field{
+			Ftype:  types.ClassNameSecurityProvider,
+			Fvalue: providerObj,
+		}
+	}
+	if fld, exists := this.FieldTable["buffer"]; !exists || fld.Fvalue == nil {
+		this.FieldTable["buffer"] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: []types.JavaByte{},
+		}
+	}
+	return nil
+}
 
 func msgdigGetInstance(params []any) any {
 	algorithmObj, ok := params[0].(*object.Object)

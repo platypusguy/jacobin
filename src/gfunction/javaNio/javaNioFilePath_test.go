@@ -13,6 +13,90 @@ import (
 
 var testSep = string(os.PathSeparator)
 
+func TestFilePathInit(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Nio_File_Path()
+
+	gm, ok := ghelpers.MethodSignatures["java/nio/file/Path.<init>()V"]
+	if !ok {
+		t.Fatalf("expected java/nio/file/Path.<init>()V to be registered")
+	}
+	if gm.ParamSlots != 0 {
+		t.Errorf("expected ParamSlots 0, got %d", gm.ParamSlots)
+	}
+	if gm.NeedsContext {
+		t.Errorf("expected NeedsContext false")
+	}
+
+	// Valid receiver
+	className := "java/nio/file/Path"
+	obj := object.MakeEmptyObjectWithClassName(&className)
+	if res := gm.GFunction([]interface{}{obj}); res != nil {
+		t.Fatalf("expected nil return on valid init, got %v", res)
+	}
+	valFld, ok := obj.FieldTable["value"]
+	if !ok {
+		t.Fatalf("expected value field to be initialized")
+	}
+	valObj, ok := valFld.Fvalue.(*object.Object)
+	if !ok || !object.IsStringObject(valObj) || object.GoStringFromStringObject(valObj) != "" {
+		t.Errorf("expected empty String in value field, got %v", valFld.Fvalue)
+	}
+	provFld, ok := obj.FieldTable["provider"]
+	if !ok || provFld.Ftype != types.FileSystemProviderType || provFld.Fvalue != types.FileSystemProviderValue {
+		t.Errorf("expected default provider field, got %+v", provFld)
+	}
+
+	// Verify initialized Path works with Path methods (e.g., toString, isAbsolute, getNameCount)
+	if strObj, ok := filePathToString([]interface{}{obj}).(*object.Object); !ok || object.GoStringFromStringObject(strObj) != "" {
+		t.Errorf("expected toString() to return empty string")
+	}
+	if filePathIsAbsolute([]interface{}{obj}) != types.JavaBoolFalse {
+		t.Errorf("expected isAbsolute() to be false")
+	}
+	if cnt := filePathGetNameCount([]interface{}{obj}); cnt != int64(0) {
+		t.Errorf("expected getNameCount() to be 0, got %v", cnt)
+	}
+
+	// Receiver with nil FieldTable
+	objNilFields := object.MakeEmptyObjectWithClassName(&className)
+	objNilFields.FieldTable = nil
+	if res := gm.GFunction([]interface{}{objNilFields}); res != nil {
+		t.Fatalf("expected nil return for receiver with nil FieldTable, got %v", res)
+	}
+	if _, ok := objNilFields.FieldTable["value"]; !ok {
+		t.Errorf("expected value field to be initialized when FieldTable was nil")
+	}
+
+	// Missing receiver
+	if res := gm.GFunction([]interface{}{}); res == nil {
+		t.Errorf("expected NullPointerException for empty params, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for empty params, got %v", res)
+	}
+
+	// Nil receiver
+	if res := gm.GFunction([]interface{}{nil}); res == nil {
+		t.Errorf("expected NullPointerException for nil receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for nil receiver, got %v", res)
+	}
+
+	// Null receiver
+	if res := gm.GFunction([]interface{}{object.Null}); res == nil {
+		t.Errorf("expected NullPointerException for Null receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+	}
+
+	// Invalid receiver type
+	if res := gm.GFunction([]interface{}{int64(42)}); res == nil {
+		t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
+	}
+}
+
 func TestFilePathCompareTo(t *testing.T) {
 	globals.InitGlobals("test")
 	

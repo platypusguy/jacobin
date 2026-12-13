@@ -8,10 +8,64 @@ package javaNio
 
 import (
 	"fmt"
+	"jacobin/src/excNames"
+	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/globals"
 	"jacobin/src/object"
 	"os"
 	"testing"
 )
+
+func TestPathsInit(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Nio_File_Paths()
+
+	gm, ok := ghelpers.MethodSignatures["java/nio/file/Paths.<init>()V"]
+	if !ok {
+		t.Fatalf("expected java/nio/file/Paths.<init>()V to be registered")
+	}
+	if gm.ParamSlots != 0 {
+		t.Errorf("expected ParamSlots 0, got %d", gm.ParamSlots)
+	}
+	if gm.NeedsContext {
+		t.Errorf("expected NeedsContext false")
+	}
+
+	// Valid receiver
+	className := "java/nio/file/Paths"
+	obj := object.MakeEmptyObjectWithClassName(&className)
+	if res := gm.GFunction([]interface{}{obj}); res != nil {
+		t.Fatalf("expected nil return on valid init, got %v", res)
+	}
+
+	// Missing receiver
+	if res := gm.GFunction([]interface{}{}); res == nil {
+		t.Errorf("expected NullPointerException for empty params, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for empty params, got %v", res)
+	}
+
+	// Nil receiver
+	if res := gm.GFunction([]interface{}{nil}); res == nil {
+		t.Errorf("expected NullPointerException for nil receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for nil receiver, got %v", res)
+	}
+
+	// Null receiver
+	if res := gm.GFunction([]interface{}{object.Null}); res == nil {
+		t.Errorf("expected NullPointerException for Null receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+	}
+
+	// Invalid receiver type
+	if res := gm.GFunction([]interface{}{int64(42)}); res == nil {
+		t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
+	}
+}
 
 func TestPathsGet(t *testing.T) {
 	testSep := string(os.PathSeparator)
