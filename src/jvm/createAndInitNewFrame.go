@@ -11,6 +11,8 @@ import (
 	"jacobin/src/util"
 )
 
+const maxWidthCount = 256 // TODO: 256 enough?
+
 // create a new frame and load up the local variables with the passed
 // arguments, set up the stack, and all the remaining items to begin execution
 // Note: the includeObjectRef parameter is a boolean. When true, it indicates
@@ -32,180 +34,213 @@ func createAndInitNewFrame(
 		trace.Trace(traceInfo)
 	}
 
-	fr := currFrame
+	// Check if the class is part of the JDK before allocating a frame or mutating the caller's stack.
+	if util.IsClassPartOfJDK(className) {
+		return nil, generrCreateAndInitNewFrame(currFrame.PC, className, methodName, methodType, "JDK library function was requested")
+	}
 
+	// Parse and validate parameter slot widths directly from methodType without heap allocations.
+	var paramWidths [maxWidthCount]uint8
+	paramCount, paramSlots, err := parseParamWidths(methodType, &paramWidths)
+	if err != nil {
+		return nil, generrCreateAndInitNewFrame(currFrame.PC, className, methodName, methodType, err.Error())
+	}
+
+	requiredStackItems := paramCount
+	if includeObjectRef {
+		requiredStackItems++
+	}
+	if currFrame.TOS < requiredStackItems-1 {
+		return nil, generrCreateAndInitNewFrame(currFrame.PC, className, methodName, methodType, "caller TOS < count of required stack items")
+	}
+
+	// Validate the receiver object before allocating a frame or popping the caller's stack.
+	var obj *object.Object
+	if includeObjectRef {
+		obj = frames.GetOpRef(currFrame.OpStack[currFrame.TOS-paramCount])
+		if object.IsNull(obj) {
+			return nil, generrCreateAndInitNewFrame(currFrame.PC, className, methodName, methodType, "null object reference")
+		}
+	}
+
+	// Compute stack size.
 	stackSize := jme.MaxStack
 	if stackSize < 1 {
 		stackSize = 2
 	}
 
+	// Allocate new frame.
 	newFr := frames.CreateFrame(stackSize)
 	newFr.Thread = currFrame.Thread
 	newFr.FrameStack = currFrame.FrameStack
 	newFr.ClName = className
 	newFr.MethName = methodName
 	newFr.MethType = methodType
-	newFr.CP = jme.Cp                            // add its pointer to the class CP
-	newFr.Meth = append(newFr.Meth, jme.Code...) // copy the method's bytecodes over
+	newFr.Ftype = 'J'
+	newFr.CP = jme.Cp     // add its pointer to the class CP
+	newFr.Meth = jme.Code // bytecodes are immutable; share slice without copying
 	newFr.AccessFlags = jme.AccessFlags
 
-	// Check if the class is part of the JDK and if so, return an error.
-	if util.IsClassPartOfJDK(newFr.ClName) {
-		fqn := newFr.ClName + "." + newFr.MethName + newFr.MethType
-		msg := fmt.Sprintf("createAndInitNewFrame: JDK library function was requested, PC: %d, FQN: %s", newFr.PC, fqn)
-		// No longer needed: trace.Warning(msg)
-		return nil, errors.New(msg)
-	}
-
-	// pop the parameters off the present stack and put them in
-	// the new frame's locals. This is done in reverse order so
-	// that the parameters are pushed in the right order to be
-	// popped off by the receiving function
-	var argList []frames.Operand
-	paramsToPass :=
-		util.ParseIncomingParamsFromMethTypeString(methodType)
-
-	// primitives use a single byte/letter, but arrays can be many bytes:
-	// a minimum of two (e.g., "[I" for an array of integers). If the array
-	// is multidimensional, the bytes will be "[[I" with one instance
-	// of "[" for every dimension. In the case of multidimensional
-	// arrays, the arrays are always pushed as arrays of references,
-	// and we simply mark off the number of "[". For single-dimensional
-	// arrays, we pass the kind of pointer that applies and mark off
-	// a single instance of [
-	for j := len(paramsToPass) - 1; j > -1; j-- {
-		param := paramsToPass[j]
-		primitive := param[0]
-
-		arrayDimensions := 0
-		if primitive == '[' {
-			i := 0
-			for i = 0; i < len(param); i++ {
-				if param[i] == '[' {
-					arrayDimensions += 1
-				} else {
-					break
-				}
-			}
-			// param[i] now holds the primitive of the array
-			primitive = param[i]
-		}
-
-		if arrayDimensions > 1 { // a multidimensional array
-			// if the array is multidimensional, then we are
-			// passing in a pointer to an array of references
-			// to objects (lower arrays) regardless of the
-			// lowest level of primitive in the array
-			argList = append(argList, pop(fr))
-			continue
-		}
-
-		if arrayDimensions == 1 { // a single-dimension array
-			// a bunch of Java functions return raw arrays (like String.toCharArray()), which
-			// are not really viewed by the JVM as objects in the full sense of the term. These
-			// almost invariably are single-dimension arrays. So we test for these here and
-			// return the corresponding object entity.
-			value := pop(fr)
-			obj := object.MakeArrayFromRawArray(frames.GetOpRef(value))
-			argList = append(argList, frames.SetOpRef(obj))
-			continue
-		}
-
-		// It's not an array.
-		arg := pop(fr)
-		argList = append(argList, arg)
-	}
-
-	// Initialize lenLocals = max (m.MaxLocals, len(argList)) but at least 1
-	lenArgList := len(argList)
-	lenLocals := jme.MaxLocals
-	if lenArgList > jme.MaxLocals {
-		lenLocals = lenArgList
-	}
-	if lenLocals < 1 {
-		lenLocals = 1
-	}
-
-	// allocate the local variables
-	for k := 0; k < lenLocals; k++ {
-		newFr.Locals = append(newFr.Locals, frames.SetOpEmpty())
-	}
-
-	destLocal := 0
+	// If required, acquire the monitor lock.
 	if includeObjectRef {
-		// Since includeObjectRef is true, this is a non-static case: invokevirtual, invokespecial, and invokeinterface.
-		locElem := pop(fr)
-		obj := frames.GetOpRef(locElem)
-		newFr.Locals[0] = locElem
-		newFr.Locals = append(newFr.Locals, frames.SetOpEmpty()) // add the slot taken up by objectRef
-		destLocal = 1                                            // The first parameter starts at index 1
-		lenLocals++                                              // There is 1 more local needed
-
-		// Lock the instance-object if the method is synchronized.
-		if newFr.AccessFlags&classloader.ACC_SYNCHRONIZED > 0 {
-			err := obj.ObjLock(int32(newFr.Thread))
-			if err != nil {
-				fqn := newFr.ClName + "." + newFr.MethName + newFr.MethType
-				errMsg := fmt.Sprintf("createAndInitNewFrame: ObjLock error, PC: %d, FQN: %s", newFr.PC, fqn)
-				return nil, errors.New(errMsg)
+		if newFr.AccessFlags&classloader.ACC_SYNCHRONIZED != 0 {
+			// Object reference and synchronized: get monitor lock.
+			if err := obj.ObjLock(int32(newFr.Thread)); err != nil {
+				return nil, generrCreateAndInitNewFrame(currFrame.PC, className, methodName, methodType, "ObjLock error in the object reference")
 			}
 			if globals.TraceInst {
-				traceInfo := fmt.Sprintf("\tcreateAndInitNewFrame: Locked class-object %s", newFr.ClName)
+				traceInfo := fmt.Sprintf("\tcreateAndInitNewFrame: Locked instance-object %s", newFr.ClName)
 				trace.Trace(traceInfo)
 			}
-
-			// Save class-name object pointer in the frame for return and catch-frame processing.
+			// Save instance object pointer in the frame for future unlocking, normal and catch-frame processing.
 			newFr.ObjSync = obj
 		}
 	} else {
-		// Since includeObjectRef is false, this is a static case: invokestatic.
-		// Check for synchronized method and lock the class object if so.
-		err := CkSyncStaticMeth(newFr)
-		if err != nil {
+		// Static case: check for synchronized method and lock the class object if so.
+		if err := ckSyncStaticMeth(newFr, currFrame.PC); err != nil {
 			return nil, err
 		}
 	}
 
-	// Both static and non-static cases meet here.
+	// Size locals to at least jme.MaxLocals and the slots required by receiver + parameters.
+	requiredSlots := paramSlots
+	if includeObjectRef {
+		requiredSlots++
+	}
+	lenLocals := max(requiredSlots, jme.MaxLocals)
+	if lenLocals > 0 {
+		newFr.Locals = make([]frames.Operand, lenLocals)
+	}
+
+	// Pop arguments directly from caller's OpStack into newFr.Locals in reverse order
+	// so the first pushed argument lands at the lowest parameter local slot.
+	destSlot := requiredSlots
+	for j := paramCount - 1; j >= 0; j-- {
+		destSlot -= int(paramWidths[j])
+		newFr.Locals[destSlot] = pop(currFrame)
+	}
+	if includeObjectRef {
+		newFr.Locals[0] = pop(currFrame)
+	}
 
 	if globals.TraceVerbose {
-		traceInfo := fmt.Sprintf("\tcreateAndInitNewFrame: lenArgList=%d, lenLocals=%d, stackSize=%d",
-			lenArgList, lenLocals, stackSize)
+		traceInfo := fmt.Sprintf("\tcreateAndInitNewFrame: paramCount=%d, lenLocals=%d, stackSize=%d",
+			paramCount, lenLocals, stackSize)
 		trace.Trace(traceInfo)
 	}
-
-	ptpx := 0
-	for j := lenArgList - 1; j >= 0; j-- {
-		newFr.Locals[destLocal] = argList[j]
-		switch paramsToPass[ptpx] {
-		case "D", "J":
-			destLocal += 2
-		default:
-			destLocal += 1
-		}
-		ptpx++
-	}
-
-	newFr.TOS = -1
 
 	return newFr, nil
 }
 
-// CkSyncStaticMeth checks whether this frame is for a synchronized (implicitly static) method.
-// If so, lock the corresponding instance of // java/lang/Class.
-func CkSyncStaticMeth(frame *frames.Frame) error {
+// parseParamWidths parses a JVM method descriptor's parameter list into widths (1 or 2 local slots per param)
+// without heap allocations, returning the number of parameters and total local slots required.
+func parseParamWidths(methodType string, widths *[maxWidthCount]uint8) (int, int, error) {
+	if len(methodType) < 2 || methodType[0] != '(' {
+		return 0, 0, fmt.Errorf("invalid method descriptor: %q", methodType)
+	}
 
-	// Synchronized method?
-	if frame.AccessFlags&classloader.ACC_SYNCHRONIZED > 0 {
-		cl := classloader.MethAreaFetch(frame.ClName) // this cannot fail b/c we know class is already loaded
-		frame.ObjSync = cl.Data.ClassObject           // point the ObjSync field to the java/lang/Class instance
-		// Lock the class-object.
-		err := frame.ObjSync.ObjLock(int32(frame.Thread))
-		if err != nil {
-			fqn := frame.ClName + "." + frame.MethName + frame.MethType
-			errMsg := fmt.Sprintf("CkSyncStaticMeth: ObjLock error, PC: %d, FQN: %s", frame.PC, fqn)
-			return errors.New(errMsg)
+	paramCount := 0
+	paramSlots := 0
+	n := len(methodType)
+
+	for i := 1; i < n; i++ {
+		switch methodType[i] {
+		case ')':
+			return paramCount, paramSlots, nil
+		case 'B', 'C', 'F', 'I', 'S', 'Z':
+			if paramCount >= len(widths) {
+				return 0, 0, fmt.Errorf("too many parameters in method descriptor: %q", methodType)
+			}
+			widths[paramCount] = 1
+			paramCount++
+			paramSlots++
+		case 'D', 'J':
+			if paramCount >= len(widths) {
+				return 0, 0, fmt.Errorf("too many parameters in method descriptor: %q", methodType)
+			}
+			widths[paramCount] = 2
+			paramCount++
+			paramSlots += 2
+		case 'L':
+			j := i + 1
+			for j < n && methodType[j] != ';' {
+				j++
+			}
+			if j >= n || j == i+1 {
+				return 0, 0, fmt.Errorf("invalid reference parameter in method descriptor: %q", methodType)
+			}
+			if paramCount >= len(widths) {
+				return 0, 0, fmt.Errorf("too many parameters in method descriptor: %q", methodType)
+			}
+			widths[paramCount] = 1
+			paramCount++
+			paramSlots++
+			i = j
+		case '[':
+			for i < n && methodType[i] == '[' {
+				i++
+			}
+			if i >= n {
+				return 0, 0, fmt.Errorf("invalid array parameter in method descriptor: %q", methodType)
+			}
+			switch methodType[i] {
+			case 'B', 'C', 'D', 'F', 'I', 'J', 'S', 'Z':
+				// valid primitive array element type
+			case 'L':
+				j := i + 1
+				for j < n && methodType[j] != ';' {
+					j++
+				}
+				if j >= n || j == i+1 {
+					return 0, 0, fmt.Errorf("invalid reference array parameter in method descriptor: %q", methodType)
+				}
+				i = j
+			default:
+				return 0, 0, fmt.Errorf("invalid array element type in method descriptor: %q", methodType)
+			}
+			if paramCount >= len(widths) {
+				return 0, 0, fmt.Errorf("too many parameters in method descriptor: %q", methodType)
+			}
+			widths[paramCount] = 1
+			paramCount++
+			paramSlots++
+		default:
+			return 0, 0, fmt.Errorf("invalid character in method descriptor: %q", methodType)
 		}
+	}
+
+	return 0, 0, fmt.Errorf("missing ')' in method descriptor: %q", methodType)
+}
+
+// CkSyncStaticMeth checks whether this frame is for a synchronized (implicitly static) method.
+// If so, lock the corresponding instance of java/lang/Class.
+func CkSyncStaticMeth(frame *frames.Frame) error {
+	return ckSyncStaticMeth(frame, frame.PC)
+}
+
+func ckSyncStaticMeth(frame *frames.Frame, callerPC int) error {
+	// Synchronized method?
+	if frame.AccessFlags&classloader.ACC_SYNCHRONIZED != 0 {
+		cl := classloader.MethAreaFetch(frame.ClName) // this cannot fail b/c we know class is already loaded
+		if cl == nil {
+			return generrCreateAndInitNewFrame(callerPC, frame.ClName, frame.MethName, frame.MethType,
+				fmt.Sprintf("CkSyncStaticMeth: MethAreaFetch(%s) returned nil", frame.ClName))
+		}
+		if cl.Data == nil {
+			return generrCreateAndInitNewFrame(callerPC, frame.ClName, frame.MethName, frame.MethType,
+				fmt.Sprintf("CkSyncStaticMeth: cl.Data(%s) is nil", frame.ClName))
+		}
+		classObj := cl.Data.ClassObject
+		if object.IsNull(classObj) {
+			return generrCreateAndInitNewFrame(callerPC, frame.ClName, frame.MethName, frame.MethType,
+				fmt.Sprintf("CkSyncStaticMeth: cl.Data.ClassObject(%s) returned null", frame.ClName))
+		}
+		// Lock the class-object.
+		if err := classObj.ObjLock(int32(frame.Thread)); err != nil {
+			return generrCreateAndInitNewFrame(callerPC, frame.ClName, frame.MethName, frame.MethType,
+				fmt.Sprintf("CkSyncStaticMeth: classObj.ObjLock error %s for %s", err.Error(), frame.ClName))
+		}
+		frame.ObjSync = classObj // point the ObjSync field to the java/lang/Class instance only after lock succeeds
 		if globals.TraceInst {
 			traceInfo := fmt.Sprintf("\tCkSyncStaticMeth: Locked class-object %s", frame.ClName)
 			trace.Trace(traceInfo)
@@ -213,4 +248,10 @@ func CkSyncStaticMeth(frame *frames.Frame) error {
 	}
 
 	return nil
+}
+
+func generrCreateAndInitNewFrame(pc int, className, methodName, methodType, subtext string) error {
+	fqn := className + "." + methodName + methodType
+	msg := fmt.Sprintf("createAndInitNewFrame: %s, PC: %d, FQN: %s", subtext, pc, fqn)
+	return errors.New(msg)
 }
