@@ -30,9 +30,9 @@ func Load_Security_MessageDigest() {
 			GFunction:  ghelpers.ClinitGeneric,
 		}
 
-	ghelpers.MethodSignatures["java/security/MessageDigest.<init>()V"] =
+	ghelpers.MethodSignatures["java/security/MessageDigest.<init>(Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
-			ParamSlots: 0,
+			ParamSlots: 1,
 			GFunction:  msgdigInit,
 		}
 
@@ -174,7 +174,7 @@ func extractJavaBytes(bytesObj *object.Object) ([]types.JavaByte, error) {
 // ===================== MessageDigest Methods =====================
 
 func msgdigInit(params []any) any {
-	if len(params) == 0 {
+	if len(params) < 1 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "msgdigInit: missing receiver")
 	}
 	this, ok := params[0].(*object.Object)
@@ -182,14 +182,28 @@ func msgdigInit(params []any) any {
 		errMsg := fmt.Sprintf("msgdigInit: Invalid or null receiver: %T", params[0])
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
 	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "msgdigInit: missing algorithm parameter")
+	}
+
+	var algObj *object.Object
+	if object.IsNull(params[1]) {
+		algObj = object.Null
+	} else {
+		candidate, ok := params[1].(*object.Object)
+		if !ok || !object.IsStringObject(candidate) {
+			errMsg := fmt.Sprintf("msgdigInit: algorithm must be a String: %T", params[1])
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+		}
+		algObj = candidate
+	}
+
 	if this.FieldTable == nil {
 		this.FieldTable = make(map[string]object.Field)
 	}
-	if fld, exists := this.FieldTable["algorithm"]; !exists || fld.Fvalue == nil || object.IsNull(fld.Fvalue) {
-		this.FieldTable["algorithm"] = object.Field{
-			Ftype:  types.StringClassName,
-			Fvalue: object.StringObjectFromGoString(""),
-		}
+	this.FieldTable["algorithm"] = object.Field{
+		Ftype:  types.StringClassName,
+		Fvalue: algObj,
 	}
 	if fld, exists := this.FieldTable["provider"]; !exists || fld.Fvalue == nil {
 		providerObj := ghelpers.GetDefaultSecurityProvider()
