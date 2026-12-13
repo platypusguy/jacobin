@@ -1,6 +1,7 @@
 package javaNio
 
 import (
+	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
@@ -24,7 +25,7 @@ func Load_Nio_File_Path() {
 	ghelpers.MethodSignatures["java/nio/file/Path.<clinit>()V"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
 	ghelpers.MethodSignatures["java/nio/file/Path.<init>()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: filePathInit}
 
 	ghelpers.MethodSignatures["java/nio/file/Path.compareTo(Ljava/lang/Object;)I"] =
 		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
@@ -110,6 +111,33 @@ func Load_Nio_File_Path() {
 }
 
 // ---- GFunction implementation attempt
+func filePathInit(params []interface{}) interface{} {
+	if len(params) == 0 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "filePathInit: missing receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		errMsg := fmt.Sprintf("filePathInit: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	if fld, exists := self.FieldTable["value"]; !exists || fld.Fvalue == nil || object.IsNull(fld.Fvalue) {
+		self.FieldTable["value"] = object.Field{
+			Ftype:  types.StringClassName,
+			Fvalue: object.StringObjectFromGoString(""),
+		}
+	}
+	if fld, exists := self.FieldTable["provider"]; !exists || fld.Fvalue == nil {
+		self.FieldTable["provider"] = object.Field{
+			Ftype:  types.FileSystemProviderType,
+			Fvalue: types.FileSystemProviderValue,
+		}
+	}
+	return nil
+}
+
 // filePathCompareTo compares two Path objects by their string representations
 // This mirrors Java's Comparable<Path> contract at a minimal level.
 func filePathCompareTo(params []interface{}) interface{} {

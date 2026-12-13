@@ -9,6 +9,7 @@ package classloader
 import (
 	"fmt"
 	"jacobin/src/frames"
+	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/statics"
@@ -388,16 +389,27 @@ func getMethodTypeObject(descriptor string, fr *frames.Frame) (*object.Object, e
 		params,
 	)
 
-	// TODO: check for errBlk and proceed accordingly.
 	if result == nil {
 		return nil, fmt.Errorf("getMethodTypeObject: failed to create MethodType for descriptor '%s'", descriptor)
 	}
 
-	if errBlock, ok := result.(*object.Object); ok && errBlock.KlassName == 0 { // A guess at how error blocks are identified
-		return nil, fmt.Errorf("getMethodTypeObject: fromMethodDescriptorString threw an exception for '%s'", descriptor)
+	switch result.(type) {
+	case *object.Object:
+		if object.IsNull(result.(*object.Object)) {
+			return nil, fmt.Errorf("getMethodTypeObject: fromMethodDescriptorString returned a null object for '%s'", descriptor)
+		}
+		return result.(*object.Object), nil
+	case *ghelpers.GErrBlk:
+		return nil, fmt.Errorf("getMethodTypeObject: fromMethodDescriptorString threw an exception for '%s', err: %s",
+			descriptor, result.(*ghelpers.GErrBlk).ErrMsg)
 	}
 
-	return result.(*object.Object), nil
+	//if errBlock, ok := result.(*object.Object); ok && errBlock.KlassName == 0 { // A guess at how error blocks are identified
+	//	return nil, fmt.Errorf("getMethodTypeObject: fromMethodDescriptorString threw an exception for '%s'", descriptor)
+	//}
+
+	return nil, fmt.Errorf("getMethodTypeObject: fromMethodDescriptorString had an unexpected result type (%T) for '%s'",
+		result, descriptor)
 }
 
 // getClassObj gets a java.lang.Class object for a given class name or descriptor.

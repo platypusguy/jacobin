@@ -7,6 +7,8 @@
 package javaNio
 
 import (
+	"fmt"
+	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/object"
 	"strings"
@@ -19,7 +21,7 @@ func Load_Nio_File_Paths() {
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
 
 	ghelpers.MethodSignatures["java/nio/file/Paths.<init>()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: pathsInit}
 
 	ghelpers.MethodSignatures["java/nio/file/Paths.get(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;"] =
 		ghelpers.GMeth{ParamSlots: 2, GFunction: pathsGet}
@@ -32,6 +34,18 @@ func Load_Nio_File_Paths() {
 		ghelpers.GMeth{ParamSlots: 2, GFunction: pathsGet}
 	ghelpers.MethodSignatures["java/nio/file/Paths.of(Ljava/net/URI;)Ljava/nio/file/Path;"] =
 		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
+}
+
+func pathsInit(params []interface{}) interface{} {
+	if len(params) == 0 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "pathsInit: missing receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		errMsg := fmt.Sprintf("pathsInit: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	return nil
 }
 
 func pathsGet(params []interface{}) interface{} {

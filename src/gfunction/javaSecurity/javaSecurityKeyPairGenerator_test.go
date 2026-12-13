@@ -45,6 +45,123 @@ func TestLoad_KeyPairGenerator_Detail(t *testing.T) {
 	}
 }
 
+func TestKeyPairGeneratorInit(t *testing.T) {
+	globals.InitGlobals("test")
+	ghelpers.DefaultSecurityProvider = InitDefaultSecurityProvider()
+	Load_KeyPairGenerator()
+
+	gm, ok := ghelpers.MethodSignatures["java/security/KeyPairGenerator.<init>(Ljava/lang/String;)V"]
+	if !ok {
+		t.Fatalf("expected java/security/KeyPairGenerator.<init>(Ljava/lang/String;)V to be registered")
+	}
+	if gm.ParamSlots != 1 {
+		t.Errorf("expected ParamSlots 1, got %d", gm.ParamSlots)
+	}
+	if gm.NeedsContext {
+		t.Errorf("expected NeedsContext false")
+	}
+
+	// Valid receiver and algorithm
+	kpg := object.MakeEmptyObjectWithClassName(&types.ClassNameKeyPairGenerator)
+	algStr := object.StringObjectFromGoString("RSA")
+	if res := gm.GFunction([]any{kpg, algStr}); res != nil {
+		t.Fatalf("expected nil return on valid init, got %v", res)
+	}
+	algFld, ok := kpg.FieldTable["algorithm"]
+	if !ok {
+		t.Fatalf("expected algorithm field to be initialized")
+	}
+	gotAlgObj, ok := algFld.Fvalue.(*object.Object)
+	if !ok || !object.IsStringObject(gotAlgObj) || object.GoStringFromStringObject(gotAlgObj) != "RSA" {
+		t.Errorf("expected RSA in algorithm field, got %v", algFld.Fvalue)
+	}
+	provFld, ok := kpg.FieldTable["provider"]
+	if !ok || provFld.Ftype != types.ClassNameSecurityProvider || provFld.Fvalue == nil {
+		t.Errorf("expected provider field to be initialized, got %+v", provFld)
+	}
+
+	// Verify initialized KeyPairGenerator works with KeyPairGenerator methods
+	if gotAlg, ok := keypairgeneratorGetAlgorithm([]any{kpg}).(*object.Object); !ok || object.GoStringFromStringObject(gotAlg) != "RSA" {
+		t.Errorf("expected getAlgorithm() to return RSA, got %v", gotAlg)
+	}
+	if gotProv := keypairgeneratorGetProvider([]any{kpg}); gotProv == nil {
+		t.Errorf("expected getProvider() to return non-nil provider")
+	}
+	if res := keypairgeneratorInitialize([]any{kpg, int64(2048)}); res != nil {
+		t.Errorf("expected initialize(I) to succeed, got %v", res)
+	}
+	if gotSize := keypairgeneratorGetKeySize([]any{kpg}); gotSize != int64(2048) {
+		t.Errorf("expected getKeySize() to return 2048, got %v", gotSize)
+	}
+
+	// Valid receiver with null algorithm
+	kpgNullAlg := object.MakeEmptyObjectWithClassName(&types.ClassNameKeyPairGenerator)
+	if res := gm.GFunction([]any{kpgNullAlg, object.Null}); res != nil {
+		t.Fatalf("expected nil return for null algorithm, got %v", res)
+	}
+	if gotAlg := keypairgeneratorGetAlgorithm([]any{kpgNullAlg}); !object.IsNull(gotAlg) {
+		t.Errorf("expected getAlgorithm() to return Null, got %v", gotAlg)
+	}
+
+	// Receiver with nil FieldTable
+	kpgNilFields := object.MakeEmptyObjectWithClassName(&types.ClassNameKeyPairGenerator)
+	kpgNilFields.FieldTable = nil
+	if res := gm.GFunction([]any{kpgNilFields, object.StringObjectFromGoString("EC")}); res != nil {
+		t.Fatalf("expected nil return for receiver with nil FieldTable, got %v", res)
+	}
+	if gotAlg, ok := keypairgeneratorGetAlgorithm([]any{kpgNilFields}).(*object.Object); !ok || object.GoStringFromStringObject(gotAlg) != "EC" {
+		t.Errorf("expected algorithm EC when FieldTable was nil, got %v", gotAlg)
+	}
+
+	// Missing receiver
+	if res := gm.GFunction([]any{}); res == nil {
+		t.Errorf("expected NullPointerException for empty params, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for empty params, got %v", res)
+	}
+
+	// Nil receiver
+	if res := gm.GFunction([]any{nil, algStr}); res == nil {
+		t.Errorf("expected NullPointerException for nil receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for nil receiver, got %v", res)
+	}
+
+	// Null receiver
+	if res := gm.GFunction([]any{object.Null, algStr}); res == nil {
+		t.Errorf("expected NullPointerException for Null receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+	}
+
+	// Invalid receiver type
+	if res := gm.GFunction([]any{int64(42), algStr}); res == nil {
+		t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
+	}
+
+	// Missing algorithm parameter
+	if res := gm.GFunction([]any{kpg}); res == nil {
+		t.Errorf("expected IllegalArgumentException for missing algorithm, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for missing algorithm, got %v", res)
+	}
+
+	// Non-String algorithm parameter
+	nonStringObj := object.MakeEmptyObjectWithClassName(&types.ClassNameKeyPairGenerator)
+	if res := gm.GFunction([]any{kpg, nonStringObj}); res == nil {
+		t.Errorf("expected IllegalArgumentException for non-String object algorithm, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for non-String object algorithm, got %v", res)
+	}
+	if res := gm.GFunction([]any{kpg, int64(123)}); res == nil {
+		t.Errorf("expected IllegalArgumentException for primitive algorithm, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for primitive algorithm, got %v", res)
+	}
+}
+
 func TestKeyPairGeneratorGetInstance_Detail(t *testing.T) {
 	globals.InitGlobals("test")
 	ghelpers.DefaultSecurityProvider = InitDefaultSecurityProvider()

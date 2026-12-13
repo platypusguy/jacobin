@@ -101,7 +101,7 @@ func JVMrun() int {
 	}
 
 	// load the classes in java.base (java.lang, java.util, etc.)
-	classloader.LoadBaseClasses() // must follow classloader.Init()
+	//classloader.LoadBaseClasses() // must follow classloader.Init()
 
 	var mainClassNameIndex uint32
 	if globPtr.StartingJar != "" {

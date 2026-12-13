@@ -19,12 +19,11 @@ import (
 func Load_KeyPairGenerator() {
 	// ---------------------------------------------------------
 	// Constructor: protected
-	// Should not be called directly
 	// ---------------------------------------------------------
 	ghelpers.MethodSignatures["java/security/KeyPairGenerator.<init>(Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapProtected,
+			GFunction:  keypairgeneratorInit,
 		}
 
 	// ---------------------------------------------------------
@@ -133,6 +132,51 @@ func Load_KeyPairGenerator() {
 
 	ghelpers.MethodSignatures["java/security/KeyPairGenerator.getKeySize()I"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: keypairgeneratorGetKeySize}
+}
+
+func keypairgeneratorInit(params []any) any {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "keypairgeneratorInit: missing receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		errMsg := fmt.Sprintf("keypairgeneratorInit: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "keypairgeneratorInit: missing algorithm parameter")
+	}
+
+	var algObj *object.Object
+	if object.IsNull(params[1]) {
+		algObj = object.Null
+	} else {
+		candidate, ok := params[1].(*object.Object)
+		if !ok || !object.IsStringObject(candidate) {
+			errMsg := fmt.Sprintf("keypairgeneratorInit: algorithm must be a String: %T", params[1])
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+		}
+		algObj = candidate
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable["algorithm"] = object.Field{
+		Ftype:  types.StringClassName,
+		Fvalue: algObj,
+	}
+	if fld, exists := self.FieldTable["provider"]; !exists || fld.Fvalue == nil {
+		providerObj := ghelpers.GetDefaultSecurityProvider()
+		if providerObj == nil {
+			providerObj = object.Null
+		}
+		self.FieldTable["provider"] = object.Field{
+			Ftype:  types.ClassNameSecurityProvider,
+			Fvalue: providerObj,
+		}
+	}
+	return nil
 }
 
 func keypairgeneratorGetInstance(params []any) any {

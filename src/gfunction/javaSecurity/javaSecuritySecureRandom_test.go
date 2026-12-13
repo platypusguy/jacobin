@@ -7,9 +7,12 @@
 package javaSecurity
 
 import (
+	"jacobin/src/excNames"
+	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/types"
+	"math"
 	"testing"
 )
 
@@ -219,5 +222,127 @@ func TestSecureRandom_Reseed_NoArg(t *testing.T) {
 	after := sr.FieldTable["seed"].Fvalue.(int64)
 	if before == after {
 		t.Fatalf("reseed did not change the seed value")
+	}
+}
+
+func TestSecureRandom_Next(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Security_SecureRandom()
+
+	gm, ok := ghelpers.MethodSignatures["java/security/SecureRandom.next(I)I"]
+	if !ok {
+		t.Fatalf("expected java/security/SecureRandom.next(I)I to be registered")
+	}
+	if gm.ParamSlots != 1 {
+		t.Errorf("expected ParamSlots 1, got %d", gm.ParamSlots)
+	}
+	if gm.NeedsContext {
+		t.Errorf("expected NeedsContext false")
+	}
+
+	sr := makeSecureRandomObj()
+	_ = secureRandomInit([]interface{}{sr})
+
+	// numBits <= 0 returns 0
+	for _, bits := range []int64{0, -1, -16} {
+		res := gm.GFunction([]interface{}{sr, bits})
+		val, ok := res.(int64)
+		if !ok {
+			t.Fatalf("next(%d) did not return int64, got %T (%v)", bits, res, res)
+		}
+		if val != 0 {
+			t.Errorf("next(%d) expected 0, got %d", bits, val)
+		}
+	}
+
+	// numBits in 1..31 must be in [0, (1<<numBits)-1]
+	for _, bits := range []int64{1, 4, 7, 8, 9, 15, 16, 24, 31} {
+		maxVal := (int64(1) << uint(bits)) - 1
+		for i := 0; i < 32; i++ {
+			res := gm.GFunction([]interface{}{sr, bits})
+			val, ok := res.(int64)
+			if !ok {
+				t.Fatalf("next(%d) did not return int64, got %T (%v)", bits, res, res)
+			}
+			if val < 0 || val > maxVal {
+				t.Fatalf("next(%d) out of range [0, %d]: got %d", bits, maxVal, val)
+			}
+		}
+	}
+
+	// numBits == 32 returns signed 32-bit int range and varies across calls
+	seen := make(map[int64]bool)
+	for i := 0; i < 32; i++ {
+		res := gm.GFunction([]interface{}{sr, int64(32)})
+		val, ok := res.(int64)
+		if !ok {
+			t.Fatalf("next(32) did not return int64, got %T (%v)", res, res)
+		}
+		if val < math.MinInt32 || val > math.MaxInt32 {
+			t.Fatalf("next(32) out of signed 32-bit range: got %d", val)
+		}
+		seen[val] = true
+	}
+	if len(seen) < 2 {
+		t.Errorf("next(32) returned identical values across 32 calls")
+	}
+
+	// numBits > 32 clamped to 32-bit signed int range
+	for _, bits := range []int64{33, 64} {
+		res := gm.GFunction([]interface{}{sr, bits})
+		val, ok := res.(int64)
+		if !ok {
+			t.Fatalf("next(%d) did not return int64, got %T (%v)", bits, res, res)
+		}
+		if val < math.MinInt32 || val > math.MaxInt32 {
+			t.Fatalf("next(%d) out of signed 32-bit range: got %d", bits, val)
+		}
+	}
+
+	// Missing receiver
+	if res := gm.GFunction([]interface{}{}); res == nil {
+		t.Errorf("expected NullPointerException for empty params, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for empty params, got %v", res)
+	}
+
+	// Nil receiver
+	if res := gm.GFunction([]interface{}{nil, int64(8)}); res == nil {
+		t.Errorf("expected NullPointerException for nil receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for nil receiver, got %v", res)
+	}
+
+	// Null receiver
+	if res := gm.GFunction([]interface{}{object.Null, int64(8)}); res == nil {
+		t.Errorf("expected NullPointerException for Null receiver, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+	}
+
+	// Invalid receiver type
+	if res := gm.GFunction([]interface{}{int64(42), int64(8)}); res == nil {
+		t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
+	}
+
+	// Missing numBits parameter
+	if res := gm.GFunction([]interface{}{sr}); res == nil {
+		t.Errorf("expected IllegalArgumentException for missing numBits, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for missing numBits, got %v", res)
+	}
+
+	// Non-int numBits parameter
+	if res := gm.GFunction([]interface{}{sr, object.StringObjectFromGoString("8")}); res == nil {
+		t.Errorf("expected IllegalArgumentException for String numBits, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for String numBits, got %v", res)
+	}
+	if res := gm.GFunction([]interface{}{sr, float64(8.0)}); res == nil {
+		t.Errorf("expected IllegalArgumentException for float64 numBits, got nil")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+		t.Errorf("expected IllegalArgumentException for float64 numBits, got %v", res)
 	}
 }

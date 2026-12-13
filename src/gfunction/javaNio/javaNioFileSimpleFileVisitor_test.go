@@ -7,7 +7,9 @@
 package javaNio
 
 import (
+	"jacobin/src/excNames"
 	"jacobin/src/frames"
+	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"testing"
@@ -19,6 +21,48 @@ func Test_SimpleFileVisitorDetailed(t *testing.T) {
 	Load_Nio_File_FileVisitResult()
 
 	fs := frames.CreateFrameStack()
+
+	t.Run("init", func(t *testing.T) {
+		gm, ok := ghelpers.MethodSignatures["java/nio/file/SimpleFileVisitor.<init>()V"]
+		if !ok {
+			t.Fatalf("expected java/nio/file/SimpleFileVisitor.<init>()V to be registered")
+		}
+		if gm.ParamSlots != 0 {
+			t.Errorf("expected ParamSlots 0, got %d", gm.ParamSlots)
+		}
+		if gm.NeedsContext {
+			t.Errorf("expected NeedsContext false")
+		}
+
+		className := "java/nio/file/SimpleFileVisitor"
+		obj := object.MakeEmptyObjectWithClassName(&className)
+
+		// Valid receiver
+		if res := gm.GFunction([]interface{}{obj}); res != nil {
+			t.Errorf("expected nil return on valid init, got %v", res)
+		}
+
+		// Missing receiver
+		if res := gm.GFunction([]interface{}{}); res == nil {
+			t.Errorf("expected NullPointerException for empty params, got nil")
+		} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+			t.Errorf("expected NullPointerException for empty params, got %v", res)
+		}
+
+		// Null receiver
+		if res := gm.GFunction([]interface{}{object.Null}); res == nil {
+			t.Errorf("expected NullPointerException for Null receiver, got nil")
+		} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+			t.Errorf("expected NullPointerException for Null receiver, got %v", res)
+		}
+
+		// Invalid receiver type
+		if res := gm.GFunction([]interface{}{int64(42)}); res == nil {
+			t.Errorf("expected NullPointerException for invalid receiver type, got nil")
+		} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+			t.Errorf("expected NullPointerException for invalid receiver type, got %v", res)
+		}
+	})
 
 	t.Run("preVisitDirectory", func(t *testing.T) {
 		p := []interface{}{fs, object.Null, object.Null, object.Null}

@@ -7,6 +7,8 @@
 package javaNio
 
 import (
+	"fmt"
+	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/object"
 )
@@ -17,7 +19,7 @@ func Load_Nio_File_SimpleFileVisitor() {
 
 	// Protected no-arg constructor
 	ghelpers.MethodSignatures["java/nio/file/SimpleFileVisitor.<init>()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapProtected}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: simpleFileVisitorInit}
 
 	// preVisitDirectory(Object dir, BasicFileAttributes attrs)
 	ghelpers.MethodSignatures["java/nio/file/SimpleFileVisitor.preVisitDirectory(Ljava/lang/Object;Ljava/nio/file/attribute/BasicFileAttributes;)Ljava/nio/file/FileVisitResult;"] =
@@ -34,6 +36,18 @@ func Load_Nio_File_SimpleFileVisitor() {
 	// postVisitDirectory(Object dir, IOException exc)
 	ghelpers.MethodSignatures["java/nio/file/SimpleFileVisitor.postVisitDirectory(Ljava/lang/Object;Ljava/io/IOException;)Ljava/nio/file/FileVisitResult;"] =
 		ghelpers.GMeth{ParamSlots: 2, GFunction: simpleFileVisitorPostVisitDirectory, NeedsContext: true}
+}
+
+func simpleFileVisitorInit(params []interface{}) interface{} {
+	if len(params) == 0 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "simpleFileVisitorInit: missing receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		errMsg := fmt.Sprintf("simpleFileVisitorInit: Invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	return nil
 }
 
 func simpleFileVisitorPreVisitDirectory(params []interface{}) interface{} {

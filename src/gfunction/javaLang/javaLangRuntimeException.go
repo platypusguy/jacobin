@@ -43,7 +43,7 @@ func Load_Java_Lang_RuntimeException() {
 	ghelpers.MethodSignatures["java/lang/RuntimeException.<init>(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 4,
-			GFunction:  ghelpers.TrapProtected,
+			GFunction:  ghelpers.TrapFunction,
 		}
 
 }
