@@ -374,6 +374,51 @@ func TestDoInvokeSpecial_GFunctionNullObjectRef(t *testing.T) {
 	}
 }
 
+// INVOKESPECIAL: a null receiver for a Java method -> NullPointerException
+func TestDoInvokeSpecial_JavaMethodNullObjectRef(t *testing.T) {
+  globals.InitGlobals("test")
+
+  normalStderr := os.Stderr
+  r, w, _ := os.Pipe()
+  os.Stderr = w
+
+  err := classloader.Init()
+  if err != nil {
+    t.Fatalf("Failure to load classes: %s", err.Error())
+  }
+  ensureTestClassLoaded()
+
+  methName := "nullReceiverJavaMethod"
+  methType := "(I)V"
+  fqn := "jacobin/src/test/Object." + methName + methType
+  classloader.AddEntry(&classloader.MTable, fqn, classloader.MTentry{
+    MType: 'J',
+    Meth: classloader.JmEntry{
+      AccessFlags: 0,
+      Code:        []byte{opcodes.RETURN},
+    },
+  })
+
+  f := newFrame(opcodes.INVOKESPECIAL)
+  f.Meth = append(f.Meth, 0x00, 0x01)
+  f.CP = buildInvokeSpecialCP(t, "jacobin/src/test/Object", methName, methType)
+
+  push(f, frames.SetOpRef(object.Null))
+  push(f, frames.Operand{Int: 17})
+
+  fs := frames.CreateFrameStack()
+  fs.PushFront(f)
+  interpret(fs)
+
+  _ = w.Close()
+  msg, _ := io.ReadAll(r)
+  os.Stderr = normalStderr
+
+  if !strings.Contains(string(msg), "INVOKESPECIAL: Stack reference object is nil") {
+    t.Errorf("Expected NullPointerException for nil Java-method receiver, got: %s", string(msg))
+  }
+}
+
 // INVOKESPECIAL: the CP slot has already been cached as a CachedMeth by a previous
 // INVOKEVIRTUAL/INVOKESTATIC on the same call site -> the fast path should be used
 // and the invocation should still succeed.
