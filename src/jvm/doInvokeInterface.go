@@ -16,6 +16,7 @@ import (
 	"jacobin/src/gfunction"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
+	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"jacobin/src/types"
@@ -35,76 +36,37 @@ func throwInvokeInterfaceException(fr *frames.Frame, excType int, errMsg string)
 func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
 	count := fr.Meth[fr.PC+3]
-	zeroByte := fr.Meth[fr.PC+4]
 
+	// Get CP and lock it.
 	CP := fr.CP.(*classloader.CPool)
 	CP.Mutex.RLock()
-	if CPslot < 0 || CPslot >= len(CP.CpIndex) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: CP slot (%d) out of bounds (len=%d)", CPslot, len(CP.CpIndex))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
-	CPentry := CP.CpIndex[CPslot]
-	if CPentry.Type != classloader.Interface {
-		CP.Mutex.RUnlock()
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: CP entry type (%d) did not point to an interface method type (%d)",
-			CPentry.Type, classloader.Interface)
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg) // this is the error thrown by JDK
-	}
-	if zeroByte != 0 {
-		CP.Mutex.RUnlock()
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: 5th operand byte must be 0, got %d", zeroByte)
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
 
-	if int(CPentry.Slot) >= len(CP.InterfaceRefs) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: InterfaceRefs slot (%d) out of bounds (len=%d)",
-			CPentry.Slot, len(CP.InterfaceRefs))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
+	// Extract InterfaceRefEntry for the method.
+	CPentry := CP.CpIndex[CPslot]
 	method := CP.InterfaceRefs[CPentry.Slot]
 
-	// get the class entry from this method
+	// Get the interface name index from this method.
 	interfaceRef := method.ClassIndex
-	if int(interfaceRef) >= len(CP.CpIndex) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: interfaceRef (%d) out of bounds (len=%d)",
-			interfaceRef, len(CP.CpIndex))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
 	interfaceClassSlot := CP.CpIndex[interfaceRef].Slot
-	if int(interfaceClassSlot) >= len(CP.ClassRefs) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: ClassRefs slot (%d) out of bounds (len=%d)",
-			interfaceClassSlot, len(CP.ClassRefs))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
 	interfaceNameIndex := CP.ClassRefs[interfaceClassSlot]
 
-	// get the method name and signature for this method
+	// Get the CP entry for this method name and method type.
 	nAndTindex := method.NameAndType
-	if int(nAndTindex) >= len(CP.CpIndex) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: nAndTindex (%d) out of bounds (len=%d)",
-			nAndTindex, len(CP.CpIndex))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
 	nAndTentry := CP.CpIndex[nAndTindex]
+
+	// Get the method name and type (name index and desc index).
 	nAndTslot := nAndTentry.Slot
-	if int(nAndTslot) >= len(CP.NameAndTypes) {
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: NameAndTypes slot (%d) out of bounds (len=%d)",
-			nAndTslot, len(CP.NameAndTypes))
-		CP.Mutex.RUnlock()
-		return throwInvokeInterfaceException(fr, excNames.IncompatibleClassChangeError, errMsg)
-	}
 	nAndT := CP.NameAndTypes[nAndTslot]
+
+	// Get interface method name and type as strings.
 	interfaceMethodName := classloader.FetchUTF8stringFromCPEntryNumber(CP, nAndT.NameIndex)
 	interfaceMethodType := classloader.FetchUTF8stringFromCPEntryNumber(CP, nAndT.DescIndex)
+
+	// Release lock on CP.
 	CP.Mutex.RUnlock()
 
-	interfaceNamePtr := stringPool.GetStringPointer(interfaceNameIndex)
-	interfaceName := *interfaceNamePtr
+	// Get interface name.
+	interfaceName := object.GoStringFromStringPoolIndex(interfaceNameIndex)
 
 	// now get the objRef pointing to the class containing the call to the method
 	// described just previously. It is located on the f.OpStack below the args to
@@ -119,7 +81,7 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	}
 
 	// get the name of the objectRef's class, and make sure it's loaded
-	objRefClassName := *(stringPool.GetStringPointer(objRef.KlassName))
+	objRefClassName := object.GoStringFromStringPoolIndex((objRef.KlassName))
 	class := classloader.MethAreaFetch(objRefClassName)
 	if class == nil {
 		if err := classloader.LoadClassFromNameOnly(objRefClassName); err != nil {
