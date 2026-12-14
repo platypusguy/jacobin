@@ -40,15 +40,11 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
 	CP := fr.CP.(*classloader.CPool)                                // codeCheck.go ensures that CPslot is a valid index to a methodRef
+	shouldCacheMeth = false
 	CP.Mutex.RLock()
 	entry := CP.CpIndex[CPslot]
-	CP.Mutex.RUnlock()
-
-	shouldCacheMeth = false
 	if globals.CacheMeths { // this is the optimized and default path
 		if entry.Type == classloader.CachedMeth {
-			className, methodName, methodType, fqn = classloader.GetMethInfoFromCPmethref(CP, CPslot)
-			CP.Mutex.RLock()
 			mtEntry = CP.CachedMethods[entry.Slot]
 			CP.Mutex.RUnlock()
 			goto processMTentry
@@ -57,6 +53,7 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 		// it's our first time running this method, mark the method for caching
 		shouldCacheMeth = true // and proceed with standard method lookup
 	}
+	CP.Mutex.RUnlock()
 
 	/* Determining the method to invoke is a two-step process: method resolution and
 	 * method selection.
@@ -151,7 +148,7 @@ processMTentry:
 		m := mtEntry.Meth.(classloader.JmEntry)
 		if m.AccessFlags&classloader.ACC_NATIVE > 0 { // it's native code
 			return throwInvokevirtualException(fr, excNames.UnsatisfiedLinkError,
-				"Native method requested: "+fqn)
+				"Native method requested: "+className+"."+methodName+methodType)
 		}
 
 		// The run-time class object is on the stack, below the method arguments.
@@ -170,7 +167,7 @@ processMTentry:
 		refObj := frames.GetOpRef(stkElem)
 		if refObj == nil {
 			return throwInvokevirtualException(fr, excNames.NullPointerException,
-				"Stack reference object is nil: "+fqn)
+				"Stack reference object is nil: "+className+"."+methodName+methodType)
 		}
 
 		// Get the reference object class name.
@@ -191,6 +188,9 @@ processMTentry:
 				return int(code)
 			}
 			if ret == nil {
+				if fqn == "" {
+					fqn = className + "." + methodName + methodType
+				}
 				return throwInvokevirtualException(fr, excNames.NoSuchMethodError,
 					"Class method not found: "+fqn)
 			}
