@@ -695,6 +695,11 @@ func checkcastInterface(obj *object.Object, targetClassName string) bool {
 	return isTypeAssignableTo(*srcNamePtr, targetClassName)
 }
 
+// errCaughtInterfaceException is returned by locateInterfaceMeth when an
+// exception was thrown and caught by a Java exception handler so callers
+// return RESUME_HERE instead of ERROR_OCCURRED.
+var errCaughtInterfaceException = errors.New("caught interface exception")
+
 // the function that finds the interface method to execute (and returns it).
 // This is a two-part process: first, we verify the signature of the method,
 // then we locate the concrete implementation.
@@ -744,19 +749,19 @@ func locateInterfaceMeth(
 		if err != nil {
 			errMsg := fmt.Sprintf("INVOKEINTERFACE: Failed to load interface %s: %v", interfaceName, err)
 			status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, f)
-			if status != exceptions.Caught {
-				return classloader.MTentry{}, errors.New(errMsg)
+			if status == exceptions.Caught {
+				return classloader.MTentry{}, errCaughtInterfaceException
 			}
-			return classloader.MTentry{}, errors.New(errMsg) // for tests
+			return classloader.MTentry{}, errors.New(errMsg)
 		}
 		interfaceKlass = classloader.MethAreaFetch(interfaceName)
 		if interfaceKlass == nil {
 			errMsg := fmt.Sprintf("INVOKEINTERFACE: Interface %s not found in method area after loading", interfaceName)
 			status := exceptions.ThrowEx(excNames.NoClassDefFoundError, errMsg, f)
-			if status != exceptions.Caught {
-				return classloader.MTentry{}, errors.New(errMsg)
+			if status == exceptions.Caught {
+				return classloader.MTentry{}, errCaughtInterfaceException
 			}
-			return classloader.MTentry{}, errors.New(errMsg) // for tests
+			return classloader.MTentry{}, errors.New(errMsg)
 		}
 	}
 
@@ -764,10 +769,10 @@ func locateInterfaceMeth(
 	if !interfaceKlass.Data.Access.ClassIsInterface {
 		errMsg := fmt.Sprintf("INVOKEINTERFACE: %s is not an interface", interfaceName)
 		status := exceptions.ThrowEx(excNames.IncompatibleClassChangeError, errMsg, f)
-		if status != exceptions.Caught {
-			return classloader.MTentry{}, errors.New(errMsg) // applies only if in test
+		if status == exceptions.Caught {
+			return classloader.MTentry{}, errCaughtInterfaceException
 		}
-		return classloader.MTentry{}, errors.New(errMsg) // for tests
+		return classloader.MTentry{}, errors.New(errMsg)
 	}
 
 	if globals.TraceVerbose {
@@ -840,8 +845,9 @@ func locateInterfaceMeth(
 			interfaceName + "." + interfaceMethodName + interfaceMethodType
 		status := exceptions.ThrowEx(excNames.NoSuchMethodError, errMsg, f)
 		if status == exceptions.Caught {
-			return classloader.MTentry{}, errors.New(errMsg) // applies only if in test
+			return classloader.MTentry{}, errCaughtInterfaceException
 		}
+		return classloader.MTentry{}, errors.New(errMsg)
 	}
 
 	// === Phase 2: Find the concrete implementation of the method
@@ -893,12 +899,9 @@ func locateInterfaceMeth(
 	errMsg := fmt.Sprintf("INVOKEINTERFACE: Interface method not found: %s.%s%s",
 		interfaceName, interfaceMethodName, interfaceMethodType)
 	status := exceptions.ThrowEx(excNames.ClassNotLoadedException, errMsg, f)
-	if status != exceptions.Caught {
-		return classloader.MTentry{}, errors.New(errMsg) // applies only if in test
+	if status == exceptions.Caught {
+		return classloader.MTentry{}, errCaughtInterfaceException
 	}
-
-	// unreachable due to exception thrown immediately above
-	// but golang reports an error if we don't return here
 	return classloader.MTentry{}, errors.New(errMsg)
 }
 

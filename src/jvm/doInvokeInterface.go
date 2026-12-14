@@ -16,56 +16,57 @@ import (
 	"jacobin/src/gfunction"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
+	"jacobin/src/object"
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
+	"jacobin/src/types"
 	"runtime/debug"
 )
+
+func throwInvokeInterfaceException(fr *frames.Frame, excType int, errMsg string) int {
+	globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
+	status := exceptions.ThrowEx(excType, errMsg, fr)
+	if status != exceptions.Caught {
+		return ERROR_OCCURRED
+	}
+	return RESUME_HERE
+}
 
 // 0xB9 INVOKEINTERFACE
 func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
 	count := fr.Meth[fr.PC+3]
-	zeroByte := fr.Meth[fr.PC+4]
 
+	// Get CP and lock it.
 	CP := fr.CP.(*classloader.CPool)
 	CP.Mutex.RLock()
-	CPentry := CP.CpIndex[CPslot]
-	CP.Mutex.RUnlock()
-	if CPentry.Type != classloader.Interface || zeroByte != 0 { // remove the zeroByte test later
-		globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: CP entry type (%d) did not point to an interface method type (%d)",
-			CPentry.Type, classloader.Interface)
-		status := exceptions.ThrowEx(excNames.IncompatibleClassChangeError, errMsg, fr) // this is the error thrown by JDK
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
-	}
 
+	// Extract InterfaceRefEntry for the method.
+	CPentry := CP.CpIndex[CPslot]
 	method := CP.InterfaceRefs[CPentry.Slot]
 
-	// get the class entry from this method
+	// Get the interface name index from this method.
 	interfaceRef := method.ClassIndex
-	CP.Mutex.RLock()
-	interfaceNameIndex := CP.ClassRefs[CP.CpIndex[interfaceRef].Slot]
-	CP.Mutex.RUnlock()
-	interfaceNamePtr := stringPool.GetStringPointer(interfaceNameIndex)
-	interfaceName := *interfaceNamePtr
+	interfaceClassSlot := CP.CpIndex[interfaceRef].Slot
+	interfaceNameIndex := CP.ClassRefs[interfaceClassSlot]
 
-	// get the method name for this method
+	// Get the CP entry for this method name and method type.
 	nAndTindex := method.NameAndType
-	CP.Mutex.RLock()
 	nAndTentry := CP.CpIndex[nAndTindex]
-	CP.Mutex.RUnlock()
+
+	// Get the method name and type (name index and desc index).
 	nAndTslot := nAndTentry.Slot
 	nAndT := CP.NameAndTypes[nAndTslot]
-	interfaceMethodNameIndex := nAndT.NameIndex
-	interfaceMethodName := classloader.FetchUTF8stringFromCPEntryNumber(CP, interfaceMethodNameIndex)
 
-	// get the signature for this method
-	interfaceMethodSigIndex := nAndT.DescIndex
-	interfaceMethodType := classloader.FetchUTF8stringFromCPEntryNumber(
-		CP, interfaceMethodSigIndex)
+	// Get interface method name and type as strings.
+	interfaceMethodName := classloader.FetchUTF8stringFromCPEntryNumber(CP, nAndT.NameIndex)
+	interfaceMethodType := classloader.FetchUTF8stringFromCPEntryNumber(CP, nAndT.DescIndex)
+
+	// Release lock on CP.
+	CP.Mutex.RUnlock()
+
+	// Get interface name.
+	interfaceName := object.GoStringFromStringPoolIndex(interfaceNameIndex)
 
 	// now get the objRef pointing to the class containing the call to the method
 	// described just previously. It is located on the f.OpStack below the args to
@@ -76,31 +77,23 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	if objRef == nil {
 		errMsg := fmt.Sprintf("INVOKEINTERFACE: object whose method, %s, is invoked is null",
 			interfaceName+interfaceMethodName+interfaceMethodType)
-		status := exceptions.ThrowEx(excNames.NullPointerException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
-		}
-		return RESUME_HERE // caught
+		return throwInvokeInterfaceException(fr, excNames.NullPointerException, errMsg)
 	}
 
 	// get the name of the objectRef's class, and make sure it's loaded
-	objRefClassName := *(stringPool.GetStringPointer(objRef.KlassName))
-	if err := classloader.LoadClassFromNameOnly(objRefClassName); err != nil {
-		// in this case, LoadClassFromNameOnly() will have already thrown the exception
-		if globals.JacobinHome() == "test" {
-			return ERROR_OCCURRED // applies only if in test
-		}
-	}
-
+	objRefClassName := object.GoStringFromStringPoolIndex((objRef.KlassName))
 	class := classloader.MethAreaFetch(objRefClassName)
 	if class == nil {
-		// in theory, this can't happen due to immediately previous loading, but making sure
-		errMsg := fmt.Sprintf("INVOKEINTERFACE: class %s not found", objRefClassName)
-		status := exceptions.ThrowEx(excNames.ClassNotLoadedException, errMsg, fr)
-		if status != exceptions.Caught {
-			return ERROR_OCCURRED // applies only if in test
+		if err := classloader.LoadClassFromNameOnly(objRefClassName); err != nil {
+			if globals.GetGlobalRef().JacobinName == "test" {
+				return ERROR_OCCURRED // applies only if in test
+			}
 		}
-		return RESUME_HERE // caught
+		class = classloader.MethAreaFetch(objRefClassName)
+	}
+	if class == nil {
+		errMsg := fmt.Sprintf("INVOKEINTERFACE: class %s not found", objRefClassName)
+		return throwInvokeInterfaceException(fr, excNames.ClassNotLoadedException, errMsg)
 	}
 
 	var mtEntry classloader.MTentry
@@ -108,14 +101,34 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	mtEntry, err = locateInterfaceMeth(class, fr, objRefClassName, interfaceName,
 		interfaceMethodName, interfaceMethodType)
 	if err != nil { // any error will already have been handled
+		if errors.Is(err, errCaughtInterfaceException) {
+			return RESUME_HERE
+		}
 		return ERROR_OCCURRED
 	}
 
 	if mtEntry.MType == 'J' {
-		var className string
 		entry := mtEntry.Meth.(classloader.JmEntry)
+		if entry.AccessFlags&classloader.ACC_NATIVE > 0 {
+			errMsg := fmt.Sprintf("INVOKEINTERFACE: Native method requested: %s.%s%s",
+				objRefClassName, interfaceMethodName, interfaceMethodType)
+			return throwInvokeInterfaceException(fr, excNames.UnsatisfiedLinkError, errMsg)
+		}
+		if len(entry.Code) == 0 {
+			errMsg := fmt.Sprintf("INVOKEINTERFACE: Empty code segment: %s.%s%s",
+				objRefClassName, interfaceMethodName, interfaceMethodType)
+			return throwInvokeInterfaceException(fr, excNames.AbstractMethodError, errMsg)
+		}
+
+		var className string
 		if entry.AccessFlags&classloader.ACC_PRIVATE > 0 {
 			className = interfaceName
+		} else if mtEntry.MethClass != 0 {
+			if clsPtr := stringPool.GetStringPointer(mtEntry.MethClass); clsPtr != nil && *clsPtr != "" {
+				className = *clsPtr
+			} else {
+				className = (*class.Data).Name
+			}
 		} else {
 			className = (*class.Data).Name
 		}
@@ -123,13 +136,9 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 		newFr, err := createAndInitNewFrame(
 			className, interfaceMethodName, interfaceMethodType, &entry, true, fr)
 		if err != nil {
-			globals.GetGlobalRef().ErrorGoStack = string(debug.Stack())
 			errMsg := "INVOKEINTERFACE: Error creating frame in: " + className + "." +
 				interfaceMethodName + interfaceMethodType
-			status := exceptions.ThrowEx(excNames.InvalidStackFrameException, errMsg, fr)
-			if status != exceptions.Caught {
-				return ERROR_OCCURRED // applies only if in test
-			}
+			return throwInvokeInterfaceException(fr, excNames.InvalidStackFrameException, errMsg)
 		}
 		fr.PC += 5                     // 2 for CP slot, 1 for count, 1 for zero byte, 1 for next bytecode
 		fr.FrameStack.PushFront(newFr) // push the new frame
@@ -139,33 +148,33 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	// It's a G function.
 	gmethData := mtEntry.Meth.(ghelpers.GMeth)
 	paramCount := gmethData.ParamSlots
-	var params []frames.Operand
+	params := make([]frames.Operand, 0, paramCount+1)
 	for i := 0; i < paramCount; i++ {
 		params = append(params, pop(fr))
 	}
 
 	// now push the objectRef (the object whose method we're invoking)
-	params = append(params, frames.SetOpRef(objRef))
-	_ = pop(fr) // the objRef is still on the stack, so pop it off now
+	params = append(params, pop(fr))
 
 	if globals.TraceInst {
-		infoMsg := fmt.Sprintf("G-function: interface=%s, meth=%s%s", interfaceName, interfaceName, interfaceMethodType)
+		infoMsg := fmt.Sprintf("G-function: interface=%s, meth=%s%s", interfaceName, interfaceMethodName, interfaceMethodType)
 		trace.Trace(infoMsg)
 	}
-	ret := gfunction.RunGfunction(mtEntry, fr.FrameStack, &params, true, globals.TraceVerbose)
+	ret := gfunction.RunGfunction(mtEntry, fr.FrameStack, &params, true, globals.TraceInst)
 	if ret != nil {
-		switch ret.(type) {
-		case error:
+		if gerr, isErr := ret.(error); isErr {
 			if globals.GetGlobalRef().JacobinName == "test" {
 				return ERROR_OCCURRED
-			} else if errors.Is(ret.(error), gfunction.CaughtGfunctionException) {
-				return ERROR_OCCURRED
 			}
-		default: // if it's not an error, then it's a legitimate return value, which we simply push
-			retValue := ret.(frames.Operand)
-			push(fr, retValue)
-			return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
+			if errors.Is(gerr, gfunction.CaughtGfunctionException) {
+				return RESUME_HERE
+			}
+			return ERROR_OCCURRED
 		}
+		// If it's not an error, then it's a legitimate return value, which we simply push.
+		retValue := ret.(frames.Operand)
+		push(fr, retValue)
+		return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
 	}
 	// Normal nil return.
 	return 5 // 2 for CP slot + 1 for count, 1 for zero byte, and 1 for next bytecode
@@ -173,111 +182,208 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 }
 
 // searchForDefaultInterfaceFunction searches for a default method in all interfaces
-// implemented by className (and their superinterfaces), following JVM rules.
+// implemented by className, its superclasses, and their superinterfaces, following JVM rules.
 //
-// JVM rules for default methods:
-//  1. Start with all interfaces directly implemented by the class.
-//  2. Recursively check superinterfaces.
-//  3. If multiple default methods are found with the same signature, throw
-//     IncompatibleClassChangeError (ambiguity).
-//  4. Otherwise, return the most-specific default method (closest to the class).
+// JVM rules for maximally-specific superinterface methods (§5.4.3.3, §5.4.6):
+//  1. Gather all superinterfaces of className and its superclasses.
+//  2. Collect all non-private, non-static matching methods declared in those interfaces.
+//  3. Keep only maximally-specific candidates (those not overridden by a candidate in a subinterface).
+//  4. Among maximally-specific candidates, consider those that are non-abstract:
+//     - If more than one exists, throw IncompatibleClassChangeError (ambiguity).
+//     - If exactly one exists, return its declaring interface name and MTentry.
+//     - Otherwise, return nil and an empty MTentry.
 //
-// Returns the interface name and mtEntry if a default method is found, or nil if not.
+// Reference: https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html#jvms-5.4.3.3
 //
-// Reference: https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html#jvms-5.4.3.4
-//
-// Note: this function is similar in many aspects to locateInterfaceMeth() in runJavaThread.go.
+// Note: this function is similar in many aspects to locateInterfaceMeth() in runUtils.go.
 // The two functions might eventually be integrated into one.
 func searchForDefaultInterfaceFunction(
 	fr *frames.Frame, className, methodName, methodType string) (any, classloader.MTentry) {
 
-	var mtEntry classloader.MTentry
-
-	// Fetch runtime class metadata
-	klass := classloader.MethAreaFetch(className)
-	if klass == nil || len(klass.Data.Interfaces) == 0 {
-		// Class does not implement any interfaces
-		return nil, mtEntry
+	// Walk className and its superclass chain to collect all directly implemented interfaces.
+	var rootInterfaces []string
+	var visitedClasses map[string]bool
+	currName := className
+	prevName := ""
+	for steps := 0; currName != ""; steps++ {
+		if steps > 1 {
+			if visitedClasses == nil {
+				visitedClasses = make(map[string]bool)
+				visitedClasses[className] = true
+				visitedClasses[prevName] = true
+			}
+			if visitedClasses[currName] {
+				break
+			}
+			visitedClasses[currName] = true
+		}
+		currKlass := classloader.MethAreaFetch(currName)
+		if currKlass == nil || currKlass.Data == nil {
+			break
+		}
+		for _, idx := range currKlass.Data.Interfaces {
+			if ptr := stringPool.GetStringPointer(uint32(idx)); ptr != nil && *ptr != "" {
+				rootInterfaces = append(rootInterfaces, *ptr)
+			}
+		}
+		if currName == types.ObjectClassName || currKlass.Data.SuperclassIndex == 0 {
+			break
+		}
+		superPtr := stringPool.GetStringPointer(currKlass.Data.SuperclassIndex)
+		if superPtr == nil || *superPtr == currName {
+			break
+		}
+		prevName = currName
+		currName = *superPtr
 	}
 
-	// Recursive helper to search an interface and its superinterfaces.
-	// visited is passed in fresh for every top-level search so that
-	// interfaces shared by different branches (diamond inheritance of
-	// default methods) are not incorrectly skipped.
-	var searchInterface func(intfName string, visited map[string]bool) (string, classloader.MTentry)
-	searchInterface = func(intfName string, visited map[string]bool) (string, classloader.MTentry) {
-		if visited[intfName] {
-			return "", classloader.MTentry{}
+	if len(rootInterfaces) == 0 {
+		return nil, classloader.MTentry{}
+	}
+
+	type defaultCandidate struct {
+		intf       string
+		mt         classloader.MTentry
+		isAbstract bool
+	}
+
+	var candidates []defaultCandidate
+	visitedIntfs := make(map[string]bool)
+	var superMap map[string][]string
+	searchName := methodName + methodType
+
+	var visitInterface func(intfName string)
+	visitInterface = func(intfName string) {
+		if visitedIntfs[intfName] {
+			return
 		}
-		visited[intfName] = true
+		visitedIntfs[intfName] = true
 
 		intfClass := classloader.MethAreaFetch(intfName)
 		if intfClass == nil {
-			return "", classloader.MTentry{}
+			_ = classloader.LoadClassFromNameOnly(intfName)
+			intfClass = classloader.MethAreaFetch(intfName)
+		}
+		if intfClass == nil || intfClass.Data == nil {
+			return
 		}
 
-		// Step 3a: Build fully qualified method name and check method table
-		fqn := intfName + "." + methodName + methodType
-		mtEntry = classloader.GetMtableEntry(fqn)
-		if mtEntry.Meth != nil {
-			m := mtEntry.Meth.(classloader.JmEntry)
-			if len(m.Code) > 0 {
-				// Found a non-abstract method → candidate default method
-				return intfName, mtEntry
+		// Record direct superinterfaces for subinterface/maximally-specific checks.
+		var supers []string
+		if len(intfClass.Data.Interfaces) > 0 {
+			supers = make([]string, 0, len(intfClass.Data.Interfaces))
+			for _, idx := range intfClass.Data.Interfaces {
+				if ptr := stringPool.GetStringPointer(uint32(idx)); ptr != nil && *ptr != "" {
+					supers = append(supers, *ptr)
+				}
+			}
+			if len(supers) > 0 {
+				if superMap == nil {
+					superMap = make(map[string][]string)
+				}
+				superMap[intfName] = supers
 			}
 		}
 
-		// Step 3b: Recurse into superinterfaces
-		for _, idx := range intfClass.Data.Interfaces {
-			superIntfName := *stringPool.GetStringPointer(uint32(idx))
-			if resName, resMT := searchInterface(superIntfName, visited); resName != "" {
-				return resName, resMT
+		// Check if this interface directly declares a matching non-private, non-static method.
+		fqn := intfName + "." + searchName
+		entry := classloader.GetMtableEntry(fqn)
+		if entry.Meth == nil {
+			if _, ok := intfClass.Data.MethodTable[searchName]; ok {
+				fetched, err := classloader.FetchMethodAndCP(intfName, methodName, methodType)
+				if err == nil && fetched.Meth != nil {
+					entry = fetched
+				}
 			}
 		}
 
-		return "", classloader.MTentry{}
-	}
-
-	// Track all candidates found
-	candidates := make([]struct {
-		intf string
-		mt   classloader.MTentry
-	}, 0)
-
-	// Search all interfaces directly implemented by this class
-	for _, idx := range klass.Data.Interfaces {
-		intfName := *stringPool.GetStringPointer(uint32(idx))
-		if resName, resMT := searchInterface(intfName, make(map[string]bool)); resName != "" {
-			candidates = append(candidates, struct {
-				intf string
-				mt   classloader.MTentry
-			}{resName, resMT})
-		}
-	}
-
-	// De-duplicate candidates by the interface that actually declares the
-	// default method. In diamond-inheritance cases (e.g. a class implements
-	// two interfaces that both extend a common super-interface and neither
-	// overrides the default method), the search above will find the *same*
-	// declaring interface via more than one directly-implemented interface.
-	// That is not a genuine conflict per JVMS 5.4.3.3 -- only distinct
-	// declaring interfaces providing competing default methods are ambiguous.
-	if len(candidates) > 1 {
-		seen := make(map[string]bool, len(candidates))
-		deduped := candidates[:0:0]
-		for _, c := range candidates {
-			if !seen[c.intf] {
-				seen[c.intf] = true
-				deduped = append(deduped, c)
+		if entry.Meth != nil {
+			switch entry.MType {
+			case 'G':
+				candidates = append(candidates, defaultCandidate{
+					intf:       intfName,
+					mt:         entry,
+					isAbstract: false,
+				})
+			case 'J':
+				if m, ok := entry.Meth.(classloader.JmEntry); ok {
+					// Per JVMS §5.4.3.3, ignore private and static interface methods.
+					if (m.AccessFlags&classloader.ACC_PRIVATE) == 0 &&
+						(m.AccessFlags&classloader.ACC_STATIC) == 0 {
+						isAbs := (m.AccessFlags&classloader.ACC_ABSTRACT) != 0 || len(m.Code) == 0
+						candidates = append(candidates, defaultCandidate{
+							intf:       intfName,
+							mt:         entry,
+							isAbstract: isAbs,
+						})
+					}
+				}
 			}
 		}
-		candidates = deduped
+
+		// Always recurse into all superinterfaces so ambiguities within a branch
+		// and all subinterface relationships are discovered.
+		for _, superIntfName := range supers {
+			visitInterface(superIntfName)
+		}
 	}
 
-	// JVM rule: handle multiple candidates
-	if len(candidates) > 1 {
-		// Conflict detected: multiple default methods with same signature
-		errMsg := "INVOKEVIRTUAL: Ambiguous default method for " + className + "." + methodName + methodType
+	for _, intfName := range rootInterfaces {
+		visitInterface(intfName)
+	}
+
+	if len(candidates) == 0 {
+		return nil, classloader.MTentry{}
+	}
+	if len(candidates) == 1 {
+		if candidates[0].isAbstract {
+			return nil, classloader.MTentry{}
+		}
+		return candidates[0].intf, candidates[0].mt
+	}
+
+	// isSubinterface returns true if sub extends sup (directly or transitively).
+	seen := make(map[string]bool)
+	var queue []string
+	isSubinterface := func(sub, sup string) bool {
+		if sub == sup || len(superMap[sub]) == 0 {
+			return false
+		}
+		clear(seen)
+		queue = append(queue[:0], superMap[sub]...)
+		for head := 0; head < len(queue); head++ {
+			curr := queue[head]
+			if curr == sup {
+				return true
+			}
+			if seen[curr] {
+				continue
+			}
+			seen[curr] = true
+			queue = append(queue, superMap[curr]...)
+		}
+		return false
+	}
+
+	// Filter to maximally-specific candidates: eliminate any candidate B if
+	// another candidate A is declared in a subinterface of B.
+	var maxSpecificConcrete []defaultCandidate
+	for i, candB := range candidates {
+		overridden := false
+		for j, candA := range candidates {
+			if i != j && isSubinterface(candA.intf, candB.intf) {
+				overridden = true
+				break
+			}
+		}
+		if !overridden && !candB.isAbstract {
+			maxSpecificConcrete = append(maxSpecificConcrete, candB)
+		}
+	}
+
+	// JVM rule: multiple non-abstract maximally-specific default methods are ambiguous.
+	if len(maxSpecificConcrete) > 1 {
+		errMsg := "Ambiguous default method for " + className + "." + methodName + methodType
 		status := exceptions.ThrowEx(excNames.IncompatibleClassChangeError, errMsg, fr)
 		// The exception has already been thrown here (and either caught, in which
 		// case execution should resume in the catch block, or it was uncaught, in
@@ -290,13 +396,13 @@ func searchForDefaultInterfaceFunction(
 		return defaultMethodException(ERROR_OCCURRED), classloader.MTentry{}
 	}
 
-	// Return the default method (unambiguous single candidate)
-	if len(candidates) == 1 {
-		return candidates[0].intf, candidates[0].mt
+	// Return the unambiguous maximally-specific default method.
+	if len(maxSpecificConcrete) == 1 {
+		return maxSpecificConcrete[0].intf, maxSpecificConcrete[0].mt
 	}
 
-	// No default method found
-	return nil, mtEntry
+	// No default method found.
+	return nil, classloader.MTentry{}
 }
 
 // defaultMethodException wraps an interpreter return code (RESUME_HERE or

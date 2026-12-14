@@ -1446,11 +1446,32 @@ func TestCheckInvokedynamic_InvalidNATDescriptorIndex(t *testing.T) {
 }
 
 // INVOKEINTERFACE
+func createValidInvokeinterfaceCP() *CPool {
+	return &CPool{
+		CpIndex: []CpEntry{
+			{Type: 0, Slot: 0},
+			{Type: Interface, Slot: 0},
+			{Type: ClassRef, Slot: 0},
+			{Type: NameAndType, Slot: 0},
+			{Type: UTF8, Slot: 0},
+			{Type: UTF8, Slot: 1},
+		},
+		InterfaceRefs: []InterfaceRefEntry{
+			{ClassIndex: 2, NameAndType: 3},
+		},
+		ClassRefs: []uint32{0},
+		NameAndTypes: []NameAndTypeEntry{
+			{NameIndex: 4, DescIndex: 5},
+		},
+		Utf8Refs: []string{"ifaceMethod", "()V"},
+	}
+}
+
 func TestCheckInvokeinterface_HighLevel(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
-	cp := createCPWithEntry(1, int(Interface))
+	cp := createValidInvokeinterfaceCP()
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
@@ -1463,7 +1484,7 @@ func TestCheckInvokeinterface_ValidInterface(t *testing.T) {
 	globals.InitGlobals("test")
 
 	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00, opcodes.NOP}
-	cp := createCPWithEntry(1, Interface)
+	cp := createValidInvokeinterfaceCP()
 	af := AccessFlags{}
 
 	err := CheckCodeValidity(&code, cp, 5, 6, af, nil)
@@ -1533,6 +1554,145 @@ func TestCheckInvokeinterface_InvalidEntryType(t *testing.T) {
 	})
 	if err == nil {
 		t.Errorf("Expected error for non-interface entry in INVOKEINTERFACE, but got none")
+	}
+}
+
+func TestCheckInvokeinterface_InterfaceRefsSlotOutOfBounds(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createCPWithEntry(1, int(Interface)) // InterfaceRefs is empty
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for InterfaceRefs slot out of bounds, but got none")
+	}
+	if !strings.Contains(errMsg, "exceeds size of CP.InterfaceRefs slice") {
+		t.Errorf("Expected trace error about CP.InterfaceRefs slice, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_InvalidInterfaceClassRef(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.InterfaceRefs[0].ClassIndex = 99 // out of bounds
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid interfaceRef, but got none")
+	}
+	if !strings.Contains(errMsg, "interfaceRef (99) exceeds size of meth.CP.CpIndex slice") {
+		t.Errorf("Expected trace error about invalid interfaceRef, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_InvalidInterfaceClassRefType(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.CpIndex[2].Type = UTF8 // should be ClassRef
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for non-ClassRef interfaceRef, but got none")
+	}
+	if !strings.Contains(errMsg, "is not a ClassRef CP entry") {
+		t.Errorf("Expected trace error about ClassRef CP entry, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_ClassRefsSlotOutOfBounds(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.CpIndex[2].Slot = 5 // out of bounds for ClassRefs
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for ClassRefs slot out of bounds, but got none")
+	}
+	if !strings.Contains(errMsg, "exceeds size of CP.ClassRefs slice") {
+		t.Errorf("Expected trace error about CP.ClassRefs slice, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_InvalidNameAndTypeIndex(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.InterfaceRefs[0].NameAndType = 0 // invalid CP index
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for invalid NameAndType index, but got none")
+	}
+	if !strings.Contains(errMsg, "NameAndType index (0) exceeds size of meth.CP.CpIndex slice") {
+		t.Errorf("Expected trace error about invalid NameAndType index, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_InvalidNameAndTypeType(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.CpIndex[3].Type = UTF8 // should be NameAndType
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for non-NameAndType CP entry, but got none")
+	}
+	if !strings.Contains(errMsg, "is not a NameAndType CP entry") {
+		t.Errorf("Expected trace error about NameAndType CP entry, got: %s", errMsg)
+	}
+}
+
+func TestCheckInvokeinterface_NameAndTypesSlotOutOfBounds(t *testing.T) {
+	globals.InitGlobals("test")
+
+	code := []byte{opcodes.INVOKEINTERFACE, 0x00, 0x01, 0x02, 0x00}
+	cp := createValidInvokeinterfaceCP()
+	cp.CpIndex[3].Slot = 5 // out of bounds for NameAndTypes
+	af := AccessFlags{}
+
+	var err error
+	errMsg := captureStderr(func() {
+		err = CheckCodeValidity(&code, cp, 5, 6, af, nil)
+	})
+	if err == nil {
+		t.Errorf("Expected error for NameAndTypes slot out of bounds, but got none")
+	}
+	if !strings.Contains(errMsg, "exceeds size of CP.NameAndTypes slice") {
+		t.Errorf("Expected trace error about CP.NameAndTypes slice, got: %s", errMsg)
 	}
 }
 

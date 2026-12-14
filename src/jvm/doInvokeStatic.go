@@ -29,22 +29,19 @@ func doInvokeStatic(fr *frames.Frame, _ int64) int {
 	CPslot := (int(fr.Meth[fr.PC+1]) << 8) | int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
 	// we don't verify the validity of the CP slot b/c that's done in codeCheck.
 	CP := fr.CP.(*classloader.CPool)
+	shouldCacheMeth = false
 	CP.Mutex.RLock()
 	entry := CP.CpIndex[CPslot]
-	CP.Mutex.RUnlock()
-
-	shouldCacheMeth = false
 	if globals.CacheMeths { // this is the optimized and default path
 		if entry.Type == classloader.CachedMeth {
-			CP.Mutex.RLock()
 			mtEntry = CP.CachedMethods[entry.Slot]
 			CP.Mutex.RUnlock()
 			goto processMTentry // don't check if ClInit has been run b/c this must be the 2nd (or later) run of this method
 		}
 		// it's our first time running this method, mark the method for caching
 		shouldCacheMeth = true // and proceed with standard method lookup
-
 	}
+	CP.Mutex.RUnlock()
 
 	if entry.Type == classloader.Interface {
 		className, methodName, methodType =
@@ -78,9 +75,9 @@ func doInvokeStatic(fr *frames.Frame, _ int64) int {
 	// all we know is that the class exists and has been loaded.
 	k = classloader.MethAreaFetch(className)
 	if k != nil {
-		k.Data.CP.Mutex.Lock()
+		k.Data.CP.Mutex.RLock()
 		clInitRun = k.Data.ClInit
-		k.Data.CP.Mutex.Unlock()
+		k.Data.CP.Mutex.RUnlock()
 
 		if clInitRun == types.ClInitNotRun {
 			err = runInitializationBlock(k, nil, fr.FrameStack)
