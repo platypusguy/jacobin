@@ -90,7 +90,7 @@ func TestInvokeInterface_NonZeroZeroByte(t *testing.T) {
 	os.Stderr = normalStderr
 
 	errMsg := string(msg)
-	if !strings.Contains(errMsg, "INVOKEINTERFACE: CP entry type") {
+	if !strings.Contains(errMsg, "INVOKEINTERFACE: 5th operand byte must be 0") {
 		t.Fatalf("Expected IncompatibleClassChangeError due to zero byte, got: %s", errMsg)
 	}
 }
