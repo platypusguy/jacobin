@@ -1591,7 +1591,7 @@ func TestCheckInvokeinterface_InvalidInterfaceClassRef(t *testing.T) {
 	if err == nil {
 		t.Errorf("Expected error for invalid interfaceRef, but got none")
 	}
-	if !strings.Contains(errMsg, "interfaceRef (99) is not a valid CP entry") {
+	if !strings.Contains(errMsg, "interfaceRef (99) exceeds size of meth.CP.CpIndex slice") {
 		t.Errorf("Expected trace error about invalid interfaceRef, got: %s", errMsg)
 	}
 }
@@ -1651,7 +1651,7 @@ func TestCheckInvokeinterface_InvalidNameAndTypeIndex(t *testing.T) {
 	if err == nil {
 		t.Errorf("Expected error for invalid NameAndType index, but got none")
 	}
-	if !strings.Contains(errMsg, "NameAndType index (0) is not a valid CP entry") {
+	if !strings.Contains(errMsg, "NameAndType index (0) exceeds size of meth.CP.CpIndex slice") {
 		t.Errorf("Expected trace error about invalid NameAndType index, got: %s", errMsg)
 	}
 }

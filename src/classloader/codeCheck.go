@@ -1179,7 +1179,7 @@ func checkInvokeinterface(meth *methData) int {
 	interfaceRef := int(method.ClassIndex)
 
 	if interfaceRef < 1 || interfaceRef >= len(meth.CP.CpIndex) {
-		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceRef (%d) is not a valid CP entry",
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceRef (%d) exceeds size of meth.CP.CpIndex slice",
 			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceRef)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
@@ -1187,8 +1187,8 @@ func checkInvokeinterface(meth *methData) int {
 
 	interfaceClassEntry := meth.CP.CpIndex[interfaceRef]
 	if interfaceClassEntry.Type != ClassRef {
-		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceRef (%d) is not a ClassRef CP entry",
-			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceRef)
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceClassEntry.Type (%d) is not a ClassRef CP entry",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceClassEntry.Type)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1203,7 +1203,7 @@ func checkInvokeinterface(meth *methData) int {
 
 	nAndTindex := int(method.NameAndType)
 	if nAndTindex < 1 || nAndTindex >= len(meth.CP.CpIndex) {
-		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: NameAndType index (%d) is not a valid CP entry",
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: NameAndType index (%d) exceeds size of meth.CP.CpIndex slice",
 			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, nAndTindex)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
