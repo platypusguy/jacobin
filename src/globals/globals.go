@@ -123,7 +123,7 @@ var Galt bool // gfunction alternative processing flag -- used strictly for test
 
 // ---- Optimization flags
 var CacheMeths bool
-var Xadd bool
+var Xiadd bool
 
 // ---- Trace categories
 var TraceClass bool
@@ -155,7 +155,7 @@ var global Globals
 var OnWindows = runtime.GOOS == "windows"
 
 // Optimization trackers
-var XaddFrequency int // how many times were XADD-style optimizations performed
+var XiaddFrequency int // how many times were XIADD-style optimizations performed
 
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {
@@ -198,7 +198,7 @@ func InitGlobals(progName string) *Globals {
 
 	// ----- Optimization flags
 	CacheMeths = true
-	Xadd = false
+	Xiadd = false
 
 	// ----- Tracing flags
 	TraceClass = false
