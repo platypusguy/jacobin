@@ -1135,6 +1135,7 @@ func checkInvokedynamic(meth *methData) int {
 // INVOKEINTERFACE 0xB9
 func checkInvokeinterface(meth *methData) int {
 	CPslot := (int(meth.Code[meth.PC+1]) * 256) + int(meth.Code[meth.PC+2]) // next 2 bytes point to CP entry
+
 	if CPslot < 1 || CPslot >= len(meth.CP.CpIndex) {
 		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: CPslot (%d) is invalid",
 			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPslot)
@@ -1166,6 +1167,64 @@ func checkInvokeinterface(meth *methData) int {
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
+
+	if int(CPentry.Slot) >= len(meth.CP.InterfaceRefs) {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: CPentry.Slot (%d) exceeds size of CP.InterfaceRefs slice",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, CPentry.Slot)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	method := meth.CP.InterfaceRefs[CPentry.Slot]
+	interfaceRef := int(method.ClassIndex)
+
+	if interfaceRef < 1 || interfaceRef >= len(meth.CP.CpIndex) {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceRef (%d) is not a valid CP entry",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceRef)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	interfaceClassEntry := meth.CP.CpIndex[interfaceRef]
+	if interfaceClassEntry.Type != ClassRef {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceRef (%d) is not a ClassRef CP entry",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceRef)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	interfaceClassSlot := int(interfaceClassEntry.Slot)
+	if interfaceClassSlot >= len(meth.CP.ClassRefs) {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: interfaceClassSlot (%d) exceeds size of CP.ClassRefs slice",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, interfaceClassSlot)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	nAndTindex := int(method.NameAndType)
+	if nAndTindex < 1 || nAndTindex >= len(meth.CP.CpIndex) {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: NameAndType index (%d) is not a valid CP entry",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, nAndTindex)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	nAndTentry := meth.CP.CpIndex[nAndTindex]
+	if nAndTentry.Type != NameAndType {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: NameAndType index (%d) is not a NameAndType CP entry",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, nAndTindex)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	nAndTslot := int(nAndTentry.Slot)
+	if nAndTslot >= len(meth.CP.NameAndTypes) {
+		errMsg := fmt.Sprintf("%s:\n INVOKEINTERFACE at %d: NameAndType slot (%d) exceeds size of CP.NameAndTypes slice",
+			excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, nAndTslot)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
 	return 5
 }
 
