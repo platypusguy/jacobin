@@ -172,18 +172,18 @@ func makeNamedGroupsHashMap(namedGroups map[string]int) *object.Object {
 }
 
 func matchResultStart(params []any) any {
-	_, first, _, _, _, _, errBlk := extractMatchResultView(params[0])
+	text, first, _, _, _, _, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
 	if first < 0 {
 		return ghelpers.GetGErrBlk(excNames.IllegalStateException, "No match available")
 	}
-	return int64(first)
+	return int64(runeIndexToUTF16Index(text, first))
 }
 
 func matchResultStartGroup(params []any) any {
-	_, first, _, groups, groupCount, _, errBlk := extractMatchResultView(params[0])
+	text, first, _, groups, groupCount, _, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
@@ -194,11 +194,11 @@ func matchResultStartGroup(params []any) any {
 	if g < 0 || g > groupCount {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, fmt.Sprintf("No group %d", g))
 	}
-	return int64(groups[g*2])
+	return int64(runeIndexToUTF16Index(text, groups[g*2]))
 }
 
 func matchResultStartName(params []any) any {
-	_, first, _, groups, _, namedGroups, errBlk := extractMatchResultView(params[0])
+	text, first, _, groups, _, namedGroups, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
@@ -214,22 +214,22 @@ func matchResultStartName(params []any) any {
 	if !exists {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("No group with name <%s>", name))
 	}
-	return int64(groups[g*2])
+	return int64(runeIndexToUTF16Index(text, groups[g*2]))
 }
 
 func matchResultEnd(params []any) any {
-	_, first, last, _, _, _, errBlk := extractMatchResultView(params[0])
+	text, first, last, _, _, _, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
 	if first < 0 {
 		return ghelpers.GetGErrBlk(excNames.IllegalStateException, "No match available")
 	}
-	return int64(last)
+	return int64(runeIndexToUTF16Index(text, last))
 }
 
 func matchResultEndGroup(params []any) any {
-	_, first, _, groups, groupCount, _, errBlk := extractMatchResultView(params[0])
+	text, first, _, groups, groupCount, _, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
@@ -240,11 +240,11 @@ func matchResultEndGroup(params []any) any {
 	if g < 0 || g > groupCount {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, fmt.Sprintf("No group %d", g))
 	}
-	return int64(groups[g*2+1])
+	return int64(runeIndexToUTF16Index(text, groups[g*2+1]))
 }
 
 func matchResultEndName(params []any) any {
-	_, first, _, groups, _, namedGroups, errBlk := extractMatchResultView(params[0])
+	text, first, _, groups, _, namedGroups, errBlk := extractMatchResultView(params[0])
 	if errBlk != nil {
 		return errBlk
 	}
@@ -260,7 +260,7 @@ func matchResultEndName(params []any) any {
 	if !exists {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("No group with name <%s>", name))
 	}
-	return int64(groups[g*2+1])
+	return int64(runeIndexToUTF16Index(text, groups[g*2+1]))
 }
 
 func matchResultGroup(params []any) any {

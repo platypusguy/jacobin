@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 )
 
 // Java Pattern flag constants (java.util.regex.Pattern).
@@ -121,6 +122,42 @@ type regexMatcherState struct {
 	hitEnd             bool
 	requireEnd         bool
 	modCount           int
+}
+
+// runeIndexToUTF16Index converts an internal rune offset to a Java String index.
+func runeIndexToUTF16Index(text []rune, runeIndex int) int {
+	if runeIndex < 0 {
+		return runeIndex
+	}
+	if runeIndex > len(text) {
+		runeIndex = len(text)
+	}
+	utf16Index := 0
+	for _, r := range text[:runeIndex] {
+		utf16Index += utf16.RuneLen(r)
+	}
+	return utf16Index
+}
+
+func utf16IndexToRuneIndex(text []rune, index int, roundUp bool) int {
+	if index <= 0 {
+		return 0
+	}
+	currentUTF16Index := 0
+	for i, r := range text {
+		if currentUTF16Index >= index {
+			return i
+		}
+		nextUTF16Index := currentUTF16Index + utf16.RuneLen(r)
+		if nextUTF16Index > index {
+			if roundUp {
+				return i + 1
+			}
+			return i
+		}
+		currentUTF16Index = nextUTF16Index
+	}
+	return len(text)
 }
 
 func newRegexMatcherState(pat *compiledRegexPattern, input string) *regexMatcherState {

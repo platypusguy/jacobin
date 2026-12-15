@@ -422,9 +422,10 @@ func matcherFindStart(params []any) any {
 		return errBlk
 	}
 	start := int(params[1].(int64))
-	if start < 0 || start > len(ms.text) {
+	if start < 0 || start > runeIndexToUTF16Index(ms.text, len(ms.text)) {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, "Illegal start index")
 	}
+	start = utf16IndexToRuneIndex(ms.text, start, true)
 	if ms.findFrom(start) {
 		return types.JavaBoolTrue
 	}
@@ -930,7 +931,7 @@ func matcherRegion(params []any) any {
 	}
 	start := int(params[1].(int64))
 	end := int(params[2].(int64))
-	textLen := len(ms.text)
+	textLen := runeIndexToUTF16Index(ms.text, len(ms.text))
 	if start < 0 || start > textLen {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, "start")
 	}
@@ -939,6 +940,11 @@ func matcherRegion(params []any) any {
 	}
 	if start > end {
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, "start > end")
+	}
+	start = utf16IndexToRuneIndex(ms.text, start, true)
+	end = utf16IndexToRuneIndex(ms.text, end, false)
+	if start > end {
+		end = start
 	}
 	ms.resetState()
 	ms.from = start
@@ -952,7 +958,7 @@ func matcherRegionStart(params []any) any {
 	if errBlk != nil {
 		return errBlk
 	}
-	return int64(ms.from)
+	return int64(runeIndexToUTF16Index(ms.text, ms.from))
 }
 
 func matcherRegionEnd(params []any) any {
@@ -960,7 +966,7 @@ func matcherRegionEnd(params []any) any {
 	if errBlk != nil {
 		return errBlk
 	}
-	return int64(ms.to)
+	return int64(runeIndexToUTF16Index(ms.text, ms.to))
 }
 
 func matcherHasTransparentBounds(params []any) any {
@@ -1013,7 +1019,7 @@ func matcherToString(params []any) any {
 		lastMatch = string(ms.text[ms.first:ms.last])
 	}
 	s := fmt.Sprintf("java.util.regex.Matcher[pattern=%s region=%d,%d lastmatch=%s]",
-		ms.pattern.pattern, ms.from, ms.to, lastMatch)
+		ms.pattern.pattern, runeIndexToUTF16Index(ms.text, ms.from), runeIndexToUTF16Index(ms.text, ms.to), lastMatch)
 	return object.StringObjectFromGoString(s)
 }
 

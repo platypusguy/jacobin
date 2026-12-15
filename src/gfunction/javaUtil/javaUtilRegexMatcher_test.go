@@ -197,6 +197,84 @@ func TestMatcherRegionBoundsAndUsePattern(t *testing.T) {
 	}
 }
 
+func TestMatcherIndicesUseUTF16Offsets(t *testing.T) {
+  globals.InitGlobals("test")
+
+  patObj := patternCompile([]any{object.StringObjectFromGoString(`(?<letter>B)`)}).(*object.Object)
+  mObj := patternMatcher([]any{patObj, object.StringObjectFromGoString("Aé😀B")}).(*object.Object)
+
+  if matcherFind([]any{mObj}) != types.JavaBoolTrue {
+    t.Fatalf("expected to find B after BMP and supplementary characters")
+  }
+  if got := matchResultStart([]any{mObj}).(int64); got != 4 {
+    t.Fatalf("start() = %d, want UTF-16 index 4", got)
+  }
+  if got := matchResultEnd([]any{mObj}).(int64); got != 5 {
+    t.Fatalf("end() = %d, want UTF-16 index 5", got)
+  }
+  if got := matchResultStartGroup([]any{mObj, int64(1)}).(int64); got != 4 {
+    t.Fatalf("start(1) = %d, want UTF-16 index 4", got)
+  }
+  if got := matchResultEndGroup([]any{mObj, int64(1)}).(int64); got != 5 {
+    t.Fatalf("end(1) = %d, want UTF-16 index 5", got)
+  }
+  if got := matchResultStartName([]any{mObj, object.StringObjectFromGoString("letter")}).(int64); got != 4 {
+    t.Fatalf("start(\"letter\") = %d, want UTF-16 index 4", got)
+  }
+  if got := matchResultEndName([]any{mObj, object.StringObjectFromGoString("letter")}).(int64); got != 5 {
+    t.Fatalf("end(\"letter\") = %d, want UTF-16 index 5", got)
+  }
+
+  matchResult := matcherToMatchResult([]any{mObj}).(*object.Object)
+  if got := matchResultStart([]any{matchResult}).(int64); got != 4 {
+    t.Fatalf("MatchResult.start() = %d, want UTF-16 index 4", got)
+  }
+  if got := matchResultEndGroup([]any{matchResult, int64(1)}).(int64); got != 5 {
+    t.Fatalf("MatchResult.end(1) = %d, want UTF-16 index 5", got)
+  }
+
+  matcherRegion([]any{mObj, int64(2), int64(5)})
+  if got := matcherRegionStart([]any{mObj}).(int64); got != 2 {
+    t.Fatalf("regionStart() = %d, want UTF-16 index 2", got)
+  }
+  if got := matcherRegionEnd([]any{mObj}).(int64); got != 5 {
+    t.Fatalf("regionEnd() = %d, want UTF-16 index 5", got)
+  }
+  if matcherFindStart([]any{mObj, int64(4)}) != types.JavaBoolTrue {
+    t.Fatalf("find(4) should find B at UTF-16 index 4")
+  }
+  if got := matchResultStart([]any{mObj}).(int64); got != 4 {
+    t.Fatalf("find(4) start() = %d, want UTF-16 index 4", got)
+  }
+  matcherRegion([]any{mObj, int64(2), int64(5)})
+  matcherFind([]any{mObj})
+  if got := object.GoStringFromStringObject(matcherToString([]any{mObj}).(*object.Object)); got != "java.util.regex.Matcher[pattern=(?<letter>B) region=2,5 lastmatch=B]" {
+    t.Fatalf("toString() = %q, want UTF-16 region indices", got)
+  }
+
+  if got := matcherFindStart([]any{mObj, int64(5)}); got != types.JavaBoolFalse {
+    t.Fatalf("find(5) at the UTF-16 input end = %v, want false", got)
+  }
+  if errBlk, ok := matcherFindStart([]any{mObj, int64(6)}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IndexOutOfBoundsException {
+    t.Fatalf("find(6) should return IndexOutOfBoundsException, got %v", errBlk)
+  }
+  if errBlk, ok := matcherRegion([]any{mObj, int64(0), int64(6)}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IndexOutOfBoundsException {
+    t.Fatalf("region end 6 should return IndexOutOfBoundsException, got %v", errBlk)
+  }
+
+  emojiPatObj := patternCompile([]any{object.StringObjectFromGoString(`(?<face>😀)`)}).(*object.Object)
+  emojiMatcher := patternMatcher([]any{emojiPatObj, object.StringObjectFromGoString("Aé😀B")}).(*object.Object)
+  if matcherFind([]any{emojiMatcher}) != types.JavaBoolTrue {
+    t.Fatalf("expected to find supplementary character")
+  }
+  if got := matchResultStartName([]any{emojiMatcher, object.StringObjectFromGoString("face")}).(int64); got != 2 {
+    t.Fatalf("supplementary group start = %d, want UTF-16 index 2", got)
+  }
+  if got := matchResultEndName([]any{emojiMatcher, object.StringObjectFromGoString("face")}).(int64); got != 4 {
+    t.Fatalf("supplementary group end = %d, want UTF-16 index 4", got)
+  }
+}
+
 func TestMatcherReplaceAllAndFirstFunction(t *testing.T) {
 	globals.InitGlobals("test")
 	classloader.InitMethodArea()
