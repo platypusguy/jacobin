@@ -872,3 +872,91 @@ func TestJavaIoFile_CreateTempFile(t *testing.T) {
 		t.Fatalf("Temp file was not created on disk: %v", statErr)
 	}
 }
+
+func TestJavaIoFile_InitTwoArgConstructors(t *testing.T) {
+	globals.InitGlobals("test")
+	globals.InitStringPool()
+
+	dir := t.TempDir()
+	className := "java/io/File"
+
+	// File(String parent, String child)
+	f1 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitStringString([]interface{}{
+		f1,
+		object.StringObjectFromGoString(dir),
+		object.StringObjectFromGoString("lib/security/cacerts"),
+	}); ret != nil {
+		t.Fatalf("fileInitStringString returned error: %v", ret)
+	}
+	want1, _ := filepath.Abs(filepath.Join(dir, "lib/security/cacerts"))
+	if got := getPath(t, f1); got != want1 {
+		t.Fatalf("fileInitStringString path = %q, want %q", got, want1)
+	}
+
+	// File(String parent=null, String child)
+	f2 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitStringString([]interface{}{
+		f2,
+		object.Null,
+		object.StringObjectFromGoString(filepath.Join(dir, "child.txt")),
+	}); ret != nil {
+		t.Fatalf("fileInitStringString(null, child) returned error: %v", ret)
+	}
+	want2, _ := filepath.Abs(filepath.Join(dir, "child.txt"))
+	if got := getPath(t, f2); got != want2 {
+		t.Fatalf("fileInitStringString(null, child) path = %q, want %q", got, want2)
+	}
+
+	// File(String parent, String child=null) -> NPE
+	fErr1 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitStringString([]interface{}{
+		fErr1,
+		object.StringObjectFromGoString(dir),
+		object.Null,
+	}); ret == nil {
+		t.Fatalf("expected NPE for null child in fileInitStringString")
+	} else if gerr, ok := ret.(*ghelpers.GErrBlk); !ok || gerr.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NullPointerException, got %v", ret)
+	}
+
+	// File(File parent, String child)
+	parentObj := newFileObjFromPath(t, dir)
+	f3 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitFileString([]interface{}{
+		f3,
+		parentObj,
+		object.StringObjectFromGoString("lib/security/cacerts"),
+	}); ret != nil {
+		t.Fatalf("fileInitFileString returned error: %v", ret)
+	}
+	if got := getPath(t, f3); got != want1 {
+		t.Fatalf("fileInitFileString path = %q, want %q", got, want1)
+	}
+
+	// File(File parent=null, String child)
+	f4 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitFileString([]interface{}{
+		f4,
+		object.Null,
+		object.StringObjectFromGoString(filepath.Join(dir, "child2.txt")),
+	}); ret != nil {
+		t.Fatalf("fileInitFileString(null, child) returned error: %v", ret)
+	}
+	want4, _ := filepath.Abs(filepath.Join(dir, "child2.txt"))
+	if got := getPath(t, f4); got != want4 {
+		t.Fatalf("fileInitFileString(null, child) path = %q, want %q", got, want4)
+	}
+
+	// File(File parent, String child=null) -> NPE
+	fErr2 := object.MakeEmptyObjectWithClassName(&className)
+	if ret := fileInitFileString([]interface{}{
+		fErr2,
+		parentObj,
+		object.Null,
+	}); ret == nil {
+		t.Fatalf("expected NPE for null child in fileInitFileString")
+	} else if gerr, ok := ret.(*ghelpers.GErrBlk); !ok || gerr.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NullPointerException, got %v", ret)
+	}
+}

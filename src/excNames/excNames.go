@@ -257,6 +257,19 @@ const (
 	NoRouteToHostException
 	SocketTimeoutException
 	UnknownHostException
+
+	// KeyStore, Certificate, and SSL/TLS exceptions
+	KeyStoreException
+	KeyManagementException
+	UnrecoverableKeyException
+	NoSuchProviderException
+	CertificateEncodingException
+	CertificateExpiredException
+	CertificateNotYetValidException
+	CertificateParsingException
+	SSLException
+	SSLHandshakeException
+	SSLPeerUnverifiedException
 )
 
 // -----------------------------------------------------------------------//
@@ -507,6 +520,19 @@ var JVMexceptionNamesJacobin = []string{
 	"java.net.NoRouteToHostException",
 	"java.net.SocketTimeoutException",
 	"java.net.UnknownHostException",
+
+	// KeyStore, Certificate, and SSL/TLS exceptions
+	"java.security.KeyStoreException",
+	"java.security.KeyManagementException",
+	"java.security.UnrecoverableKeyException",
+	"java.security.NoSuchProviderException",
+	"java.security.cert.CertificateEncodingException",
+	"java.security.cert.CertificateExpiredException",
+	"java.security.cert.CertificateNotYetValidException",
+	"java.security.cert.CertificateParsingException",
+	"javax.net.ssl.SSLException",
+	"javax.net.ssl.SSLHandshakeException",
+	"javax.net.ssl.SSLPeerUnverifiedException",
 }
 
 // -----------------------------------------------------------------------//
@@ -756,4 +782,17 @@ var JVMexceptionNames = []string{
 	"java.net.NoRouteToHostException",
 	"java.net.SocketTimeoutException",
 	"java.net.UnknownHostException",
+
+	// KeyStore, Certificate, and SSL/TLS exceptions
+	"java.security.KeyStoreException",
+	"java.security.KeyManagementException",
+	"java.security.UnrecoverableKeyException",
+	"java.security.NoSuchProviderException",
+	"java.security.cert.CertificateEncodingException",
+	"java.security.cert.CertificateExpiredException",
+	"java.security.cert.CertificateNotYetValidException",
+	"java.security.cert.CertificateParsingException",
+	"javax.net.ssl.SSLException",
+	"javax.net.ssl.SSLHandshakeException",
+	"javax.net.ssl.SSLPeerUnverifiedException",
 }

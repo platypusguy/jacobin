@@ -24,7 +24,7 @@ func Load_Io_File() {
 	ghelpers.MethodSignatures["java/io/File.<init>(Ljava/io/File;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  fileInit,
+			GFunction:  fileInitFileString,
 		}
 	ghelpers.MethodSignatures["java/io/File.<init>(Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
@@ -34,7 +34,7 @@ func Load_Io_File() {
 	ghelpers.MethodSignatures["java/io/File.<init>(Ljava/lang/String;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  fileInit,
+			GFunction:  fileInitStringString,
 		}
 	ghelpers.MethodSignatures["java/io/File.<init>(Ljava/net/URI;)V"] =
 		ghelpers.GMeth{
@@ -307,16 +307,8 @@ func Load_Io_File() {
 // "java/io/File.<init>(Ljava/lang/String;)V"
 // File file = new File(path);
 func fileInit(params []interface{}) interface{} {
-
-	// Get File object. Initialise the field map if required.
 	objFile := params[0].(*object.Object)
-	if objFile.FieldTable == nil {
-		objFile.FieldTable = make(map[string]object.Field)
-	}
-
-	// Initialise the file status as "invalid" (=0).
-	fld := object.Field{Ftype: types.Int, Fvalue: int64(0)}
-	objFile.FieldTable[ghelpers.FileStatus] = fld
+	initFileStatusInvalid(objFile)
 
 	// Get the argument path string object.
 	objPath := params[1]
@@ -330,6 +322,82 @@ func fileInit(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
 	}
 
+	return fileInitWithPath(objFile, argPathStr)
+}
+
+// "java/io/File.<init>(Ljava/lang/String;Ljava/lang/String;)V"
+// File file = new File(parent, child);
+func fileInitStringString(params []interface{}) interface{} {
+	objFile := params[0].(*object.Object)
+	initFileStatusInvalid(objFile)
+
+	if len(params) < 3 || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "fileInitStringString: Child path object is null")
+	}
+	childStr := object.GoStringFromStringObject(params[2].(*object.Object))
+
+	var argPathStr string
+	if object.IsNull(params[1]) {
+		argPathStr = childStr
+	} else {
+		parentStr := object.GoStringFromStringObject(params[1].(*object.Object))
+		if parentStr == "" {
+			argPathStr = filepath.Join(string(os.PathSeparator), childStr)
+		} else {
+			argPathStr = filepath.Join(parentStr, childStr)
+		}
+	}
+	if argPathStr == "" {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "fileInitStringString: String argument for path is empty")
+	}
+
+	return fileInitWithPath(objFile, argPathStr)
+}
+
+// "java/io/File.<init>(Ljava/io/File;Ljava/lang/String;)V"
+// File file = new File(parentFile, child);
+func fileInitFileString(params []interface{}) interface{} {
+	objFile := params[0].(*object.Object)
+	initFileStatusInvalid(objFile)
+
+	if len(params) < 3 || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "fileInitFileString: Child path object is null")
+	}
+	childStr := object.GoStringFromStringObject(params[2].(*object.Object))
+
+	var argPathStr string
+	if object.IsNull(params[1]) {
+		argPathStr = childStr
+	} else {
+		parentObj, ok := params[1].(*object.Object)
+		if !ok {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "fileInitFileString: Parent is not a File object")
+		}
+		parentStr, gerr := fileGetPathString(parentObj)
+		if gerr != nil {
+			return gerr
+		}
+		if parentStr == "" {
+			argPathStr = filepath.Join(string(os.PathSeparator), childStr)
+		} else {
+			argPathStr = filepath.Join(parentStr, childStr)
+		}
+	}
+	if argPathStr == "" {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "fileInitFileString: String argument for path is empty")
+	}
+
+	return fileInitWithPath(objFile, argPathStr)
+}
+
+func initFileStatusInvalid(objFile *object.Object) {
+	if objFile.FieldTable == nil {
+		objFile.FieldTable = make(map[string]object.Field)
+	}
+	objFile.FieldTable[ghelpers.FileStatus] = object.Field{Ftype: types.Int, Fvalue: int64(0)}
+}
+
+func fileInitWithPath(objFile *object.Object, argPathStr string) interface{} {
 	// Create an absolute path string.
 	absPathStr, err := filepath.Abs(argPathStr)
 	if err != nil {
@@ -339,7 +407,7 @@ func fileInit(params []interface{}) interface{} {
 
 	// Fill in File attributes that might get accessed by OpenJDK library member functions.
 
-	fld = object.Field{Ftype: types.JavaByteArray, Fvalue: object.JavaByteArrayFromGoString(absPathStr)}
+	fld := object.Field{Ftype: types.JavaByteArray, Fvalue: object.JavaByteArrayFromGoString(absPathStr)}
 	objFile.FieldTable[ghelpers.FilePath] = fld
 
 	fld = object.Field{Ftype: types.Int, Fvalue: os.PathSeparator}

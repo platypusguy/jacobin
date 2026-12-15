@@ -36,6 +36,9 @@ func loadAllJavaSecurity() {
 	Load_Security_AlgorithmParameters()
 	Load_Security_Spec_NamedParameterSpec()
 	Load_Security_Spec_AlgorithmParameterSpec()
+	Load_Security_Cert_Certificate()
+	Load_Security_Cert_X509Certificate()
+	Load_Security_KeyStore()
 }
 
 func TestJavaSecurityParamSlotsConsistency(t *testing.T) {

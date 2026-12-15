@@ -179,6 +179,9 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaSecurity.Load_Security_AlgorithmParameters()
 	javaSecurity.Load_Security_Spec_NamedParameterSpec()
 	javaSecurity.Load_Security_Spec_AlgorithmParameterSpec()
+	javaSecurity.Load_Security_Cert_Certificate()
+	javaSecurity.Load_Security_Cert_X509Certificate()
+	javaSecurity.Load_Security_KeyStore()
 
 	// java/sql/*
 	javaSql.Load_Traps_Java_Sql()
@@ -320,7 +323,12 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaxCrypto.Load_Crypto_Spec_SecretKeySpec()
 
 	// javax/net/*
+	javaxNet.Load_Javax_Net_Ssl_Exceptions()
+	javaxNet.Load_Javax_Net_Ssl_HandshakeCompletedListener()
+	javaxNet.Load_Javax_Net_Ssl_HandshakeCompletedEvent()
+	javaxNet.Load_Javax_Net_Ssl_TrustManagerFactory()
 	javaxNet.Load_Javax_Net_Ssl_SSLContext()
+	javaxNet.Load_Javax_Net_Ssl_SSLSocket()
 
 	// jdk/internal/misc/*
 	jdkInternal.Load_Jdk_Internal_Misc_Unsafe()
