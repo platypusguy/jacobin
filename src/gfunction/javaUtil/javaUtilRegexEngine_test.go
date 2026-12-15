@@ -7,6 +7,7 @@
 package javaUtil
 
 import (
+	"sync"
 	"testing"
 )
 
@@ -194,6 +195,30 @@ func TestRegexEngine_QuantifiersAndAtomicGroups(t *testing.T) {
 	}
 }
 
+func TestRegexEngine_SharedPatternMatcherLocalState(t *testing.T) {
+	pAtomic := mustCompile(t, `(?>a|ab)c`, 0)
+	pPossessive := mustCompile(t, `(a|ab)++c`, 0)
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				if !newRegexMatcherState(pAtomic, "ac").matches() || newRegexMatcherState(pAtomic, "abc").matches() {
+					t.Errorf("atomic group matcher state leaked between matches")
+					return
+				}
+				if !newRegexMatcherState(pPossessive, "ac").matches() || newRegexMatcherState(pPossessive, "abc").matches() {
+					t.Errorf("possessive matcher state leaked between matches")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 func TestRegexEngine_CharClassesAndProperties(t *testing.T) {
 	// Nested union, intersection, subtraction
 	pSub := mustCompile(t, `[a-z&&[^aeiou]]+`, 0)
@@ -270,6 +295,25 @@ func TestRegexEngine_FlagsAndInlineModifiers(t *testing.T) {
 	}
 	if newRegexMatcherState(pInline, "AbCdef").matches() {
 		t.Fatalf("did not expect inline (?i:abc)DEF to match AbCdef")
+	}
+
+	// Standalone inline flags inside groups must not affect following expressions.
+	for _, tc := range []struct {
+		pattern string
+		text    string
+	}{
+		{`(?:(?i)a)B`, "Ab"},
+		{`(?=(?i)a.)A`, "aY"},
+		{`(?!(?i)x.)A`, "aY"},
+		{`(?>(?i)a)B`, "Ab"},
+		{`(?<=(?i)a)B`, "ab"},
+		{`(?<!(?i)x)B`, "ab"},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			if newRegexMatcherState(mustCompile(t, tc.pattern, 0), tc.text).find() {
+				t.Errorf("inline flags escaped their group: pattern %q matched %q", tc.pattern, tc.text)
+			}
+		})
 	}
 }
 

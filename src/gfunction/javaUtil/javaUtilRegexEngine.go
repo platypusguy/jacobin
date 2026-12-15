@@ -307,11 +307,11 @@ func (n *regexAcceptNode) match(m *regexMatcherState, i int, seq []rune) bool {
 // regexRecordAcceptNode records the end index and succeeds (used by atomic groups and possessive loops).
 type regexRecordAcceptNode struct {
 	regexBaseNode
-	endPos int
+	slot int // index into m.localsPos
 }
 
 func (n *regexRecordAcceptNode) match(m *regexMatcherState, i int, seq []rune) bool {
-	n.endPos = i
+	m.localsPos[n.slot] = i
 	return true
 }
 
@@ -862,11 +862,11 @@ func (n *regexPossessiveGroupCurlyNode) match(m *regexMatcherState, i int, seq [
 	count := 0
 	pos := i
 	for count < n.cmax {
-		n.accept.endPos = -1
+		m.localsPos[n.accept.slot] = -1
 		if !n.body.match(m, pos, seq) {
 			break
 		}
-		nextPos := n.accept.endPos
+		nextPos := m.localsPos[n.accept.slot]
 		count++
 		if nextPos == pos && count >= n.cmin {
 			pos = nextPos
@@ -1060,9 +1060,9 @@ type regexAtomicGroupNode struct {
 func (n *regexAtomicGroupNode) match(m *regexMatcherState, i int, seq []rune) bool {
 	savedGroups := make([]int, len(m.groups))
 	copy(savedGroups, m.groups)
-	n.accept.endPos = -1
+	m.localsPos[n.accept.slot] = -1
 	if n.cond.match(m, i, seq) {
-		if n.next.match(m, n.accept.endPos, seq) {
+		if n.next.match(m, m.localsPos[n.accept.slot], seq) {
 			return true
 		}
 	}
@@ -1831,7 +1831,9 @@ func (c *regexCompiler) applyQuantifier(atom regexSubGraph) (regexSubGraph, *reg
 
 	// Possessive quantifier on general atom
 	if qtype == quantPossessive {
-		rec := &regexRecordAcceptNode{}
+		slot := c.localPosCount
+		c.localPosCount++
+		rec := &regexRecordAcceptNode{slot: slot}
 		atom.tail.setNext(rec)
 		node := &regexPossessiveGroupCurlyNode{
 			body:   atom.head,
@@ -1938,7 +1940,9 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 		case ':':
 			// Non-capturing group (?:...)
 			c.pos++
+			savedFlags := c.flags
 			sg, err := c.parseExpr(nil)
+			c.flags = savedFlags
 			if err != nil {
 				return regexSubGraph{}, false, err
 			}
@@ -1951,8 +1955,10 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 		case '=':
 			// Positive lookahead (?=...)
 			c.pos++
+			savedFlags := c.flags
 			acc := &regexAcceptNode{}
 			sg, err := c.parseExpr(acc)
+			c.flags = savedFlags
 			if err != nil {
 				return regexSubGraph{}, false, err
 			}
@@ -1966,8 +1972,10 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 		case '!':
 			// Negative lookahead (?!...)
 			c.pos++
+			savedFlags := c.flags
 			acc := &regexAcceptNode{}
 			sg, err := c.parseExpr(acc)
+			c.flags = savedFlags
 			if err != nil {
 				return regexSubGraph{}, false, err
 			}
@@ -1975,14 +1983,18 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 				return regexSubGraph{}, false, c.syntaxErr("Unclosed group")
 			}
 			c.pos++
-			node := &regexNegLookaheadNode{cond: sg.head}
+      node := &regexNegLookaheadNode{cond: sg.head}
 			return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: 0}, false, nil
 
 		case '>':
 			// Atomic group (?>...)
 			c.pos++
-			rec := &regexRecordAcceptNode{}
+			slot := c.localPosCount
+			c.localPosCount++
+			rec := &regexRecordAcceptNode{slot: slot}
+			savedFlags := c.flags
 			sg, err := c.parseExpr(rec)
+			c.flags = savedFlags
 			if err != nil {
 				return regexSubGraph{}, false, err
 			}
@@ -1990,7 +2002,7 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 				return regexSubGraph{}, false, c.syntaxErr("Unclosed group")
 			}
 			c.pos++
-			node := &regexAtomicGroupNode{cond: sg.head, accept: rec}
+      node := &regexAtomicGroupNode{cond: sg.head, accept: rec}
 			return regexSubGraph{head: node, tail: node, minLen: sg.minLen, maxLen: sg.maxLen}, false, nil
 
 		case '<':
@@ -2003,8 +2015,10 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 				// Lookbehind (?<=...) or (?<!...)
 				isPos := ch2 == '='
 				c.pos++
+				savedFlags := c.flags
 				acc := &regexLookbehindAcceptNode{}
 				sg, err := c.parseExpr(acc)
+				c.flags = savedFlags
 				if err != nil {
 					return regexSubGraph{}, false, err
 				}
@@ -2033,7 +2047,7 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 			}
 			c.capturingGroups++
 			groupIdx := c.capturingGroups
-			c.namedGroups[name] = groupIdx
+      c.namedGroups[name] = groupIdx
 			return c.parseCapturingGroupBody(groupIdx, openPos)
 
 		default:
@@ -2064,13 +2078,13 @@ func (c *regexCompiler) parseGroup() (regexSubGraph, bool, *regexSyntaxError) {
 				return sg, false, nil
 			}
 			return regexSubGraph{}, false, c.syntaxErr("Unknown inline modifier")
-		}
+    }
 	}
 
 	// Regular capturing group (...)
 	c.capturingGroups++
-	groupIdx := c.capturingGroups
-	return c.parseCapturingGroupBody(groupIdx, openPos)
+  groupIdx := c.capturingGroups
+  return c.parseCapturingGroupBody(groupIdx, openPos)
 }
 
 func (c *regexCompiler) parseCapturingGroupBody(groupIdx int, openPos int) (regexSubGraph, bool, *regexSyntaxError) {
@@ -2091,8 +2105,8 @@ func (c *regexCompiler) parseCapturingGroupBody(groupIdx int, openPos int) (rege
 		head:   head,
 		tail:   tail,
 		minLen: sg.minLen,
-		maxLen: sg.maxLen,
-	}, false, nil
+    maxLen: sg.maxLen,
+  }, false, nil
 }
 
 func (c *regexCompiler) parseGroupName() (string, *regexSyntaxError) {
@@ -2112,8 +2126,8 @@ func (c *regexCompiler) parseGroupName() (string, *regexSyntaxError) {
 	if c.pos >= len(c.runes) || c.runes[c.pos] != '>' {
 		return "", c.syntaxErrAt("named capturing group is missing trailing '>'", startPos)
 	}
-	c.pos++ // consume '>'
-	return sb.String(), nil
+  c.pos++ // consume '>'
+  return sb.String(), nil
 }
 
 func (c *regexCompiler) parseInlineFlags() *regexSyntaxError {
@@ -2154,8 +2168,8 @@ func (c *regexCompiler) parseInlineFlags() *regexSyntaxError {
 			c.flags &^= flag
 		}
 		c.pos++
-	}
-	return c.syntaxErr("Unclosed group")
+  }
+  return c.syntaxErr("Unclosed group")
 }
 
 // ============================================================================
@@ -2168,7 +2182,7 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 	if c.pos >= len(c.runes) {
 		return regexSubGraph{}, c.syntaxErrAt("Unexpected internal error", escPos)
 	}
-	ch := c.runes[c.pos]
+  ch := c.runes[c.pos]
 	unicodeClass := (c.flags & RegexUnicodeCharacterClass) != 0
 
 	switch ch {
@@ -2195,13 +2209,13 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 		return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: 0}, nil
 	case 'B':
 		c.pos++
-		node := &regexBoundNode{isWordBoundary: false, unicodeClass: unicodeClass}
+    node := &regexBoundNode{isWordBoundary: false, unicodeClass: unicodeClass}
 		return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: 0}, nil
 
 	// Linebreak \R
 	case 'R':
 		c.pos++
-		node := &regexLineEndingNode{}
+    node := &regexLineEndingNode{}
 		return regexSubGraph{head: node, tail: node, minLen: 1, maxLen: 2}, nil
 
 	// Quoting \Q...\E
@@ -2228,12 +2242,12 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 			buffer:      buf,
 			caseInsens:  (c.flags & RegexCaseInsensitive) != 0,
 			unicodeCase: (c.flags & (RegexUnicodeCase | RegexUnicodeCharacterClass)) != 0,
-		}
+    }
 		return regexSubGraph{head: node, tail: node, minLen: len(buf), maxLen: len(buf)}, nil
 
 	case 'E':
 		// Unmatched \E
-		c.pos++
+    c.pos++
 		return regexSubGraph{minLen: 0, maxLen: 0}, nil
 
 	// Named backreference \k<name>
@@ -2255,7 +2269,7 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 			groupIndex:  groupIdx,
 			caseInsens:  (c.flags & RegexCaseInsensitive) != 0,
 			unicodeCase: (c.flags & (RegexUnicodeCase | RegexUnicodeCharacterClass)) != 0,
-		}
+    }
 		return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: -1}, nil
 
 	// Numbered backreference \1..\9 (and multi-digit)
@@ -2281,7 +2295,7 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 			caseInsens:  (c.flags & RegexCaseInsensitive) != 0,
 			unicodeCase: (c.flags & (RegexUnicodeCase | RegexUnicodeCharacterClass)) != 0,
 		}
-		return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: -1}, nil
+    return regexSubGraph{head: node, tail: node, minLen: 0, maxLen: -1}, nil
 	}
 
 	// Predefined character classes & Unicode properties
@@ -2289,7 +2303,7 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 		return regexSubGraph{}, err
 	} else if ok {
 		node := &regexCharPredNode{pred: pred}
-		return regexSubGraph{head: node, tail: node, minLen: 1, maxLen: 1, charPred: pred}, nil
+    return regexSubGraph{head: node, tail: node, minLen: 1, maxLen: 1, charPred: pred}, nil
 	}
 
 	// Single character escape (\n, \t, \xHH, \uHHHH, \0ooo, \cX, or literal escaped punctuation)
@@ -2298,22 +2312,22 @@ func (c *regexCompiler) parseEscapeOutsideClass() (regexSubGraph, *regexSyntaxEr
 		return regexSubGraph{}, err
 	}
 	pred := makeCharPred(r, c.flags)
-	node := &regexCharPredNode{pred: pred}
-	return regexSubGraph{head: node, tail: node, minLen: 1, maxLen: 1, charPred: pred}, nil
+  node := &regexCharPredNode{pred: pred}
+  return regexSubGraph{head: node, tail: node, minLen: 1, maxLen: 1, charPred: pred}, nil
 }
 
 type regexAlwaysFailNode struct {
-	regexBaseNode
+  regexBaseNode
 }
 
 func (n *regexAlwaysFailNode) match(m *regexMatcherState, i int, seq []rune) bool {
-	return false
+  return false
 }
 
 // tryParseClassEscape checks for \d, \D, \s, \S, \w, \W, \h, \H, \v, \V, \p{...}, \P{...}.
 // Assumes '\' has already been consumed and c.pos points to the char after '\'.
 func (c *regexCompiler) tryParseClassEscape() (func(rune) bool, bool, *regexSyntaxError) {
-	ch := c.runes[c.pos]
+  ch := c.runes[c.pos]
 	unicodeClass := (c.flags & RegexUnicodeCharacterClass) != 0
 
 	switch ch {
@@ -2389,8 +2403,8 @@ func (c *regexCompiler) tryParseClassEscape() (func(rune) bool, bool, *regexSynt
 			return func(r rune) bool { return !pred(r) }, true, nil
 		}
 		return pred, true, nil
-	}
-	return nil, false, nil
+  }
+  return nil, false, nil
 }
 
 // parseCharEscape parses a single escaped character after '\'.
@@ -2489,8 +2503,8 @@ func (c *regexCompiler) parseCharEscape() (rune, *regexSyntaxError) {
 		if isASCIILetter(ch) {
 			return 0, c.syntaxErrAt("Illegal/unsupported escape sequence", escPos)
 		}
-		return ch, nil
-	}
+    return ch, nil
+  }
 }
 
 // ============================================================================
@@ -2498,16 +2512,16 @@ func (c *regexCompiler) parseCharEscape() (rune, *regexSyntaxError) {
 // ============================================================================
 
 func (c *regexCompiler) parseCharClass() (func(rune) bool, *regexSyntaxError) {
-	openPos := c.pos
+  openPos := c.pos
 	c.pos++ // consume '['
 
 	negate := false
 	if c.pos < len(c.runes) && c.runes[c.pos] == '^' {
 		negate = true
-		c.pos++
+    c.pos++
 	}
 
-	var lhs func(rune) bool
+  var lhs func(rune) bool
 	firstInClass := true
 
 	for c.pos < len(c.runes) {
@@ -2522,7 +2536,7 @@ func (c *regexCompiler) parseCharClass() (func(rune) bool, *regexSyntaxError) {
 				return func(r rune) bool { return !inner(r) }, nil
 			}
 			return lhs, nil
-		}
+    }
 		firstInClass = false
 
 		// Intersection &&
@@ -2553,7 +2567,7 @@ func (c *regexCompiler) parseCharClass() (func(rune) bool, *regexSyntaxError) {
 					lhs = func(r rune) bool { return a(r) && b(r) }
 				}
 			}
-			continue
+      continue
 		}
 
 		// Nested character class [...]
@@ -2563,17 +2577,17 @@ func (c *regexCompiler) parseCharClass() (func(rune) bool, *regexSyntaxError) {
 				return nil, err
 			}
 			lhs = unionPred(lhs, nested)
-			continue
+      continue
 		}
 
 		itemPred, err := c.parseClassRangeOrItem()
 		if err != nil {
 			return nil, err
 		}
-		lhs = unionPred(lhs, itemPred)
+    lhs = unionPred(lhs, itemPred)
 	}
 
-	return nil, c.syntaxErrAt("Unclosed character class", openPos)
+  return nil, c.syntaxErrAt("Unclosed character class", openPos)
 }
 
 func unionPred(a, b func(rune) bool) func(rune) bool {
@@ -2582,8 +2596,8 @@ func unionPred(a, b func(rune) bool) func(rune) bool {
 	}
 	if b == nil {
 		return a
-	}
-	return func(r rune) bool { return a(r) || b(r) }
+  }
+  return func(r rune) bool { return a(r) || b(r) }
 }
 
 func (c *regexCompiler) parseClassRangeOrItem() (func(rune) bool, *regexSyntaxError) {
@@ -2593,7 +2607,7 @@ func (c *regexCompiler) parseClassRangeOrItem() (func(rune) bool, *regexSyntaxEr
 		return nil, err
 	}
 	if pred != nil {
-		return pred, nil
+    return pred, nil
 	}
 
 	// Check for range a-z (where '-' is not immediately before ']' or '[')
@@ -2610,10 +2624,10 @@ func (c *regexCompiler) parseClassRangeOrItem() (func(rune) bool, *regexSyntaxEr
 		if endCh < ch {
 			return nil, c.syntaxErrAt("Illegal character range", itemPos)
 		}
-		return makeRangePred(ch, endCh, c.flags), nil
+    return makeRangePred(ch, endCh, c.flags), nil
 	}
 
-	return makeCharPred(ch, c.flags), nil
+  return makeCharPred(ch, c.flags), nil
 }
 
 // parseSingleClassItem returns either (rune, nil, nil) for a single char,
@@ -2657,6 +2671,6 @@ func (c *regexCompiler) parseSingleClassItem() (rune, func(rune) bool, *regexSyn
 	r, err := c.parseCharEscape()
 	if err != nil {
 		return 0, nil, err
-	}
-	return r, nil, nil
+  }
+  return r, nil, nil
 }
