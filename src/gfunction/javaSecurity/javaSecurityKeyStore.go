@@ -38,7 +38,7 @@ const (
 	jksTagTrustedCert       = uint32(2)
 	jksWhitener             = "Mighty Aphrodite"
 	keyStoreEnumClassName   = "java/util/Enumeration"
-	keyStoreDefaultTypeName = "pkcs12"
+	keyStoreDefaultTypeName = "jks"
 )
 
 type keyStoreEntry struct {
@@ -253,11 +253,18 @@ func normalizeAlias(alias string) string {
 
 func isSupportedKeyStoreType(t string) bool {
 	switch strings.ToUpper(strings.TrimSpace(t)) {
-	case "JKS", "PKCS12", "JCEKS", "DKS", "BKS":
+	case "JKS", "JCEKS", "DKS", "BKS":
 		return true
 	default:
 		return false
 	}
+}
+
+func keyStoreTypeException(t string) *ghelpers.GErrBlk {
+	if strings.EqualFold(strings.TrimSpace(t), "PKCS12") {
+		return ghelpers.GetGErrBlk(excNames.KeyStoreException, "KeyStore type PKCS12 is not supported")
+	}
+	return ghelpers.GetGErrBlk(excNames.KeyStoreException, fmt.Sprintf("%s not found", t))
 }
 
 func newKeyStoreObject(storeType string, provider *object.Object) *object.Object {
@@ -287,7 +294,7 @@ func keyStoreGetInstance(params []any) any {
 	}
 	storeType := object.GoStringFromStringObject(typeObj)
 	if !isSupportedKeyStoreType(storeType) {
-		return ghelpers.GetGErrBlk(excNames.KeyStoreException, fmt.Sprintf("%s not found", storeType))
+		return keyStoreTypeException(storeType)
 	}
 	return newKeyStoreObject(storeType, ghelpers.GetDefaultSecurityProvider())
 }
@@ -315,7 +322,7 @@ func keyStoreGetInstanceProvider(params []any) any {
 	}
 	storeType := object.GoStringFromStringObject(params[0].(*object.Object))
 	if !isSupportedKeyStoreType(storeType) {
-		return ghelpers.GetGErrBlk(excNames.KeyStoreException, fmt.Sprintf("%s not found", storeType))
+		return keyStoreTypeException(storeType)
 	}
 	provObj, _ := params[1].(*object.Object)
 	return newKeyStoreObject(storeType, provObj)

@@ -66,8 +66,8 @@ func TestKeyStoreLifecycleAndJKSRoundTrip(t *testing.T) {
 
 	// getDefaultType
 	defType := object.GoStringFromStringObject(keyStoreGetDefaultType(nil).(*object.Object))
-	if defType != "pkcs12" {
-		t.Fatalf("expected default type pkcs12, got %s", defType)
+	if defType != "jks" {
+		t.Fatalf("expected default type jks, got %s", defType)
 	}
 
 	// getInstance invalid type -> KeyStoreException
@@ -75,6 +75,13 @@ func TestKeyStoreLifecycleAndJKSRoundTrip(t *testing.T) {
 		t.Fatalf("expected KeyStoreException for unknown type")
 	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.KeyStoreException {
 		t.Fatalf("expected KeyStoreException, got %v", res)
+	}
+
+	// PKCS12 is not supported and must fail with a clear KeyStoreException.
+	if res := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}); res == nil {
+		t.Fatalf("expected KeyStoreException for unsupported PKCS12 type")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.KeyStoreException || errBlk.ErrMsg != "KeyStore type PKCS12 is not supported" {
+		t.Fatalf("expected clear KeyStoreException for PKCS12, got %v", res)
 	}
 
 	// getInstance JKS
@@ -213,7 +220,7 @@ func TestKeyStoreLifecycleAndJKSRoundTrip(t *testing.T) {
 	}
 
 	// Load raw DER X.509 cert directly
-	ksDer := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	ksDer := keyStoreGetInstance([]any{object.StringObjectFromGoString("JKS")}).(*object.Object)
 	if res := keyStoreLoad([]any{ksDer, makeByteArrayInputStream(caCert.Raw), object.Null}); res != nil {
 		t.Fatalf("KeyStore.load(DER) failed: %v", res)
 	}
