@@ -77,6 +77,26 @@ func generateCAAndServerCert(t *testing.T) (*x509.Certificate, tls.Certificate) 
 	return caCert, tlsCert
 }
 
+func TestSSLSocketConnectTimeoutUsesHostnameAndRejectsUnresolvedAddress(t *testing.T) {
+	socketClass := "javax/net/ssl/SSLSocket"
+	socket := object.MakeEmptyObjectWithClassName(&socketClass)
+	addressClass := "java/net/InetSocketAddress"
+	address := object.MakeEmptyObjectWithClassName(&addressClass)
+	address.FieldTable["hostname"] = object.Field{Ftype: "Ljava/lang/String;", Fvalue: "\x00"}
+	address.FieldTable["port"] = object.Field{Ftype: "I", Fvalue: int64(0)}
+
+	result := sslSocketConnectTimeout([]any{socket, address, int64(0)})
+	if errBlk, ok := result.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.UnknownHostException {
+		t.Fatalf("expected hostname field to be used for name resolution, got %v", result)
+	}
+
+	delete(address.FieldTable, "hostname")
+	result = sslSocketConnectTimeout([]any{socket, address, int64(0)})
+	if errBlk, ok := result.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.UnknownHostException {
+		t.Fatalf("expected UnknownHostException for unresolved address, got %v", result)
+	}
+}
+
 func TestTrustManagerFactoryAndSSLContextBasics(t *testing.T) {
 	globals.InitGlobals("test")
 	javaSecurity.Load_Security_Provider()

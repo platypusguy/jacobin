@@ -15,6 +15,7 @@ import (
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/pem"
+	"encoding/utf16"
 	"fmt"
 	"io"
 	"jacobin/src/excNames"
@@ -977,10 +978,11 @@ func keyStoreDeleteEntry(params []any) any {
 // ----------------------- JKS Binary Format Encoder/Decoder -----------------------
 
 func jksPasswordBytes(password string) []byte {
-	b := make([]byte, len(password)*2)
-	for i, r := range password {
-		b[i*2] = byte(r >> 8)
-		b[i*2+1] = byte(r)
+	units := utf16.Encode([]rune(password))
+	b := make([]byte, len(units)*2)
+	for i, u := range units {
+		b[i*2] = byte(u >> 8)
+		b[i*2+1] = byte(u)
 	}
 	return b
 }

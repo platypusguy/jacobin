@@ -1101,7 +1101,7 @@ func sslSocketConnectTimeout(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "unsupported address type")
 	}
 	var host string
-	if hFld, ok := epObj.FieldTable["hostName"]; ok {
+	if hFld, ok := epObj.FieldTable["hostname"]; ok {
 		if s, ok := hFld.Fvalue.(string); ok {
 			host = s
 		}
@@ -1118,6 +1118,9 @@ func sslSocketConnectTimeout(params []any) any {
 				}
 			}
 		}
+	}
+	if host == "" {
+		return ghelpers.GetGErrBlk(excNames.UnknownHostException, "SSLSocket.connect: unresolved address")
 	}
 	var port int64
 	if pFld, ok := epObj.FieldTable["port"]; ok {

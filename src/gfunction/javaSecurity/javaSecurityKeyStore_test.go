@@ -42,6 +42,21 @@ func makeByteArrayInputStream(raw []byte) *object.Object {
 	return obj
 }
 
+func TestJKSPasswordBytesUsesUTF16BE(t *testing.T) {
+	got := jksPasswordBytes("päss😀")
+	want := []byte{
+		0x00, 'p',
+		0x00, 0xE4,
+		0x00, 's',
+		0x00, 's',
+		0xD8, 0x3D,
+		0xDE, 0x00,
+	}
+	if string(got) != string(want) {
+		t.Fatalf("jksPasswordBytes() = % x, want % x", got, want)
+	}
+}
+
 func TestKeyStoreLifecycleAndJKSRoundTrip(t *testing.T) {
 	globals.InitGlobals("test")
 	Load_Security_Provider()
