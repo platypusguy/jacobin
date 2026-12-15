@@ -243,6 +243,15 @@ func TestSSLSocketEndToEndTLSHandshakeAndIO(t *testing.T) {
 		t.Fatalf("expected IllegalArgumentException removing unregistered listener")
 	}
 
+	// Restrict TLS options before the handshake and verify that they reach the TLS connection.
+	if res := sslSocketSetEnabledProtocols([]any{sslSock, stringSliceToJavaStringArray([]string{"TLSv1.2"})}); res != nil {
+		t.Fatalf("setEnabledProtocols failed: %v", res)
+	}
+	enabledCipherSuite := "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+	if res := sslSocketSetEnabledCipherSuites([]any{sslSock, stringSliceToJavaStringArray([]string{enabledCipherSuite})}); res != nil {
+		t.Fatalf("setEnabledCipherSuites failed: %v", res)
+	}
+
 	// Start TLS handshake
 	if res := sslSocketStartHandshake([]any{sslSock}); res != nil {
 		t.Fatalf("startHandshake failed: %v", res)
@@ -255,11 +264,11 @@ func TestSSLSocketEndToEndTLSHandshakeAndIO(t *testing.T) {
 	}
 	proto := object.GoStringFromStringObject(sslSessionGetProtocol([]any{sessObj}).(*object.Object))
 	cipher := object.GoStringFromStringObject(sslSessionGetCipherSuite([]any{sessObj}).(*object.Object))
-	if proto != "TLSv1.3" && proto != "TLSv1.2" {
-		t.Fatalf("unexpected TLS protocol: %s", proto)
+	if proto != "TLSv1.2" {
+		t.Fatalf("expected TLSv1.2 from enabled protocols, got %s", proto)
 	}
-	if cipher == "" || cipher == "SSL_NULL_WITH_NULL_NULL" {
-		t.Fatalf("unexpected cipher suite: %s", cipher)
+	if cipher != enabledCipherSuite {
+		t.Fatalf("expected enabled cipher suite %s, got %s", enabledCipherSuite, cipher)
 	}
 
 	peerCertsObj := sslSessionGetPeerCertificates([]any{sessObj}).(*object.Object)

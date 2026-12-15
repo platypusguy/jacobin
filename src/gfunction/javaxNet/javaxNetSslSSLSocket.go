@@ -621,7 +621,7 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 		st.mu.Unlock()
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
 	}
-	if !st.connected || st.tlsConn == nil {
+	if !st.connected || st.rawConn == nil {
 		st.mu.Unlock()
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is not connected")
 	}
@@ -630,7 +630,13 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 		return nil
 	}
 
-	// Ensure TLS conn matches current mode/protocol settings
+	// Build the TLS connection at handshake time so it uses the current socket settings.
+	cfg := st.tlsConfig.Clone()
+	if cfg.ServerName == "" && st.host != "" {
+		cfg.ServerName = st.host
+	}
+	cfg.CipherSuites = cipherSuiteIDs(st.enabledCipherSuites)
+	st.tlsConn = tls.Client(st.rawConn, cfg)
 	tlsConn := st.tlsConn
 	if st.soTimeoutMs > 0 {
 		_ = tlsConn.SetDeadline(time.Now().Add(time.Duration(st.soTimeoutMs) * time.Millisecond))
@@ -789,6 +795,19 @@ func defaultSupportedCipherSuites() []string {
 		out = append(out, s.Name)
 	}
 	return out
+}
+
+func cipherSuiteIDs(names []string) []uint16 {
+	ids := make([]uint16, 0, len(names))
+	for _, name := range names {
+		for _, suite := range tls.CipherSuites() {
+			if suite.Name == name {
+				ids = append(ids, suite.ID)
+				break
+			}
+		}
+	}
+	return ids
 }
 
 func tlsVersionToJavaProtocol(v uint16) string {
