@@ -1644,3 +1644,27 @@ func socketOutputStreamWriteRange(params []any) any {
   }
   return nil
 }
+
+// GetSocketConn returns the underlying net.Conn of a java/net/Socket object, if connected.
+func GetSocketConn(sockObj *object.Object) net.Conn {
+	if sockObj == nil || object.IsNull(sockObj) {
+		return nil
+	}
+	st := getOrInitSocketState(sockObj)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.closed {
+		return nil
+	}
+	return st.conn
+}
+
+// ExtractInetAddressInfo returns (hostName, ip, ok) from a java/net/InetAddress object.
+func ExtractInetAddressInfo(addrObj *object.Object) (string, net.IP, bool) {
+	return extractInetAddress(addrObj)
+}
+
+// MakeInetAddressObjectFromIP constructs a java/net/InetAddress object from hostName and net.IP.
+func MakeInetAddressObjectFromIP(hostName string, ip net.IP) *object.Object {
+	return makeInetAddressObject(hostName, ip)
+}

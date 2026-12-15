@@ -33,6 +33,17 @@ func TestExceptionTableAlignment(t *testing.T) {
 	details(t, NoRouteToHostException, "java.net.NoRouteToHostException")
 	details(t, SocketTimeoutException, "java.net.SocketTimeoutException")
 	details(t, UnknownHostException, "java.net.UnknownHostException")
+	details(t, KeyStoreException, "java.security.KeyStoreException")
+	details(t, KeyManagementException, "java.security.KeyManagementException")
+	details(t, UnrecoverableKeyException, "java.security.UnrecoverableKeyException")
+	details(t, NoSuchProviderException, "java.security.NoSuchProviderException")
+	details(t, CertificateEncodingException, "java.security.cert.CertificateEncodingException")
+	details(t, CertificateExpiredException, "java.security.cert.CertificateExpiredException")
+	details(t, CertificateNotYetValidException, "java.security.cert.CertificateNotYetValidException")
+	details(t, CertificateParsingException, "java.security.cert.CertificateParsingException")
+	details(t, SSLException, "javax.net.ssl.SSLException")
+	details(t, SSLHandshakeException, "javax.net.ssl.SSLHandshakeException")
+	details(t, SSLPeerUnverifiedException, "javax.net.ssl.SSLPeerUnverifiedException")
 }
 
 // Make sure that the enum for the exception correctly matches the string. Exceptions tested here
@@ -58,6 +69,17 @@ func TestJacobinExceptionTableAlignment(t *testing.T) {
 	detailsJacobin(t, NoRouteToHostException, "java.net.NoRouteToHostException")
 	detailsJacobin(t, SocketTimeoutException, "java.net.SocketTimeoutException")
 	detailsJacobin(t, UnknownHostException, "java.net.UnknownHostException")
+	detailsJacobin(t, KeyStoreException, "java.security.KeyStoreException")
+	detailsJacobin(t, KeyManagementException, "java.security.KeyManagementException")
+	detailsJacobin(t, UnrecoverableKeyException, "java.security.UnrecoverableKeyException")
+	detailsJacobin(t, NoSuchProviderException, "java.security.NoSuchProviderException")
+	detailsJacobin(t, CertificateEncodingException, "java.security.cert.CertificateEncodingException")
+	detailsJacobin(t, CertificateExpiredException, "java.security.cert.CertificateExpiredException")
+	detailsJacobin(t, CertificateNotYetValidException, "java.security.cert.CertificateNotYetValidException")
+	detailsJacobin(t, CertificateParsingException, "java.security.cert.CertificateParsingException")
+	detailsJacobin(t, SSLException, "javax.net.ssl.SSLException")
+	detailsJacobin(t, SSLHandshakeException, "javax.net.ssl.SSLHandshakeException")
+	detailsJacobin(t, SSLPeerUnverifiedException, "javax.net.ssl.SSLPeerUnverifiedException")
 }
 
 // utility function for previous unit test

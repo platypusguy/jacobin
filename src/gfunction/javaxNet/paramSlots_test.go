@@ -15,7 +15,12 @@ import (
 
 func loadAllJavaxNet() {
 	globals.InitGlobals("test")
+	Load_Javax_Net_Ssl_Exceptions()
+	Load_Javax_Net_Ssl_HandshakeCompletedListener()
+	Load_Javax_Net_Ssl_HandshakeCompletedEvent()
+	Load_Javax_Net_Ssl_TrustManagerFactory()
 	Load_Javax_Net_Ssl_SSLContext()
+	Load_Javax_Net_Ssl_SSLSocket()
 }
 
 func TestJavaxNetParamSlotsConsistency(t *testing.T) {
