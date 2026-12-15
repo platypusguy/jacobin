@@ -614,6 +614,9 @@ func socketInitHostPortLocal(params []any) any {
 	if params[3] != nil && !object.IsNull(params[3]) {
 		localAddr, _ = params[3].(*object.Object)
 	}
+	if localAddr == nil {
+		localAddr = makeWildcardInetAddress()
+	}
 	bindAddr := makeInetSocketAddressObject(localAddr, "", localPort)
 	if res := socketBind([]any{self, bindAddr}); res != nil {
 		return res
@@ -643,12 +646,15 @@ func socketInitAddrPortLocal(params []any) any {
 	if params[3] != nil && !object.IsNull(params[3]) {
 		localAddr, _ = params[3].(*object.Object)
 	}
+	if localAddr == nil {
+		localAddr = makeWildcardInetAddress()
+	}
 	bindAddr := makeInetSocketAddressObject(localAddr, "", localPort)
 	if res := socketBind([]any{self, bindAddr}); res != nil {
 		return res
-	}
-	endpoint := makeInetSocketAddressObject(params[1].(*object.Object), "", port)
-	return socketConnectTimeout([]any{self, endpoint, int64(0)})
+  }
+  endpoint := makeInetSocketAddressObject(params[1].(*object.Object), "", port)
+  return socketConnectTimeout([]any{self, endpoint, int64(0)})
 }
 
 func socketBind(params []any) any {
@@ -656,14 +662,14 @@ func socketBind(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Socket.bind: null receiver")
 	}
 	self := params[0].(*object.Object)
-	st := getOrInitSocketState(self)
+  st := getOrInitSocketState(self)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
 	}
-	if st.bound {
+  if st.bound {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Already bound")
 	}
 
@@ -685,16 +691,16 @@ func socketBind(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Unresolved address")
 	}
 	st.localAddr = addr
-	st.localPort = int(port)
-	st.bound = true
-	return nil
+  st.localPort = int(port)
+  st.bound = true
+  return nil
 }
 
 func socketConnect(params []any) any {
 	if len(params) < 2 {
-		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "connect: The address can't be null")
-	}
-	return socketConnectTimeout([]any{params[0], params[1], int64(0)})
+    return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "connect: The address can't be null")
+  }
+  return socketConnectTimeout([]any{params[0], params[1], int64(0)})
 }
 
 func socketConnectTimeout(params []any) any {
@@ -720,7 +726,7 @@ func socketConnectTimeout(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.UnknownHostException, hostname)
 	}
 	_, ip, ok := extractInetAddress(addr)
-	if !ok {
+  if !ok {
 		return ghelpers.GetGErrBlk(excNames.UnknownHostException, hostname)
 	}
 
@@ -743,13 +749,13 @@ func socketConnectTimeout(params []any) any {
 	if st.bound && st.localAddr != nil {
 		if _, lip, ok := extractInetAddress(st.localAddr); ok {
 			dialer.LocalAddr = &net.TCPAddr{IP: lip, Port: st.localPort}
-		}
+    }
 	}
 	st.mu.Unlock()
 
 	target := net.JoinHostPort(ip.String(), fmt.Sprintf("%d", port))
 	conn, err := dialer.Dial("tcp", target)
-	if err != nil {
+  if err != nil {
 		return classifyNetError(err, excNames.SocketException)
 	}
 
@@ -764,9 +770,9 @@ func socketConnectTimeout(params []any) any {
 	st.bound = true
 	st.localAddr, st.localPort = netAddrToInetAndPort(conn.LocalAddr())
 	st.remoteAddr = addr
-	st.remotePort = int(port)
-	applySocketOptionsLocked(st)
-	return nil
+  st.remotePort = int(port)
+  applySocketOptionsLocked(st)
+  return nil
 }
 
 func socketClose(params []any) any {
@@ -780,16 +786,16 @@ func socketClose(params []any) any {
 		st.mu.Unlock()
 		return nil
 	}
-	st.closed = true
+  st.closed = true
 	conn := st.conn
 	st.mu.Unlock()
 
 	if conn != nil {
 		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			return ghelpers.GetGErrBlk(excNames.IOException, err.Error())
-		}
-	}
-	return nil
+    }
+  }
+  return nil
 }
 
 func socketShutdownInput(params []any) any {
@@ -812,9 +818,9 @@ func socketShutdownInput(params []any) any {
 		if err := tcpConn.CloseRead(); err != nil && !errors.Is(err, net.ErrClosed) {
 			return classifyNetError(err, excNames.SocketException)
 		}
-	}
-	st.inputShutdown = true
-	return nil
+  }
+  st.inputShutdown = true
+  return nil
 }
 
 func socketShutdownOutput(params []any) any {
@@ -837,9 +843,9 @@ func socketShutdownOutput(params []any) any {
 		if err := tcpConn.CloseWrite(); err != nil && !errors.Is(err, net.ErrClosed) {
 			return classifyNetError(err, excNames.SocketException)
 		}
-	}
-	st.outputShutdown = true
-	return nil
+  }
+  st.outputShutdown = true
+  return nil
 }
 
 func socketGetInputStream(params []any) any {
@@ -864,9 +870,9 @@ func socketGetInputStream(params []any) any {
 		inObj := object.MakeEmptyObjectWithClassName(&cls)
 		inObj.FieldTable["socket"] = object.Field{Ftype: "Ljava/net/Socket;", Fvalue: self}
 		inObj.FieldTable[socketStateFieldName] = object.Field{Ftype: types.Ref, Fvalue: st}
-		st.inStream = inObj
-	}
-	return st.inStream
+    st.inStream = inObj
+  }
+  return st.inStream
 }
 
 func socketGetOutputStream(params []any) any {
@@ -891,9 +897,9 @@ func socketGetOutputStream(params []any) any {
 		outObj := object.MakeEmptyObjectWithClassName(&cls)
 		outObj.FieldTable["socket"] = object.Field{Ftype: "Ljava/net/Socket;", Fvalue: self}
 		outObj.FieldTable[socketStateFieldName] = object.Field{Ftype: types.Ref, Fvalue: st}
-		st.outStream = outObj
-	}
-	return st.outStream
+    st.outStream = outObj
+  }
+  return st.outStream
 }
 
 func socketGetInetAddress(params []any) any {
@@ -904,9 +910,9 @@ func socketGetInetAddress(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.connected || st.remoteAddr == nil {
-		return object.Null
-	}
-	return st.remoteAddr
+    return object.Null
+  }
+  return st.remoteAddr
 }
 
 func socketGetLocalAddress(params []any) any {
@@ -917,9 +923,9 @@ func socketGetLocalAddress(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.bound || st.localAddr == nil {
-		return makeWildcardInetAddress()
-	}
-	return st.localAddr
+    return makeWildcardInetAddress()
+  }
+  return st.localAddr
 }
 
 func socketGetPort(params []any) any {
@@ -930,9 +936,9 @@ func socketGetPort(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.connected {
-		return int64(0)
-	}
-	return int64(st.remotePort)
+    return int64(0)
+  }
+  return int64(st.remotePort)
 }
 
 func socketGetLocalPort(params []any) any {
@@ -943,9 +949,9 @@ func socketGetLocalPort(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.bound {
-		return int64(-1)
-	}
-	return int64(st.localPort)
+    return int64(-1)
+  }
+  return int64(st.localPort)
 }
 
 func socketGetRemoteSocketAddress(params []any) any {
@@ -956,9 +962,9 @@ func socketGetRemoteSocketAddress(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.connected || st.remoteAddr == nil {
-		return object.Null
-	}
-	return makeInetSocketAddressObject(st.remoteAddr, "", int64(st.remotePort))
+    return object.Null
+  }
+  return makeInetSocketAddressObject(st.remoteAddr, "", int64(st.remotePort))
 }
 
 func socketGetLocalSocketAddress(params []any) any {
@@ -969,9 +975,9 @@ func socketGetLocalSocketAddress(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.bound || st.localAddr == nil {
-		return object.Null
-	}
-	return makeInetSocketAddressObject(st.localAddr, "", int64(st.localPort))
+    return object.Null
+  }
+  return makeInetSocketAddressObject(st.localAddr, "", int64(st.localPort))
 }
 
 func socketIsConnected(params []any) any {
@@ -979,9 +985,9 @@ func socketIsConnected(params []any) any {
 		return types.JavaBoolFalse
 	}
 	st := getOrInitSocketState(params[0].(*object.Object))
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return boolToJava(st.connected)
+  st.mu.Lock()
+  defer st.mu.Unlock()
+  return boolToJava(st.connected)
 }
 
 func socketIsBound(params []any) any {
@@ -989,9 +995,9 @@ func socketIsBound(params []any) any {
 		return types.JavaBoolFalse
 	}
 	st := getOrInitSocketState(params[0].(*object.Object))
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return boolToJava(st.bound)
+  st.mu.Lock()
+  defer st.mu.Unlock()
+  return boolToJava(st.bound)
 }
 
 func socketIsClosed(params []any) any {
@@ -999,9 +1005,9 @@ func socketIsClosed(params []any) any {
 		return types.JavaBoolTrue
 	}
 	st := getOrInitSocketState(params[0].(*object.Object))
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return boolToJava(st.closed)
+  st.mu.Lock()
+  defer st.mu.Unlock()
+  return boolToJava(st.closed)
 }
 
 func socketIsInputShutdown(params []any) any {
@@ -1009,9 +1015,9 @@ func socketIsInputShutdown(params []any) any {
 		return types.JavaBoolFalse
 	}
 	st := getOrInitSocketState(params[0].(*object.Object))
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return boolToJava(st.inputShutdown)
+  st.mu.Lock()
+  defer st.mu.Unlock()
+  return boolToJava(st.inputShutdown)
 }
 
 func socketIsOutputShutdown(params []any) any {
@@ -1019,9 +1025,9 @@ func socketIsOutputShutdown(params []any) any {
 		return types.JavaBoolFalse
 	}
 	st := getOrInitSocketState(params[0].(*object.Object))
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return boolToJava(st.outputShutdown)
+  st.mu.Lock()
+  defer st.mu.Unlock()
+  return boolToJava(st.outputShutdown)
 }
 
 func socketSetSoTimeout(params []any) any {
@@ -1037,9 +1043,9 @@ func socketSetSoTimeout(params []any) any {
 	defer st.mu.Unlock()
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	st.soTimeoutMs = int(timeout)
-	return nil
+  }
+  st.soTimeoutMs = int(timeout)
+  return nil
 }
 
 func socketGetSoTimeout(params []any) any {
@@ -1050,9 +1056,9 @@ func socketGetSoTimeout(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return int64(st.soTimeoutMs)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return int64(st.soTimeoutMs)
 }
 
 func socketSetTcpNoDelay(params []any) any {
@@ -1071,9 +1077,9 @@ func socketSetTcpNoDelay(params []any) any {
 	if tcpConn, ok := st.conn.(*net.TCPConn); ok && tcpConn != nil {
 		if err := tcpConn.SetNoDelay(on); err != nil {
 			return classifyNetError(err, excNames.SocketException)
-		}
-	}
-	return nil
+    }
+  }
+  return nil
 }
 
 func socketGetTcpNoDelay(params []any) any {
@@ -1084,9 +1090,9 @@ func socketGetTcpNoDelay(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return boolToJava(st.tcpNoDelay)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return boolToJava(st.tcpNoDelay)
 }
 
 func socketSetKeepAlive(params []any) any {
@@ -1105,9 +1111,9 @@ func socketSetKeepAlive(params []any) any {
 	if tcpConn, ok := st.conn.(*net.TCPConn); ok && tcpConn != nil {
 		if err := tcpConn.SetKeepAlive(on); err != nil {
 			return classifyNetError(err, excNames.SocketException)
-		}
-	}
-	return nil
+    }
+  }
+  return nil
 }
 
 func socketGetKeepAlive(params []any) any {
@@ -1118,9 +1124,9 @@ func socketGetKeepAlive(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return boolToJava(st.keepAlive)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return boolToJava(st.keepAlive)
 }
 
 func socketSetReuseAddress(params []any) any {
@@ -1133,9 +1139,9 @@ func socketSetReuseAddress(params []any) any {
 	defer st.mu.Unlock()
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	st.reuseAddress = onVal != 0
-	return nil
+  }
+  st.reuseAddress = onVal != 0
+  return nil
 }
 
 func socketGetReuseAddress(params []any) any {
@@ -1146,9 +1152,9 @@ func socketGetReuseAddress(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return boolToJava(st.reuseAddress)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return boolToJava(st.reuseAddress)
 }
 
 func socketSetOOBInline(params []any) any {
@@ -1161,9 +1167,9 @@ func socketSetOOBInline(params []any) any {
 	defer st.mu.Unlock()
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	st.oobInline = onVal != 0
-	return nil
+  }
+  st.oobInline = onVal != 0
+  return nil
 }
 
 func socketGetOOBInline(params []any) any {
@@ -1174,9 +1180,9 @@ func socketGetOOBInline(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return boolToJava(st.oobInline)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return boolToJava(st.oobInline)
 }
 
 func socketSetSoLinger(params []any) any {
@@ -1206,9 +1212,9 @@ func socketSetSoLinger(params []any) any {
 	if tcpConn, ok := st.conn.(*net.TCPConn); ok && tcpConn != nil {
 		if err := tcpConn.SetLinger(st.soLinger); err != nil {
 			return classifyNetError(err, excNames.SocketException)
-		}
-	}
-	return nil
+    }
+  }
+  return nil
 }
 
 func socketGetSoLinger(params []any) any {
@@ -1219,9 +1225,9 @@ func socketGetSoLinger(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return int64(st.soLinger)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return int64(st.soLinger)
 }
 
 func socketSetSendBufferSize(params []any) any {
@@ -1240,9 +1246,9 @@ func socketSetSendBufferSize(params []any) any {
 	}
 	st.sendBufSize = int(size)
 	if tcpConn, ok := st.conn.(*net.TCPConn); ok && tcpConn != nil {
-		_ = tcpConn.SetWriteBuffer(int(size))
-	}
-	return nil
+    _ = tcpConn.SetWriteBuffer(int(size))
+  }
+  return nil
 }
 
 func socketGetSendBufferSize(params []any) any {
@@ -1253,9 +1259,9 @@ func socketGetSendBufferSize(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return int64(st.sendBufSize)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return int64(st.sendBufSize)
 }
 
 func socketSetReceiveBufferSize(params []any) any {
@@ -1274,9 +1280,9 @@ func socketSetReceiveBufferSize(params []any) any {
 	}
 	st.recvBufSize = int(size)
 	if tcpConn, ok := st.conn.(*net.TCPConn); ok && tcpConn != nil {
-		_ = tcpConn.SetReadBuffer(int(size))
-	}
-	return nil
+    _ = tcpConn.SetReadBuffer(int(size))
+  }
+  return nil
 }
 
 func socketGetReceiveBufferSize(params []any) any {
@@ -1287,9 +1293,9 @@ func socketGetReceiveBufferSize(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return int64(st.recvBufSize)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return int64(st.recvBufSize)
 }
 
 func socketSetTrafficClass(params []any) any {
@@ -1305,9 +1311,9 @@ func socketSetTrafficClass(params []any) any {
 	defer st.mu.Unlock()
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	st.trafficClass = int(tc)
-	return nil
+  }
+  st.trafficClass = int(tc)
+  return nil
 }
 
 func socketGetTrafficClass(params []any) any {
@@ -1318,9 +1324,9 @@ func socketGetTrafficClass(params []any) any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
-	}
-	return int64(st.trafficClass)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is closed")
+  }
+  return int64(st.trafficClass)
 }
 
 func socketToString(params []any) any {
@@ -1332,9 +1338,9 @@ func socketToString(params []any) any {
 	defer st.mu.Unlock()
 	if st.connected && st.remoteAddr != nil {
 		addrStr := object.GoStringFromStringObject(inetAddressToString([]any{st.remoteAddr}).(*object.Object))
-		return object.StringObjectFromGoString(fmt.Sprintf("Socket[addr=%s,port=%d,localport=%d]", addrStr, st.remotePort, st.localPort))
-	}
-	return object.StringObjectFromGoString("Socket[unconnected]")
+    return object.StringObjectFromGoString(fmt.Sprintf("Socket[addr=%s,port=%d,localport=%d]", addrStr, st.remotePort, st.localPort))
+  }
+  return object.StringObjectFromGoString("Socket[unconnected]")
 }
 
 // =========================================================================
@@ -1351,9 +1357,9 @@ func getStreamSocketState(streamObj *object.Object) (*socketState, *object.Objec
 	}
 	var sockObj *object.Object
 	if fld, ok := streamObj.FieldTable["socket"]; ok {
-		sockObj, _ = fld.Fvalue.(*object.Object)
-	}
-	return st, sockObj
+    sockObj, _ = fld.Fvalue.(*object.Object)
+  }
+  return st, sockObj
 }
 
 func socketStreamClose(params []any) any {
@@ -1362,9 +1368,9 @@ func socketStreamClose(params []any) any {
 	}
 	_, sockObj := getStreamSocketState(params[0].(*object.Object))
 	if sockObj != nil {
-		return socketClose([]any{sockObj})
-	}
-	return nil
+    return socketClose([]any{sockObj})
+  }
+  return nil
 }
 
 func socketInputStreamReadByte(params []any) any {
@@ -1384,7 +1390,7 @@ func socketInputStreamReadByte(params []any) any {
 		st.mu.Unlock()
 		return int64(-1)
 	}
-	conn := st.conn
+  conn := st.conn
 	timeoutMs := st.soTimeoutMs
 	st.mu.Unlock()
 
@@ -1405,9 +1411,9 @@ func socketInputStreamReadByte(params []any) any {
 		return int64(-1)
 	}
 	if err != nil {
-		return classifyNetError(err, excNames.SocketException)
-	}
-	return int64(-1)
+    return classifyNetError(err, excNames.SocketException)
+  }
+  return int64(-1)
 }
 
 func socketInputStreamReadBytes(params []any) any {
@@ -1420,9 +1426,9 @@ func socketInputStreamReadBytes(params []any) any {
 	bufObj := params[1].(*object.Object)
 	javaBytes, ok := bufObj.FieldTable["value"].Fvalue.([]types.JavaByte)
 	if !ok {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "SocketInputStream.read: byte array lacks value field")
-	}
-	return socketInputStreamReadRange([]any{params[0], bufObj, int64(0), int64(len(javaBytes))})
+    return ghelpers.GetGErrBlk(excNames.NullPointerException, "SocketInputStream.read: byte array lacks value field")
+  }
+  return socketInputStreamReadRange([]any{params[0], bufObj, int64(0), int64(len(javaBytes))})
 }
 
 func socketInputStreamReadRange(params []any) any {
@@ -1460,7 +1466,7 @@ func socketInputStreamReadRange(params []any) any {
 		st.mu.Unlock()
 		return int64(0)
 	}
-	conn := st.conn
+  conn := st.conn
 	timeoutMs := st.soTimeoutMs
 	st.mu.Unlock()
 
@@ -1469,7 +1475,7 @@ func socketInputStreamReadRange(params []any) any {
 	}
 	if timeoutMs > 0 {
 		_ = conn.SetReadDeadline(time.Now().Add(time.Duration(timeoutMs) * time.Millisecond))
-	} else {
+  } else {
 		_ = conn.SetReadDeadline(time.Time{})
 	}
 
@@ -1485,9 +1491,9 @@ func socketInputStreamReadRange(params []any) any {
 		return int64(-1)
 	}
 	if err != nil {
-		return classifyNetError(err, excNames.SocketException)
-	}
-	return int64(-1)
+    return classifyNetError(err, excNames.SocketException)
+  }
+  return int64(-1)
 }
 
 func socketInputStreamAvailable(params []any) any {
@@ -1502,9 +1508,9 @@ func socketInputStreamAvailable(params []any) any {
 	closed := st.closed
 	st.mu.Unlock()
 	if closed {
-		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket closed")
-	}
-	return int64(0)
+    return ghelpers.GetGErrBlk(excNames.SocketException, "Socket closed")
+  }
+  return int64(0)
 }
 
 func socketInputStreamSkip(params []any) any {
@@ -1537,13 +1543,13 @@ func socketInputStreamSkip(params []any) any {
 		if r <= 0 {
 			break
 		}
-		skipped += r
-	}
-	return skipped
+    skipped += r
+  }
+  return skipped
 }
 
 func socketInputStreamReset([]any) any {
-	return ghelpers.GetGErrBlk(excNames.IOException, "mark/reset not supported")
+  return ghelpers.GetGErrBlk(excNames.IOException, "mark/reset not supported")
 }
 
 func socketOutputStreamWriteByte(params []any) any {
@@ -1563,7 +1569,7 @@ func socketOutputStreamWriteByte(params []any) any {
 	if st.outputShutdown {
 		st.mu.Unlock()
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket output is shutdown")
-	}
+  }
 	conn := st.conn
 	st.mu.Unlock()
 
@@ -1571,9 +1577,9 @@ func socketOutputStreamWriteByte(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.SocketException, "Socket is not connected")
 	}
 	if _, err := conn.Write([]byte{byte(b & 0xFF)}); err != nil {
-		return classifyNetError(err, excNames.SocketException)
-	}
-	return nil
+    return classifyNetError(err, excNames.SocketException)
+  }
+  return nil
 }
 
 func socketOutputStreamWriteBytes(params []any) any {
@@ -1586,9 +1592,9 @@ func socketOutputStreamWriteBytes(params []any) any {
 	bufObj := params[1].(*object.Object)
 	javaBytes, ok := bufObj.FieldTable["value"].Fvalue.([]types.JavaByte)
 	if !ok {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "SocketOutputStream.write: byte array lacks value field")
-	}
-	return socketOutputStreamWriteRange([]any{params[0], bufObj, int64(0), int64(len(javaBytes))})
+    return ghelpers.GetGErrBlk(excNames.NullPointerException, "SocketOutputStream.write: byte array lacks value field")
+  }
+  return socketOutputStreamWriteRange([]any{params[0], bufObj, int64(0), int64(len(javaBytes))})
 }
 
 func socketOutputStreamWriteRange(params []any) any {
@@ -1625,7 +1631,7 @@ func socketOutputStreamWriteRange(params []any) any {
 	if length == 0 {
 		st.mu.Unlock()
 		return nil
-	}
+  }
 	conn := st.conn
 	st.mu.Unlock()
 
@@ -1634,7 +1640,7 @@ func socketOutputStreamWriteRange(params []any) any {
 	}
 	goBytes := object.GoByteArrayFromJavaByteArray(javaBytes[off : off+length])
 	if _, err := conn.Write(goBytes); err != nil {
-		return classifyNetError(err, excNames.SocketException)
-	}
-	return nil
+    return classifyNetError(err, excNames.SocketException)
+  }
+  return nil
 }
