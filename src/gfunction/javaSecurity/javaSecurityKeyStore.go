@@ -15,7 +15,6 @@ import (
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/pem"
-	"encoding/utf16"
 	"fmt"
 	"io"
 	"jacobin/src/excNames"
@@ -27,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
 const (

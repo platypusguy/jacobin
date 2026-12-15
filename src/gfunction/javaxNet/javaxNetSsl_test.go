@@ -78,6 +78,7 @@ func generateCAAndServerCert(t *testing.T) (*x509.Certificate, tls.Certificate) 
 }
 
 func TestSSLSocketConnectTimeoutUsesHostnameAndRejectsUnresolvedAddress(t *testing.T) {
+	globals.InitGlobals("test")
 	socketClass := "javax/net/ssl/SSLSocket"
 	socket := object.MakeEmptyObjectWithClassName(&socketClass)
 	addressClass := "java/net/InetSocketAddress"
