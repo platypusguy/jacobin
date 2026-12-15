@@ -17,6 +17,7 @@ import (
 func loadAllJavaNet() {
 	globals.InitGlobals("test")
 	Load_Net_DatagramSocket()
+	Load_Net_Exceptions()
 	Load_Net_Http_HttpClient()
 	Load_Net_Http_HttpRequest()
 	Load_Net_InetAddress()

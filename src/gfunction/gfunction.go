@@ -58,6 +58,8 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaIo.Load_Io_ByteArrayInputStream()
 	javaIo.Load_Io_ByteArrayOutputStream()
 	javaIo.Load_Io_Console()
+	javaIo.Load_Io_DataInputStream()
+	javaIo.Load_Io_DataOutputStream()
 	javaIo.Load_Io_File()
 	javaIo.Load_Io_FileInputStream()
 	javaIo.Load_Io_FileOutputStream()
@@ -67,9 +69,11 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaIo.Load_Io_FilterOutputStream()
 	javaIo.Load_Io_InputStream()
 	javaIo.Load_Io_InputStreamReader()
+	javaIo.Load_Io_InterruptedIOException()
 	javaIo.Load_Io_OutputStream()
 	javaIo.Load_Io_OutputStreamWriter()
 	javaIo.Load_Io_PrintStream()
+	javaIo.Load_Io_PushbackInputStream()
 	javaIo.Load_Io_RandomAccessFile()
 
 	// java/lang/*
@@ -131,6 +135,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 
 	// java/net/*
 	javaNet.Load_Net_DatagramSocket()
+	javaNet.Load_Net_Exceptions()
 	javaNet.Load_Net_Http_HttpClient()
 	javaNet.Load_Net_Http_HttpRequest()
 	javaNet.Load_Net_InetAddress()

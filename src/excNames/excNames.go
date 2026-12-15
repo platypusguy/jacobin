@@ -245,6 +245,18 @@ const (
 
 	// Zip exceptions
 	ZipException
+
+	// IO exceptions
+	EOFException
+	InterruptedIOException
+
+	// Networking exceptions
+	SocketException
+	BindException
+	ConnectException
+	NoRouteToHostException
+	SocketTimeoutException
+	UnknownHostException
 )
 
 // -----------------------------------------------------------------------//
@@ -483,6 +495,18 @@ var JVMexceptionNamesJacobin = []string{
 
 	// Zip exceptions
 	"java.util.zip.ZipException",
+
+	// IO exceptions
+	"java.io.EOFException",
+	"java.io.InterruptedIOException",
+
+	// Networking exceptions
+	"java.net.SocketException",
+	"java.net.BindException",
+	"java.net.ConnectException",
+	"java.net.NoRouteToHostException",
+	"java.net.SocketTimeoutException",
+	"java.net.UnknownHostException",
 }
 
 // -----------------------------------------------------------------------//
@@ -720,4 +744,16 @@ var JVMexceptionNames = []string{
 
 	// Zip exceptions
 	"java.util.zip.ZipException",
+
+	// IO exceptions
+	"java.io.EOFException",
+	"java.io.InterruptedIOException",
+
+	// Networking exceptions
+	"java.net.SocketException",
+	"java.net.BindException",
+	"java.net.ConnectException",
+	"java.net.NoRouteToHostException",
+	"java.net.SocketTimeoutException",
+	"java.net.UnknownHostException",
 }
