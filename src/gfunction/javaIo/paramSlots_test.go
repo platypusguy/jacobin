@@ -23,6 +23,8 @@ func loadAllGFunctions() {
 	Load_Io_ByteArrayInputStream()
 	Load_Io_ByteArrayOutputStream()
 	Load_Io_Console()
+	Load_Io_DataInputStream()
+	Load_Io_DataOutputStream()
 	Load_Io_File()
 	Load_Io_FileInputStream()
 	Load_Io_FileOutputStream()
@@ -32,9 +34,11 @@ func loadAllGFunctions() {
 	Load_Io_FilterOutputStream()
 	Load_Io_InputStream()
 	Load_Io_InputStreamReader()
+	Load_Io_InterruptedIOException()
 	Load_Io_OutputStream()
 	Load_Io_OutputStreamWriter()
 	Load_Io_PrintStream()
+	Load_Io_PushbackInputStream()
 	Load_Io_RandomAccessFile()
 }
 

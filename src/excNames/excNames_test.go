@@ -25,6 +25,14 @@ func TestExceptionTableAlignment(t *testing.T) {
 	details(t, UTFDataFormatException, "java.io.UTFDataFormatException")
 	details(t, NoSuchAlgorithmException, "java.security.NoSuchAlgorithmException")
 	details(t, ZipException, "java.util.zip.ZipException")
+	details(t, EOFException, "java.io.EOFException")
+	details(t, InterruptedIOException, "java.io.InterruptedIOException")
+	details(t, SocketException, "java.net.SocketException")
+	details(t, BindException, "java.net.BindException")
+	details(t, ConnectException, "java.net.ConnectException")
+	details(t, NoRouteToHostException, "java.net.NoRouteToHostException")
+	details(t, SocketTimeoutException, "java.net.SocketTimeoutException")
+	details(t, UnknownHostException, "java.net.UnknownHostException")
 }
 
 // Make sure that the enum for the exception correctly matches the string. Exceptions tested here
@@ -42,6 +50,14 @@ func TestJacobinExceptionTableAlignment(t *testing.T) {
 	detailsJacobin(t, VirtualMachineError, "java.lang.VirtualMachineError")
 	detailsJacobin(t, VMStartException, "org.jacobin.connect.VMStartException")
 	detailsJacobin(t, ZipException, "java.util.zip.ZipException")
+	detailsJacobin(t, EOFException, "java.io.EOFException")
+	detailsJacobin(t, InterruptedIOException, "java.io.InterruptedIOException")
+	detailsJacobin(t, SocketException, "java.net.SocketException")
+	detailsJacobin(t, BindException, "java.net.BindException")
+	detailsJacobin(t, ConnectException, "java.net.ConnectException")
+	detailsJacobin(t, NoRouteToHostException, "java.net.NoRouteToHostException")
+	detailsJacobin(t, SocketTimeoutException, "java.net.SocketTimeoutException")
+	detailsJacobin(t, UnknownHostException, "java.net.UnknownHostException")
 }
 
 // utility function for previous unit test

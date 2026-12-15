@@ -10,9 +10,6 @@ import (
 	"jacobin/src/gfunction/ghelpers"
 )
 
-// Load_Net_SocketAddress registers trap entries for java.net.SocketAddress.
-// None of this class is currently implemented, so every method routes to
-// TrapFunction.
 func Load_Net_SocketAddress() {
 
 	ghelpers.MethodSignatures["java/net/SocketAddress.<clinit>()V"] =
@@ -24,6 +21,6 @@ func Load_Net_SocketAddress() {
 	ghelpers.MethodSignatures["java/net/SocketAddress.<init>()V"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  ghelpers.JustReturn,
 		}
 }
