@@ -8,6 +8,7 @@ package javaNet
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
@@ -551,5 +552,88 @@ func TestHttpClientSendAndSendAsyncEndToEnd(t *testing.T) {
 	httpClientClose([]any{clientObj})
 	if gerr, ok := httpClientSend([]any{clientObj, reqObj, strHandler}).(*ghelpers.GErrBlk); !ok || gerr.ExceptionType != excNames.IOException {
 		t.Fatalf("expected IOException for closed client, got %v", gerr)
+	}
+}
+
+func TestHttpClientSendPopulatesSSLSessionForHTTPS(t *testing.T) {
+	globals.InitGlobals("test")
+
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("secure-ok"))
+	}))
+	defer tlsSrv.Close()
+
+	// Verify plain HTTP leaves sslSession empty
+	plainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("plain-ok"))
+	}))
+	defer plainSrv.Close()
+
+	savedHook := SSLSessionFromTLSStateFunc
+	defer func() { SSLSessionFromTLSStateFunc = savedHook }()
+
+	var capturedCS *tls.ConnectionState
+	var capturedHost string
+	var capturedPort int
+	sentinelCls := "javax/net/ssl/SSLSession"
+	sentinelSession := object.MakeEmptyObjectWithClassName(&sentinelCls)
+	SSLSessionFromTLSStateFunc = func(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object {
+		capturedCS = cs
+		capturedHost = peerHost
+		capturedPort = peerPort
+		return sentinelSession
+	}
+
+	// Build HttpClient trusting the test TLS server's certificate
+	pool := x509.NewCertPool()
+	pool.AddCert(tlsSrv.Certificate())
+	sslCtxCls := "javax/net/ssl/SSLContext"
+	sslCtxObj := object.MakeEmptyObjectWithClassName(&sslCtxCls)
+	sslCtxObj.FieldTable[sslContextStateFieldName] = object.Field{
+		Ftype:  types.Ref,
+		Fvalue: &fakeTLSProvider{cfg: &tls.Config{RootCAs: pool}},
+	}
+
+	builder := httpClientNewBuilder(nil).(*object.Object)
+	httpClientBuilderSslContext([]any{builder, sslCtxObj})
+	clientObj := httpClientBuilderBuild([]any{builder}).(*object.Object)
+	defer httpClientClose([]any{clientObj})
+
+	strHandler := httpBodyHandlersOfString(nil).(*object.Object)
+
+	// 1. HTTPS request populates Optional<SSLSession>
+	httpsURI := makeTestURI(t, tlsSrv.URL+"/hello")
+	httpsReqBuilder := httpRequestNewBuilderURI([]any{httpsURI}).(*object.Object)
+	httpsReq := httpRequestBuilderBuild([]any{httpsReqBuilder}).(*object.Object)
+
+	httpsResp := httpClientSend([]any{clientObj, httpsReq, strHandler}).(*object.Object)
+	if sc := httpResponseStatusCode([]any{httpsResp}); sc != int64(200) {
+		t.Fatalf("expected HTTPS status 200, got %v", sc)
+	}
+	optSSL := httpResponseSslSession([]any{httpsResp}).(*object.Object)
+	if valFld, ok := optSSL.FieldTable["value"]; !ok || valFld.Fvalue != sentinelSession {
+		t.Fatalf("expected present Optional<SSLSession> with sentinel session, got %#v", optSSL.FieldTable)
+	}
+	if capturedCS == nil || len(capturedCS.PeerCertificates) == 0 {
+		t.Fatalf("expected non-nil tls.ConnectionState with peer certificates, got %#v", capturedCS)
+	}
+	if capturedHost != "127.0.0.1" {
+		t.Fatalf("expected peerHost 127.0.0.1, got %q", capturedHost)
+	}
+	if capturedPort <= 0 {
+		t.Fatalf("expected positive peerPort, got %d", capturedPort)
+	}
+
+	// 2. Plain HTTP request returns empty Optional<SSLSession>
+	plainURI := makeTestURI(t, plainSrv.URL+"/hello")
+	plainReqBuilder := httpRequestNewBuilderURI([]any{plainURI}).(*object.Object)
+	plainReq := httpRequestBuilderBuild([]any{plainReqBuilder}).(*object.Object)
+
+	plainResp := httpClientSend([]any{clientObj, plainReq, strHandler}).(*object.Object)
+	plainOptSSL := httpResponseSslSession([]any{plainResp}).(*object.Object)
+	if _, ok := plainOptSSL.FieldTable["value"]; ok {
+		t.Fatalf("expected empty Optional<SSLSession> for plain HTTP, got %#v", plainOptSSL.FieldTable)
 	}
 }

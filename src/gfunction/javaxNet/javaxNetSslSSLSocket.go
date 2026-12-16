@@ -70,6 +70,42 @@ func newInvalidSSLSessionState(host string, port int) *sslSessionState {
 	}
 }
 
+func init() {
+	javaNet.SSLSessionFromTLSStateFunc = NewSSLSessionObjectFromConnectionState
+}
+
+// NewSSLSessionObjectFromConnectionState constructs a valid javax/net/ssl/SSLSession
+// object from a completed Go *tls.ConnectionState.
+func NewSSLSessionObjectFromConnectionState(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object {
+	if cs == nil {
+		return nil
+	}
+	sessID := make([]byte, 32)
+	_, _ = rand.Read(sessID)
+	now := time.Now().UnixMilli()
+	peerCerts := make([]*x509.Certificate, len(cs.PeerCertificates))
+	copy(peerCerts, cs.PeerCertificates)
+	var localCopy []*x509.Certificate
+	if len(localCerts) > 0 {
+		localCopy = make([]*x509.Certificate, len(localCerts))
+		copy(localCopy, localCerts)
+	}
+	sessState := &sslSessionState{
+		id:               sessID,
+		cipherSuite:      tls.CipherSuiteName(cs.CipherSuite),
+		protocol:         tlsVersionToJavaProtocol(cs.Version),
+		peerHost:         peerHost,
+		peerPort:         peerPort,
+		peerCerts:        peerCerts,
+		localCerts:       localCopy,
+		creationTime:     now,
+		lastAccessedTime: now,
+		valid:            true,
+		values:           make(map[string]any),
+	}
+	return newSSLSessionObjectFromState(sessState)
+}
+
 func newSSLSessionObjectFromState(st *sslSessionState) *object.Object {
 	className := sslSessionClassName
 	obj := object.MakeEmptyObjectWithClassName(&className)
@@ -128,6 +164,8 @@ func newSSLSocketState(cfg *tls.Config) *sslSocketState {
 // Load_Javax_Net_Ssl_SSLSocket registers javax/net/ssl/SSLSocket,
 // javax/net/ssl/SSLSession, and SSL socket streams.
 func Load_Javax_Net_Ssl_SSLSocket() {
+	javaNet.SSLSessionFromTLSStateFunc = NewSSLSessionObjectFromConnectionState
+
 	// ---- javax/net/ssl/SSLSocket ----
 	ghelpers.MethodSignatures["javax/net/ssl/SSLSocket.<clinit>()V"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}

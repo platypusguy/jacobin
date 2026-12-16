@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"jacobin/src/excNames"
@@ -20,6 +21,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -37,6 +39,11 @@ const (
 type tlsConfigProvider interface {
 	CloneTLSConfig() (*tls.Config, bool)
 }
+
+// SSLSessionFromTLSStateFunc constructs a javax/net/ssl/SSLSession object
+// from a completed Go *tls.ConnectionState. Registered by javaxNet to avoid
+// a circular import between javaNet and javaxNet.
+var SSLSessionFromTLSStateFunc func(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object
 
 type httpClientBuilderState struct {
 	mu                sync.Mutex
@@ -1423,11 +1430,39 @@ func executeHttpSend(
 		}
 	}
 
+	var sslSessionObj *object.Object
+	if resp.TLS != nil && SSLSessionFromTLSStateFunc != nil {
+		peerHost := resp.TLS.ServerName
+		peerPort := -1
+		if resp.Request != nil && resp.Request.URL != nil {
+			if h := resp.Request.URL.Hostname(); h != "" {
+				peerHost = h
+			}
+			if pStr := resp.Request.URL.Port(); pStr != "" {
+				if p, pErr := strconv.Atoi(pStr); pErr == nil {
+					peerPort = p
+				}
+			} else if resp.Request.URL.Scheme == "https" {
+				peerPort = 443
+			}
+		}
+		var localCerts []*x509.Certificate
+		if baseTransport != nil && baseTransport.TLSClientConfig != nil && len(baseTransport.TLSClientConfig.Certificates) > 0 {
+			for _, raw := range baseTransport.TLSClientConfig.Certificates[0].Certificate {
+				if c, cErr := x509.ParseCertificate(raw); cErr == nil {
+					localCerts = append(localCerts, c)
+				}
+			}
+		}
+		sslSessionObj = SSLSessionFromTLSStateFunc(resp.TLS, peerHost, peerPort, localCerts)
+	}
+
 	respObj := makeHttpResponseObject(&httpResponseState{
 		statusCode: int32(resp.StatusCode),
 		request:    reqObj,
 		headers:    makeHttpHeadersObject(headerEntriesFromHTTPHeader(resp.Header)),
 		body:       bodyVal,
+		sslSession: sslSessionObj,
 		uri:        respURI,
 		version:    respVersion,
 	})
