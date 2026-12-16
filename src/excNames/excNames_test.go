@@ -13,6 +13,7 @@ import (
 // Make sure that the enum for the exception correctly matches the string. Exceptions tested here
 // are spaced more or less evenly through the list of exceptions
 func TestExceptionTableAlignment(t *testing.T) {
+	details(t, CancellationException, "java.util.concurrent.CancellationException")
 	details(t, IllegalArgumentException, "java.lang.IllegalArgumentException")
 	details(t, NoSuchDynamicMethodException, "jdk.dynalink.NoSuchDynamicMethodException")
 	details(t, WrongMethodTypeException, "java.lang.invoke.WrongMethodTypeException")
@@ -50,6 +51,7 @@ func TestExceptionTableAlignment(t *testing.T) {
 // are spaced more or less evenly through the list of exceptions. This tests the Jacobin-specific
 // exceptions. The test is similar to the one above, but it uses the Jacobin-default exception names
 func TestJacobinExceptionTableAlignment(t *testing.T) {
+	detailsJacobin(t, CancellationException, "java.util.concurrent.CancellationException")
 	detailsJacobin(t, IllegalArgumentException, "java.lang.IllegalArgumentException")
 	detailsJacobin(t, NoSuchDynamicMethodException, "jdk.dynalink.NoSuchDynamicMethodException")
 	detailsJacobin(t, WrongMethodTypeException, "java.lang.invoke.WrongMethodTypeException")

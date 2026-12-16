@@ -25,6 +25,7 @@ const (
 	AtomicMoveNotSupportedException
 	BufferOverflowException
 	BufferUnderflowException
+	CancellationException
 	CannotRedoException
 	CannotUndoException
 	CatalogException
@@ -288,6 +289,7 @@ var JVMexceptionNamesJacobin = []string{
 	"java.nio.file.AtomicMoveNotSupportedException",          // VERIFIED
 	"java.nio.BufferOverflowException",                       // VERIFIED
 	"java.nio.BufferUnderflowException",                      // VERIFIED
+	"java.util.concurrent.CancellationException",             // VERIFIED
 	"javax.swing.undo.CannotRedoException",                   // VERIFIED
 	"javax.swing.undo.CannotUndoException",                   // VERIFIED
 	"javax.xml.catalog.CatalogException",                     // VERIFIED
@@ -550,6 +552,7 @@ var JVMexceptionNames = []string{
 	"java.nio.file.AtomicMoveNotSupportedException",          // VERIFIED
 	"java.nio.BufferOverflowException",                       // VERIFIED
 	"java.nio.BufferUnderflowException",                      // VERIFIED
+	"java.util.concurrent.CancellationException",             // VERIFIED
 	"javax.swing.undo.CannotRedoException",                   // VERIFIED
 	"javax.swing.undo.CannotUndoException",                   // VERIFIED
 	"javax.xml.catalog.CatalogException",                     // VERIFIED
