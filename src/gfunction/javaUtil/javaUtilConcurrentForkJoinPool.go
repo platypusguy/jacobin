@@ -285,6 +285,7 @@ func createWorkerThreadAndFrameStack(poolID, workerNum int64) (*object.Object, i
 
 func (p *forkJoinPoolState) runWorker(workerNum int64) {
 	thObj, tid, fs := createWorkerThreadAndFrameStack(p.poolID, workerNum)
+	exitedIdle := false
 
 	registerThreadPool(tid, p)
 	defer func() {
@@ -293,7 +294,9 @@ func (p *forkJoinPoolState) runWorker(workerNum int64) {
 			_, _ = javaLang.SetThreadState(thObj, javaLang.TERMINATED)
 		}
 		p.mu.Lock()
-		p.poolSize--
+		if !exitedIdle {
+			p.poolSize--
+		}
 		if p.shutdown && p.poolSize == 0 && len(p.queue) == 0 {
 			p.terminated = true
 		}
@@ -315,6 +318,9 @@ func (p *forkJoinPoolState) runWorker(workerNum int64) {
 				p.cond.Wait()
 				idleTimer.Stop()
 				if len(p.queue) == 0 && !p.shutdown && time.Since(startWait) >= 1800*time.Millisecond {
+					p.poolSize--
+					exitedIdle = true
+					p.cond.Broadcast()
 					p.mu.Unlock()
 					return
 				}
