@@ -746,6 +746,18 @@ func encodePKCS12(entries map[string]*keyStoreEntry, password string, hasPasswor
 	}
 	sort.Strings(aliases)
 
+	keyCount, certCount := 0, 0
+	for _, a := range aliases {
+		if entries[a].isKey {
+			keyCount++
+		} else if entries[a].cert != nil {
+			certCount++
+		}
+	}
+	if keyCount > 1 || (keyCount == 1 && certCount > 0) {
+		return nil, fmt.Errorf("PKCS12 store supports either a single key entry or trusted certificates only (keys=%d, certs=%d)", keyCount, certCount)
+	}
+
 	for _, alias := range aliases {
 		entry := entries[alias]
 		if entry.isKey {

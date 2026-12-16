@@ -73,7 +73,6 @@ func TestKeyStoreCacertsFormats(t *testing.T) {
 	if gerr := loadKeyStoreFromBytes(&keyStoreState{}, protected, "wrong", true); gerr == nil {
 		t.Error("PKCS12 with wrong password: expected an error")
 	}
-
 	// Verify KeyStore.getInstance(File, char[]) detects both JKS and PKCS12 formats.
 	dir := t.TempDir()
 	for name, tc := range map[string]struct {
@@ -201,5 +200,103 @@ func TestKeyStorePKCS12KeyEntryAndTrustStoreRoundTrip(t *testing.T) {
 	gotCerts, err := GetKeyStoreCertificates(tsLoaded)
 	if err != nil || len(gotCerts) != 1 {
 		t.Fatalf("GetKeyStoreCertificates failed: len=%d err=%v", len(gotCerts), err)
+	}
+}
+
+func TestKeyStorePKCS12StoreRejectsUnsupportedCombinations(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Security_Provider()
+	Load_Security_Cert_Certificate()
+	Load_Security_Cert_X509Certificate()
+	Load_Security_KeyStore()
+
+	now := time.Now()
+	caCert1, _ := generateTestCertPair(t, now.Add(-time.Hour), now.Add(24*time.Hour), true)
+	caCert2, _ := generateTestCertPair(t, now.Add(-time.Hour), now.Add(24*time.Hour), true)
+	srvCert1, srvPriv1 := generateTestCertPair(t, now.Add(-time.Hour), now.Add(24*time.Hour), false)
+	srvCert2, srvPriv2 := generateTestCertPair(t, now.Add(-time.Hour), now.Add(24*time.Hour), false)
+
+	caCertObj1 := NewX509CertificateObject(caCert1)
+	caCertObj2 := NewX509CertificateObject(caCert2)
+	srvCertObj1 := NewX509CertificateObject(srvCert1)
+	srvCertObj2 := NewX509CertificateObject(srvCert2)
+	srvPrivObj1, err := PrivateKeyObjectFromGoKey(srvPriv1)
+	if err != nil {
+		t.Fatalf("PrivateKeyObjectFromGoKey(1) failed: %v", err)
+	}
+	srvPrivObj2, err := PrivateKeyObjectFromGoKey(srvPriv2)
+	if err != nil {
+		t.Fatalf("PrivateKeyObjectFromGoKey(2) failed: %v", err)
+	}
+	chain1 := object.MakePrimitiveObject("[Ljava/security/cert/Certificate;", types.RefArray, []*object.Object{srvCertObj1, caCertObj1})
+	chain2 := object.MakePrimitiveObject("[Ljava/security/cert/Certificate;", types.RefArray, []*object.Object{srvCertObj2, caCertObj1})
+
+	// 1. Multiple key entries must fail with IOException rather than silently dropping entries.
+	ksMultiKey := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	if res := keyStoreLoad([]any{ksMultiKey, object.Null, object.Null}); res != nil {
+		t.Fatalf("load(null, null) failed: %v", res)
+	}
+	if res := keyStoreSetKeyEntry([]any{ksMultiKey, object.StringObjectFromGoString("a"), srvPrivObj1, makeJavaCharArray("changeit"), chain1}); res != nil {
+		t.Fatalf("setKeyEntry(a) failed: %v", res)
+	}
+	if res := keyStoreSetKeyEntry([]any{ksMultiKey, object.StringObjectFromGoString("b"), srvPrivObj2, makeJavaCharArray("changeit"), chain2}); res != nil {
+		t.Fatalf("setKeyEntry(b) failed: %v", res)
+	}
+	baosMulti := makeByteArrayOutputStream()
+	if res := keyStoreStore([]any{ksMultiKey, baosMulti, makeJavaCharArray("changeit")}); res == nil {
+		t.Fatalf("expected IOException when storing PKCS12 keystore with 2 key entries")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IOException {
+		t.Fatalf("expected IOException, got %v", res)
+	}
+	if count := baosMulti.FieldTable["count"].Fvalue.(int64); count != 0 {
+		t.Fatalf("expected 0 bytes written on failed store, got %d", count)
+	}
+
+	// 2. Single key entry mixed with a trusted certificate entry must fail with IOException.
+	ksMixed := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	if res := keyStoreLoad([]any{ksMixed, object.Null, object.Null}); res != nil {
+		t.Fatalf("load(null, null) failed: %v", res)
+	}
+	if res := keyStoreSetKeyEntry([]any{ksMixed, object.StringObjectFromGoString("a"), srvPrivObj1, makeJavaCharArray("changeit"), chain1}); res != nil {
+		t.Fatalf("setKeyEntry(a) failed: %v", res)
+	}
+	if res := keyStoreSetCertificateEntry([]any{ksMixed, object.StringObjectFromGoString("ca"), caCertObj1}); res != nil {
+		t.Fatalf("setCertificateEntry(ca) failed: %v", res)
+	}
+	baosMixed := makeByteArrayOutputStream()
+	if res := keyStoreStore([]any{ksMixed, baosMixed, makeJavaCharArray("changeit")}); res == nil {
+		t.Fatalf("expected IOException when storing PKCS12 keystore with mixed key and cert entries")
+	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IOException {
+		t.Fatalf("expected IOException, got %v", res)
+	}
+	if count := baosMixed.FieldTable["count"].Fvalue.(int64); count != 0 {
+		t.Fatalf("expected 0 bytes written on failed store, got %d", count)
+	}
+
+	// 3. Multiple trusted certificates without key entries should still succeed and round-trip.
+	tsMultiCert := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	if res := keyStoreLoad([]any{tsMultiCert, object.Null, object.Null}); res != nil {
+		t.Fatalf("load(null, null) failed: %v", res)
+	}
+	if res := keyStoreSetCertificateEntry([]any{tsMultiCert, object.StringObjectFromGoString("ca-1"), caCertObj1}); res != nil {
+		t.Fatalf("setCertificateEntry(ca-1) failed: %v", res)
+	}
+	if res := keyStoreSetCertificateEntry([]any{tsMultiCert, object.StringObjectFromGoString("ca-2"), caCertObj2}); res != nil {
+		t.Fatalf("setCertificateEntry(ca-2) failed: %v", res)
+	}
+	baosCerts := makeByteArrayOutputStream()
+	if res := keyStoreStore([]any{tsMultiCert, baosCerts, makeJavaCharArray("changeit")}); res != nil {
+		t.Fatalf("expected multi-cert PKCS12 truststore store to succeed, got %v", res)
+	}
+	certCount := baosCerts.FieldTable["count"].Fvalue.(int64)
+	certBytes := object.GoByteArrayFromJavaByteArray(baosCerts.FieldTable["buf"].Fvalue.([]types.JavaByte)[:certCount])
+
+	tsLoaded := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	if res := keyStoreLoad([]any{tsLoaded, makeByteArrayInputStream(certBytes), makeJavaCharArray("changeit")}); res != nil {
+		t.Fatalf("load multi-cert PKCS12 truststore failed: %v", res)
+	}
+	gotCerts, err := GetKeyStoreCertificates(tsLoaded)
+	if err != nil || len(gotCerts) != 2 {
+		t.Fatalf("expected 2 certs from reloaded PKCS12 truststore, got len=%d err=%v", len(gotCerts), err)
 	}
 }
