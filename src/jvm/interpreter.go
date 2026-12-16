@@ -305,9 +305,13 @@ var DispatchTable = [256]BytecodeFunc{
 	invalidBytecode,   // 0xFF
 }
 
+func init() {
+	initializeDispatchTable()
+}
+
 // initializeDispatchTable initializes a few bytecodes that call interpret(). If they were
 // initialized to their respective functions directly in the table above, golang gives a
-// circularity error, By initializing those bytecodes with their methods here, the circularity
+// circularity error. By initializing those bytecodes via init(), the circularity
 // issue goes away. Golang can't tell in the original setup that circularity will never occur.
 func initializeDispatchTable() {
 	DispatchTable[opcodes.GETSTATIC] = doGetStatic
@@ -332,11 +336,6 @@ const ( // result values from bytecode interpretation
 // RunJavaThread() loop goes to the top of the frame stack and calls
 // interpret() on the frame found there, if any.
 func interpret(fs *list.List) {
-	// UNUSED: const maxBytecode = byte(len(DispatchTable) - 1)
-	if DispatchTable[opcodes.NEW] == nil { // test whether the table is fully initialized
-		initializeDispatchTable()
-	}
-
 	fr := fs.Front().Value.(*frames.Frame)
 	if fr.FrameStack == nil { // make sure we can reference the frame stack
 		fr.FrameStack = fs
