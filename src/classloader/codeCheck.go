@@ -23,6 +23,13 @@ import (
 // The instructions are checked via a function lookup table that calls the verifier
 // function. That function returns either an error code or the number of bytes to skip
 // to reach the next bytecode. If an error occurs, a ClassFormatException is thrown.
+//
+// This is also the place where bytecodes are optimized. At present, we have some
+// simple bytecode fusion, where a common sequence of instructions are reduced to a
+// single bytecode instruction.
+//
+// Bytecodes 0xD0-EF are reserved for use in bytecode acceleration in the interpreter.
+// Bytecodes 0xF0-FD are reserved for use in bytecode fusion.
 
 var BytecodeNames = [207]string{
 	"NOP",             // 0x00
@@ -228,10 +235,10 @@ var BytecodeNames = [207]string{
 	"GOTO_W",          // 0xC8
 	"JSR_W",           // 0xC9
 	"BREAKPOINT",      // 0xCA
-	"XIADD",           // OxEO Remaining entries are Jacobin-specific instructions generated for optimized operations
-	"XISUB",           // OxE1
-	"XIMUL",           // OxE2
-	"XIDIV",           // OxE3
+	"XIADD",           // OxFO Jacobin-specific instructions generated for bytecode fusion
+	"XISUB",           // OxF1
+	"XIMUL",           // OxF2
+	"XIDIV",           // OxF3
 }
 
 type methData struct {
@@ -895,60 +902,60 @@ func checkIadd(meth *methData) int {
 			case byte(26): // ILOAD_0
 				switch prev1inst {
 				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x00 // locals[0] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(27): // ILOAD_1
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x01 // locals[1] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(28): // ILOAD_2
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x02 // locals[2] +
 					meth.Code[meth.PC] = 0x03   // locals[3]
 				}
 			case byte(29): // ILOAD_3
 				switch prev1inst {
 				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x00   // locals[0]
 				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x01   // locals[1]
 				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xE0 // XIADD instruction
+					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
 					meth.Code[meth.PC-1] = 0x03 // locals[3] +
 					meth.Code[meth.PC] = 0x02   // locals[2]
 				}
