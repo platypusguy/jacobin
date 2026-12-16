@@ -8,7 +8,7 @@ module jacobin
 // go 1.24.0 // as of 2025-02-27 (v. 0.7.0)   per JACOBIN-636
 // go 1.25   // as of 2026-02-05 (v. 0.8.113) per JACOBIN-867
 // go 1.26.1 // as of 2026-03-10 (v. 0.9.0)   per JACOBIN-863
-go 1.27.1    // as of 2026-09-30 (v. 0.9.1)   per JACOBIN-979
+go 1.27.1 // as of 2026-09-30 (v. 0.9.1)   per JACOBIN-979
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0
@@ -20,6 +20,7 @@ require (
 
 require (
 	golang.org/x/sys v0.40.0 // indirect
+	software.sslmate.com/src/go-pkcs12 v0.8.0 // indirect
 )
 
 tool golang.org/x/tools/cmd/deadcode
