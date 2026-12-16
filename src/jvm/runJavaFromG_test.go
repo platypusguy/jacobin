@@ -59,7 +59,6 @@ func TestRunJavaFromG_Success_4Args(t *testing.T) {
 	})
 
 	args := []any{int64(1), int64(2), int64(3), int64(4)}
-	initializeDispatchTable()
 	RunJavaFromG(fs, clName, methName, methType, args...)
 
 	if fs.Len() != 1 {
@@ -106,9 +105,6 @@ func TestRunJavaFromG_Success_5Args(t *testing.T) {
 
 	// RunJavaFromG expects at least 4 arguments
 	args := []any{int64(10), int64(20), int64(30), int64(40), int64(50)}
-
-	// We need to initialize the dispatch table for interpret to work
-	initializeDispatchTable()
 
 	// This should run and complete because of the RETURN instruction
 	RunJavaFromG(fs, clName, methName, methType, args...)

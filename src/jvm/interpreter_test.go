@@ -45,3 +45,11 @@ func TestEmptyCodeSegment(t *testing.T) {
 		t.Errorf("TestEmptyCodeSegment: did not get expected error message, got: %s", errMsg)
 	}
 }
+
+func TestDispatchTableInitialized(t *testing.T) {
+	for opcode, fn := range DispatchTable {
+		if fn == nil {
+			t.Errorf("DispatchTable[0x%02X] is nil; expected all entries initialized via init()", opcode)
+		}
+	}
+}
