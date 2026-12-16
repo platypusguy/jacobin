@@ -27,6 +27,7 @@ func TestNetExceptions_Init(t *testing.T) {
 		"java/net/BindException",
 		"java/net/NoRouteToHostException",
 		"java/net/SocketTimeoutException",
+		"java/net/MalformedURLException",
 		"java/net/SocketException",
 	}
 
@@ -77,5 +78,35 @@ func TestNetExceptions_Init(t *testing.T) {
 	}
 	if ex.FieldTable["cause"].Fvalue != cause {
 		t.Errorf("expected cause to match")
+	}
+
+	// Test URISyntaxException
+	useCls := "java/net/URISyntaxException"
+	use := object.MakeEmptyObjectWithClassName(&useCls)
+	if res := uriSyntaxExceptionInit3([]any{use, object.StringObjectFromGoString("bad uri"), object.StringObjectFromGoString("Illegal character"), int64(3)}); res != nil {
+		t.Fatalf("URISyntaxException(String, String, int) failed: %v", res)
+	}
+	if got := object.GoStringFromStringObject(uriSyntaxExceptionGetInput([]any{use}).(*object.Object)); got != "bad uri" {
+		t.Errorf("getInput() = %q", got)
+	}
+	if got := object.GoStringFromStringObject(uriSyntaxExceptionGetReason([]any{use}).(*object.Object)); got != "Illegal character" {
+		t.Errorf("getReason() = %q", got)
+	}
+	if got := uriSyntaxExceptionGetIndex([]any{use}).(int64); got != 3 {
+		t.Errorf("getIndex() = %d, want 3", got)
+	}
+	if got := object.GoStringFromStringObject(uriSyntaxExceptionGetMessage([]any{use}).(*object.Object)); got != "Illegal character at index 3: bad uri" {
+		t.Errorf("getMessage() = %q", got)
+	}
+
+	use2 := object.MakeEmptyObjectWithClassName(&useCls)
+	if res := uriSyntaxExceptionInit2([]any{use2, object.StringObjectFromGoString("bad"), object.StringObjectFromGoString("Reason")}); res != nil {
+		t.Fatalf("URISyntaxException(String, String) failed: %v", res)
+	}
+	if got := uriSyntaxExceptionGetIndex([]any{use2}).(int64); got != -1 {
+		t.Errorf("getIndex() = %d, want -1", got)
+	}
+	if got := object.GoStringFromStringObject(uriSyntaxExceptionGetMessage([]any{use2}).(*object.Object)); got != "Reason: bad" {
+		t.Errorf("getMessage() = %q", got)
 	}
 }

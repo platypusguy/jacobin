@@ -6,18 +6,108 @@
 
 package javaNio
 
-import "jacobin/src/gfunction/ghelpers"
+import (
+	"fmt"
+	"jacobin/src/excNames"
+	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/object"
+	"jacobin/src/statics"
+	"jacobin/src/types"
+	"strings"
+	"sync"
+)
 
-// This file contains trap entries for java.nio.charset.Charset. None of these
-// methods are implemented in Jacobin; every entry routes to ghelpers.TrapFunction
-// (or ghelpers.TrapClass for <clinit>) so that a call to any of them results in
-// a clear "unimplemented" trap rather than a missing-method error.
+const (
+	charsetClassName          = "java/nio/charset/Charset"
+	standardCharsetsClassName = "java/nio/charset/StandardCharsets"
+)
+
+var (
+	standardCharsetsMu     sync.Mutex
+	standardCharsetsInited bool
+	standardCharsetMap     map[string]*object.Object
+)
+
+// canonicalCharsetName maps common charset names and aliases to canonical JDK names.
+func canonicalCharsetName(name string) (string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "UTF-8", "UTF8", "UNICODE-1-1-UTF-8":
+		return "UTF-8", true
+	case "US-ASCII", "ASCII", "ANSI_X3.4-1968", "ISO646-US", "UTF-7-ASCII", "CP367", "IBM367", "US":
+		return "US-ASCII", true
+	case "ISO-8859-1", "ISO8859-1", "ISO8859_1", "ISO_8859-1", "ISO_8859_1", "LATIN1", "L1", "8859_1", "CP819", "IBM819":
+		return "ISO-8859-1", true
+	case "UTF-16BE", "UTF16BE", "UTF_16BE", "UNICODEBIGUNMARKED":
+		return "UTF-16BE", true
+	case "UTF-16LE", "UTF16LE", "UTF_16LE", "UNICODELITTLEUNMARKED":
+		return "UTF-16LE", true
+	case "UTF-16", "UTF16", "UTF_16", "UNICODE":
+		return "UTF-16", true
+	default:
+		return "", false
+	}
+}
+
+func makeCharsetObject(canonicalName string) *object.Object {
+	cls := charsetClassName
+	obj := object.MakeEmptyObjectWithClassName(&cls)
+	obj.FieldTable["name"] = object.Field{
+		Ftype:  types.StringClassRef,
+		Fvalue: object.StringObjectFromGoString(canonicalName),
+	}
+	return obj
+}
+
+func ensureStandardCharsetsInited() {
+	standardCharsetsMu.Lock()
+	defer standardCharsetsMu.Unlock()
+	if standardCharsetsInited {
+		return
+	}
+	standardCharsetMap = make(map[string]*object.Object, 6)
+	defs := []struct {
+		fieldName     string
+		canonicalName string
+	}{
+		{"US_ASCII", "US-ASCII"},
+		{"ISO_8859_1", "ISO-8859-1"},
+		{"UTF_8", "UTF-8"},
+		{"UTF_16BE", "UTF-16BE"},
+		{"UTF_16LE", "UTF-16LE"},
+		{"UTF_16", "UTF-16"},
+	}
+	for _, d := range defs {
+		csObj := makeCharsetObject(d.canonicalName)
+		standardCharsetMap[d.canonicalName] = csObj
+		_ = statics.AddStatic(standardCharsetsClassName+"."+d.fieldName, statics.Static{
+			Type:  "L" + charsetClassName + ";",
+			Value: csObj,
+		})
+	}
+	standardCharsetsInited = true
+}
+
+func getCharsetName(obj *object.Object) (string, bool) {
+	if obj == nil || object.IsNull(obj) || obj.FieldTable == nil {
+		return "", false
+	}
+	fld, ok := obj.FieldTable["name"]
+	if !ok {
+		return "", false
+	}
+	sObj, ok := fld.Fvalue.(*object.Object)
+	if !ok || sObj == nil || !object.IsStringObject(sObj) {
+		return "", false
+	}
+	return object.GoStringFromStringObject(sObj), true
+}
+
 func Load_Nio_Charset_Charset() {
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.<clinit>()V"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapClass,
+			GFunction:  charsetClinit,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.aliases()Ljava/util/Set;"] =
@@ -35,13 +125,13 @@ func Load_Nio_Charset_Charset() {
 	ghelpers.MethodSignatures["java/nio/charset/Charset.canEncode()Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetCanEncode,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.compareTo(Ljava/nio/charset/Charset;)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetCompareTo,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.contains(Ljava/nio/charset/Charset;)Z"] =
@@ -59,19 +149,19 @@ func Load_Nio_Charset_Charset() {
 	ghelpers.MethodSignatures["java/nio/charset/Charset.defaultCharset()Ljava/nio/charset/Charset;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetDefaultCharset,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.displayName()Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetName,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.displayName(Ljava/util/Locale;)Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetName,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.encode(Ljava/lang/String;)Ljava/nio/ByteBuffer;"] =
@@ -89,37 +179,37 @@ func Load_Nio_Charset_Charset() {
 	ghelpers.MethodSignatures["java/nio/charset/Charset.equals(Ljava/lang/Object;)Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetEquals,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.forName(Ljava/lang/String;)Ljava/nio/charset/Charset;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetForName,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.hashCode()I"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetHashCode,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.isRegistered()Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetIsRegistered,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.isSupported(Ljava/lang/String;)Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetIsSupported,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.name()Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetName,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/Charset.newDecoder()Ljava/nio/charset/CharsetDecoder;"] =
@@ -137,12 +227,154 @@ func Load_Nio_Charset_Charset() {
 	ghelpers.MethodSignatures["java/nio/charset/Charset.toString()Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  charsetName,
 		}
 
 	ghelpers.MethodSignatures["java/nio/charset/StandardCharsets.<clinit>()V"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapClass,
+			GFunction:  charsetClinit,
 		}
+}
+
+func charsetClinit([]any) any {
+	ensureStandardCharsetsInited()
+	return nil
+}
+
+func charsetDefaultCharset([]any) any {
+	ensureStandardCharsetsInited()
+	return standardCharsetMap["UTF-8"]
+}
+
+func charsetForName(params []any) any {
+	ensureStandardCharsetsInited()
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.forName: charset name is null")
+	}
+	strObj, ok := params[0].(*object.Object)
+	if !ok || !object.IsStringObject(strObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.forName: charset name is not a String")
+	}
+	raw := object.GoStringFromStringObject(strObj)
+	if strings.TrimSpace(raw) == "" {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.forName: empty charset name")
+	}
+	canonical, ok := canonicalCharsetName(raw)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("Charset.forName: unsupported charset %q", raw))
+	}
+	return standardCharsetMap[canonical]
+}
+
+func charsetIsSupported(params []any) any {
+	ensureStandardCharsetsInited()
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.isSupported: charset name is null")
+	}
+	strObj, ok := params[0].(*object.Object)
+	if !ok || !object.IsStringObject(strObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.isSupported: charset name is not a String")
+	}
+	raw := object.GoStringFromStringObject(strObj)
+	if strings.TrimSpace(raw) == "" {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.isSupported: empty charset name")
+	}
+	if _, ok := canonicalCharsetName(raw); ok {
+		return types.JavaBoolTrue
+	}
+	return types.JavaBoolFalse
+}
+
+func charsetName(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.name: null receiver")
+	}
+	obj, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Charset.name: invalid receiver")
+	}
+	name, ok := getCharsetName(obj)
+	if !ok {
+		return object.StringObjectFromGoString("UTF-8")
+	}
+	return object.StringObjectFromGoString(name)
+}
+
+func charsetCanEncode(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.canEncode: null receiver")
+	}
+	return types.JavaBoolTrue
+}
+
+func charsetIsRegistered(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.isRegistered: null receiver")
+	}
+	return types.JavaBoolTrue
+}
+
+func charsetEquals(params []any) any {
+	if len(params) < 2 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.equals: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return types.JavaBoolFalse
+	}
+	self, ok1 := params[0].(*object.Object)
+	other, ok2 := params[1].(*object.Object)
+	if !ok1 || !ok2 {
+		return types.JavaBoolFalse
+	}
+	n1, ok1 := getCharsetName(self)
+	n2, ok2 := getCharsetName(other)
+	if !ok1 || !ok2 {
+		return types.JavaBoolFalse
+	}
+	if strings.EqualFold(n1, n2) {
+		return types.JavaBoolTrue
+	}
+	return types.JavaBoolFalse
+}
+
+func charsetHashCode(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.hashCode: null receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return int64(0)
+	}
+	name, _ := getCharsetName(self)
+	var h int32
+	for i := 0; i < len(name); i++ {
+		h = 31*h + int32(name[i])
+	}
+	return int64(h)
+}
+
+func charsetCompareTo(params []any) any {
+	if len(params) < 2 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.compareTo: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Charset.compareTo: null argument")
+	}
+	self, ok1 := params[0].(*object.Object)
+	other, ok2 := params[1].(*object.Object)
+	if !ok1 || !ok2 {
+		return ghelpers.GetGErrBlk(excNames.ClassCastException, "Charset.compareTo: invalid Charset")
+	}
+	n1, _ := getCharsetName(self)
+	n2, _ := getCharsetName(other)
+	u1 := strings.ToUpper(n1)
+	u2 := strings.ToUpper(n2)
+	if u1 < u2 {
+		return int64(-1)
+	}
+	if u1 > u2 {
+		return int64(1)
+	}
+	return int64(0)
 }

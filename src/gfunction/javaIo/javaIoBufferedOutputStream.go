@@ -44,6 +44,12 @@ func Load_Io_BufferedOutputStream() {
 			GFunction:  BufferedOutputStreamWriteInt,
 		}
 
+	ghelpers.MethodSignatures["java/io/BufferedOutputStream.write([B)V"] =
+		ghelpers.GMeth{
+			ParamSlots: 1,
+			GFunction:  BufferedOutputStreamWriteBytes,
+		}
+
 	ghelpers.MethodSignatures["java/io/BufferedOutputStream.write([BII)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
@@ -121,6 +127,25 @@ func BufferedOutputStreamWriteInt(params []interface{}) interface{} {
 	self.FieldTable["count"] = object.Field{Ftype: "I", Fvalue: count + 1}
 
 	return nil
+}
+
+func BufferedOutputStreamWriteBytes(params []interface{}) interface{} {
+	if len(params) < 2 || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "write: b is null")
+	}
+	bObj, ok := params[1].(*object.Object)
+	if !ok || bObj == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "write: b is null")
+	}
+	valFld, ok := bObj.FieldTable["value"]
+	if !ok || valFld.Fvalue == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "write: b has no value")
+	}
+	javaBytes, ok := valFld.Fvalue.([]types.JavaByte)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "write: b has invalid value")
+	}
+	return BufferedOutputStreamWriteRange([]interface{}{params[0], bObj, int64(0), int64(len(javaBytes))})
 }
 
 func BufferedOutputStreamWriteRange(params []interface{}) interface{} {

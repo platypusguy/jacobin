@@ -138,12 +138,14 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaNet.Load_Net_Exceptions()
 	javaNet.Load_Net_Http_HttpClient()
 	javaNet.Load_Net_Http_HttpRequest()
+	javaNet.Load_Net_Http_HttpResponse()
 	javaNet.Load_Net_InetAddress()
 	javaNet.Load_Net_InetSocketAddress()
 	javaNet.Load_Net_ServerSocket()
 	javaNet.Load_Net_Socket()
 	javaNet.Load_Net_SocketAddress()
 	javaNet.Load_Net_SocketOption()
+	javaNet.Load_Net_URI()
 
 	// java/nio/*
 	javaNio.Load_Nio_Channels_ServerSocketChannel()
@@ -252,6 +254,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaUtil.Load_Util_Collection()
 	javaUtil.Load_Util_Concurrent_Atomic_AtomicInteger()
 	javaUtil.Load_Util_Concurrent_Atomic_Atomic_Long()
+	javaUtil.Load_Util_Concurrent_CountDownLatch()
 	javaUtil.Load_Util_Concurrent_CyclicBarrier()
 	javaUtil.Load_Util_Concurrent_Hash_Map()
 	javaUtil.Load_Util_Concurrent_TimeUnit()
@@ -326,9 +329,11 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaxNet.Load_Javax_Net_Ssl_Exceptions()
 	javaxNet.Load_Javax_Net_Ssl_HandshakeCompletedListener()
 	javaxNet.Load_Javax_Net_Ssl_HandshakeCompletedEvent()
+	javaxNet.Load_Javax_Net_Ssl_KeyManagerFactory()
 	javaxNet.Load_Javax_Net_Ssl_TrustManagerFactory()
 	javaxNet.Load_Javax_Net_Ssl_SSLContext()
 	javaxNet.Load_Javax_Net_Ssl_SSLSocket()
+	javaxNet.Load_Javax_Net_Ssl_SSLServerSocket()
 
 	// jdk/internal/misc/*
 	jdkInternal.Load_Jdk_Internal_Misc_Unsafe()

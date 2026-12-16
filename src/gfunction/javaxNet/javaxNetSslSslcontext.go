@@ -36,6 +36,19 @@ type sslContextState struct {
 	tlsConfig   *tls.Config
 }
 
+// CloneTLSConfig returns a cloned *tls.Config if this SSLContext has been initialized.
+func (st *sslContextState) CloneTLSConfig() (*tls.Config, bool) {
+	if st == nil {
+		return nil, false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.initialized || st.tlsConfig == nil {
+		return nil, false
+	}
+	return st.tlsConfig.Clone(), true
+}
+
 type sslSocketFactoryState struct {
 	tlsConfig *tls.Config
 }
@@ -81,7 +94,7 @@ func Load_Javax_Net_Ssl_SSLContext() {
 		ghelpers.GMeth{ParamSlots: 0, GFunction: sslContextGetSocketFactory}
 
 	ghelpers.MethodSignatures["javax/net/ssl/SSLContext.engineGetServerSocketFactory()Ljavax/net/ssl/SSLServerSocketFactory;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: sslContextGetServerSocketFactory}
 
 	ghelpers.MethodSignatures["javax/net/ssl/SSLContext.getClientSessionContext()Ljavax/net/ssl/SSLSessionContext;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
@@ -111,7 +124,7 @@ func Load_Javax_Net_Ssl_SSLContext() {
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
 
 	ghelpers.MethodSignatures["javax/net/ssl/SSLContext.getServerSocketFactory()Ljavax/net/ssl/SSLServerSocketFactory;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: sslContextGetServerSocketFactory}
 
 	ghelpers.MethodSignatures["javax/net/ssl/SSLContext.getSocketFactory()Ljavax/net/ssl/SSLSocketFactory;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: sslContextGetSocketFactory}
@@ -363,6 +376,19 @@ func sslContextInit(params []any) any {
 		MaxVersion: maxV,
 	}
 
+	// Extract KeyManagers (params[1])
+	if params[1] != nil && !object.IsNull(params[1]) {
+		if arrObj, ok := params[1].(*object.Object); ok && arrObj.FieldTable != nil {
+			if kms, ok := arrObj.FieldTable["value"].Fvalue.([]*object.Object); ok {
+				for _, km := range kms {
+					if kmSt, ok := getKeyManagerState(km); ok && len(kmSt.tlsCerts) > 0 {
+						cfg.Certificates = append(cfg.Certificates, kmSt.tlsCerts...)
+					}
+				}
+			}
+		}
+	}
+
 	// Extract TrustManagers (params[2])
 	if params[2] != nil && !object.IsNull(params[2]) {
 		if arrObj, ok := params[2].(*object.Object); ok && arrObj.FieldTable != nil {
@@ -370,6 +396,7 @@ func sslContextInit(params []any) any {
 				for _, tm := range tms {
 					if tmSt, ok := getTrustManagerState(tm); ok && tmSt.pool != nil {
 						cfg.RootCAs = tmSt.pool
+						cfg.ClientCAs = tmSt.pool
 						break
 					}
 				}
