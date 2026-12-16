@@ -7,8 +7,12 @@
 package javaNet
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
@@ -16,6 +20,7 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/statics"
 	"jacobin/src/types"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 )
@@ -635,5 +641,216 @@ func TestHttpClientSendPopulatesSSLSessionForHTTPS(t *testing.T) {
 	plainOptSSL := httpResponseSslSession([]any{plainResp}).(*object.Object)
 	if _, ok := plainOptSSL.FieldTable["value"]; ok {
 		t.Fatalf("expected empty Optional<SSLSession> for plain HTTP, got %#v", plainOptSSL.FieldTable)
+	}
+}
+
+func generateTestCAAndClientCert(t *testing.T, caCN, clientCN string) (*x509.Certificate, tls.Certificate) {
+	t.Helper()
+	now := time.Now()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate CA key: %v", err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: caCN},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatalf("create CA cert: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("parse CA cert: %v", err)
+	}
+
+	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate client key: %v", err)
+	}
+	clientTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: clientCN},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	clientDER, err := x509.CreateCertificate(rand.Reader, clientTmpl, caCert, &clientKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatalf("create client cert: %v", err)
+	}
+	clientLeaf, err := x509.ParseCertificate(clientDER)
+	if err != nil {
+		t.Fatalf("parse client cert: %v", err)
+	}
+	return caCert, tls.Certificate{
+		Certificate: [][]byte{clientDER, caDER},
+		PrivateKey:  clientKey,
+		Leaf:        clientLeaf,
+	}
+}
+
+func TestHttpClientSSLSessionLocalCerts(t *testing.T) {
+	globals.InitGlobals("test")
+
+	// Generate two distinct CA + client cert pairs.
+	_, clientCertA := generateTestCAAndClientCert(t, "Client-CA-A", "client-a")
+	caB, clientCertB := generateTestCAAndClientCert(t, "Client-CA-B", "client-b")
+
+	// Server 1: 1-way TLS (never requests a client cert).
+	oneWaySrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("one-way"))
+	}))
+	defer oneWaySrv.Close()
+
+	// Server 2: 2-way TLS requiring a client cert signed by caB (so Go must pick Certificates[1], not [0]).
+	var serverSawMu sync.Mutex
+	var serverSawClientCN string
+	twoWaySrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect-to-one-way" {
+			http.Redirect(w, r, oneWaySrv.URL+"/landed", http.StatusFound)
+			return
+		}
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			serverSawMu.Lock()
+			serverSawClientCN = r.TLS.PeerCertificates[0].Subject.CommonName
+			serverSawMu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("two-way"))
+	}))
+	clientCAPool := x509.NewCertPool()
+	clientCAPool.AddCert(caB)
+	twoWaySrv.TLS = &tls.Config{
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  clientCAPool,
+	}
+	twoWaySrv.StartTLS()
+	defer twoWaySrv.Close()
+
+	// Capture localCerts per SSLSession object via the hook.
+	savedHook := SSLSessionFromTLSStateFunc
+	defer func() { SSLSessionFromTLSStateFunc = savedHook }()
+
+	SSLSessionFromTLSStateFunc = func(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object {
+		cls := "javax/net/ssl/SSLSession"
+		obj := object.MakeEmptyObjectWithClassName(&cls)
+		obj.FieldTable["capturedLocalCerts"] = object.Field{Ftype: types.Ref, Fvalue: localCerts}
+		return obj
+	}
+
+	getCapturedLocalCerts := func(resp *object.Object) []*x509.Certificate {
+		opt := httpResponseSslSession([]any{resp}).(*object.Object)
+		valFld, ok := opt.FieldTable["value"]
+		if !ok {
+			t.Fatalf("expected present Optional<SSLSession>")
+		}
+		sessObj := valFld.Fvalue.(*object.Object)
+		return sessObj.FieldTable["capturedLocalCerts"].Fvalue.([]*x509.Certificate)
+	}
+
+	// Build HttpClient with both [clientCertA, clientCertB] configured and trusting both test servers.
+	rootPool := x509.NewCertPool()
+	rootPool.AddCert(oneWaySrv.Certificate())
+	rootPool.AddCert(twoWaySrv.Certificate())
+
+	sslCtxCls := "javax/net/ssl/SSLContext"
+	sslCtxObj := object.MakeEmptyObjectWithClassName(&sslCtxCls)
+	sslCtxObj.FieldTable[sslContextStateFieldName] = object.Field{
+		Ftype: types.Ref,
+		Fvalue: &fakeTLSProvider{cfg: &tls.Config{
+			RootCAs:      rootPool,
+			Certificates: []tls.Certificate{clientCertA, clientCertB},
+		}},
+	}
+
+	ensureHttpClientRedirectInited()
+	builder := httpClientNewBuilder(nil).(*object.Object)
+	httpClientBuilderSslContext([]any{builder, sslCtxObj})
+	httpClientBuilderFollowRedirects([]any{builder, httpClientRedirectInstances[2]}) // NORMAL
+	clientObj := httpClientBuilderBuild([]any{builder}).(*object.Object)
+	defer httpClientClose([]any{clientObj})
+
+	strHandler := httpBodyHandlersOfString(nil).(*object.Object)
+
+	// Case 1: 1-way TLS with KeyManager certs configured -> localCerts must be nil.
+	oneWayReq := httpRequestBuilderBuild([]any{httpRequestNewBuilderURI([]any{makeTestURI(t, oneWaySrv.URL+"/one")}).(*object.Object)}).(*object.Object)
+	oneWayResp := httpClientSend([]any{clientObj, oneWayReq, strHandler}).(*object.Object)
+	if sc := httpResponseStatusCode([]any{oneWayResp}); sc != int64(200) {
+		t.Fatalf("expected 1-way status 200, got %v", sc)
+	}
+	if lc := getCapturedLocalCerts(oneWayResp); lc != nil {
+		t.Fatalf("expected nil localCerts for 1-way TLS, got %d certs (CN=%q)", len(lc), lc[0].Subject.CommonName)
+	}
+
+	// Case 2: 2-way TLS with multiple key entries -> Go picks clientCertB ([1]), not clientCertA ([0]).
+	twoWayReq := httpRequestBuilderBuild([]any{httpRequestNewBuilderURI([]any{makeTestURI(t, twoWaySrv.URL+"/two")}).(*object.Object)}).(*object.Object)
+	twoWayResp := httpClientSend([]any{clientObj, twoWayReq, strHandler}).(*object.Object)
+	if sc := httpResponseStatusCode([]any{twoWayResp}); sc != int64(200) {
+		t.Fatalf("expected 2-way status 200, got %v", sc)
+	}
+	serverSawMu.Lock()
+	sawCN := serverSawClientCN
+	serverSawMu.Unlock()
+	if sawCN != "client-b" {
+		t.Fatalf("expected server to receive client-b, got %q", sawCN)
+	}
+	lc2 := getCapturedLocalCerts(twoWayResp)
+	if len(lc2) != 2 || lc2[0].Subject.CommonName != "client-b" {
+		t.Fatalf("expected localCerts=[client-b, Client-CA-B], got %v", lc2)
+	}
+
+	// Case 3: Keep-alive connection reuse on 2-way TLS still reports client-b.
+	twoWayResp2 := httpClientSend([]any{clientObj, twoWayReq, strHandler}).(*object.Object)
+	if sc := httpResponseStatusCode([]any{twoWayResp2}); sc != int64(200) {
+		t.Fatalf("expected reused 2-way status 200, got %v", sc)
+	}
+	lc2Reused := getCapturedLocalCerts(twoWayResp2)
+	if len(lc2Reused) != 2 || lc2Reused[0].Subject.CommonName != "client-b" {
+		t.Fatalf("expected reused connection localCerts=[client-b, Client-CA-B], got %v", lc2Reused)
+	}
+
+	// Case 4: Redirect from 2-way TLS server to 1-way TLS server must not leak client-b.
+	redirReq := httpRequestBuilderBuild([]any{httpRequestNewBuilderURI([]any{makeTestURI(t, twoWaySrv.URL+"/redirect-to-one-way")}).(*object.Object)}).(*object.Object)
+	redirResp := httpClientSend([]any{clientObj, redirReq, strHandler}).(*object.Object)
+	if sc := httpResponseStatusCode([]any{redirResp}); sc != int64(200) {
+		t.Fatalf("expected redirected status 200, got %v", sc)
+	}
+	if lcRedir := getCapturedLocalCerts(redirResp); lcRedir != nil {
+		t.Fatalf("expected nil localCerts after redirect to 1-way TLS, got %v", lcRedir)
+	}
+
+	// Case 5: Concurrent 1-way and 2-way requests on the same HttpClient have no cross-talk or races.
+	var wg sync.WaitGroup
+	errCh := make(chan string, 16)
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			r := httpClientSend([]any{clientObj, oneWayReq, strHandler}).(*object.Object)
+			if lc := getCapturedLocalCerts(r); lc != nil {
+				errCh <- "concurrent 1-way request got non-nil localCerts"
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			r := httpClientSend([]any{clientObj, twoWayReq, strHandler}).(*object.Object)
+			lc := getCapturedLocalCerts(r)
+			if len(lc) != 2 || lc[0].Subject.CommonName != "client-b" {
+				errCh <- "concurrent 2-way request did not get client-b"
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for msg := range errCh {
+		t.Fatal(msg)
 	}
 }

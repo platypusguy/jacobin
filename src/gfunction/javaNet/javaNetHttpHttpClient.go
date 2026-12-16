@@ -21,6 +21,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"sync"
 	"time"
@@ -44,6 +45,124 @@ type tlsConfigProvider interface {
 // from a completed Go *tls.ConnectionState. Registered by javaxNet to avoid
 // a circular import between javaNet and javaxNet.
 var SSLSessionFromTLSStateFunc func(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object
+
+type trackedNetConn struct {
+	net.Conn
+	mu         sync.Mutex
+	localCerts []*x509.Certificate
+}
+
+func (c *trackedNetConn) setLocalCerts(certs []*x509.Certificate) {
+	c.mu.Lock()
+	c.localCerts = certs
+	c.mu.Unlock()
+}
+
+func (c *trackedNetConn) getLocalCerts() []*x509.Certificate {
+	c.mu.Lock()
+	certs := c.localCerts
+	c.mu.Unlock()
+	return certs
+}
+
+func parseTLSCertificateChain(cert *tls.Certificate) []*x509.Certificate {
+	if cert == nil || len(cert.Certificate) == 0 {
+		return nil
+	}
+	chain := make([]*x509.Certificate, 0, len(cert.Certificate))
+	for i, raw := range cert.Certificate {
+		if i == 0 && cert.Leaf != nil {
+			chain = append(chain, cert.Leaf)
+			continue
+		}
+		if parsed, err := x509.ParseCertificate(raw); err == nil {
+			chain = append(chain, parsed)
+		}
+	}
+	if len(chain) == 0 {
+		return nil
+	}
+	return chain
+}
+
+func selectClientCertificate(
+	cri *tls.CertificateRequestInfo,
+	origGetClientCert func(*tls.CertificateRequestInfo) (*tls.Certificate, error),
+	certs []tls.Certificate,
+) (*tls.Certificate, error) {
+	if origGetClientCert != nil {
+		return origGetClientCert(cri)
+	}
+	for i := range certs {
+		c := &certs[i]
+		if sErr := cri.SupportsCertificate(c); sErr != nil {
+			continue
+		}
+		return c, nil
+	}
+	return new(tls.Certificate), nil
+}
+
+func makeDialTLSContext(
+	dialer *net.Dialer,
+	baseTLSCfg *tls.Config,
+	handshakeTimeout time.Duration,
+	allowHTTP2 bool,
+) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		rawConn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		tracked := &trackedNetConn{Conn: rawConn}
+
+		var connCfg *tls.Config
+		if baseTLSCfg != nil {
+			connCfg = baseTLSCfg.Clone()
+		} else {
+			connCfg = &tls.Config{}
+		}
+		if connCfg.ServerName == "" {
+			if host, _, splitErr := net.SplitHostPort(addr); splitErr == nil {
+				connCfg.ServerName = host
+			}
+		}
+		if len(connCfg.NextProtos) == 0 {
+			if allowHTTP2 {
+				connCfg.NextProtos = []string{"h2", "http/1.1"}
+			} else {
+				connCfg.NextProtos = []string{"http/1.1"}
+			}
+		}
+
+		if len(connCfg.Certificates) > 0 || connCfg.GetClientCertificate != nil {
+			origGetClientCert := connCfg.GetClientCertificate
+			certs := make([]tls.Certificate, len(connCfg.Certificates))
+			copy(certs, connCfg.Certificates)
+			connCfg.GetClientCertificate = func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				chosen, cErr := selectClientCertificate(cri, origGetClientCert, certs)
+				if cErr != nil {
+					return nil, cErr
+				}
+				tracked.setLocalCerts(parseTLSCertificateChain(chosen))
+				return chosen, nil
+			}
+		}
+
+		tlsConn := tls.Client(tracked, connCfg)
+		hsCtx := ctx
+		var hsCancel context.CancelFunc
+		if handshakeTimeout > 0 {
+			hsCtx, hsCancel = context.WithTimeout(ctx, handshakeTimeout)
+			defer hsCancel()
+		}
+		if err := tlsConn.HandshakeContext(hsCtx); err != nil {
+			_ = rawConn.Close()
+			return nil, err
+		}
+		return tlsConn, nil
+	}
+}
 
 type httpClientBuilderState struct {
 	mu                sync.Mutex
@@ -77,6 +196,7 @@ type httpClientState struct {
 	sslContext        *object.Object
 	sslParameters     *object.Object
 	version           *object.Object
+	dialer            *net.Dialer
 	transport         *http.Transport
 	client            *http.Client
 	closed            bool
@@ -1009,10 +1129,12 @@ func httpClientBuilderBuild(params []any) any {
 	}
 
 	tlsCfg := extractTLSConfigFromSSLContext(st.sslContext)
+	allowHTTP2 := getEnumName(st.version) != "HTTP_1_1"
 	tr := &http.Transport{
 		DialContext:           dialer.DialContext,
+		DialTLSContext:        makeDialTLSContext(dialer, tlsCfg, dialTimeout, allowHTTP2),
 		TLSClientConfig:       tlsCfg,
-		ForceAttemptHTTP2:     getEnumName(st.version) != "HTTP_1_1",
+		ForceAttemptHTTP2:     allowHTTP2,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   dialTimeout,
@@ -1049,6 +1171,7 @@ func httpClientBuilderBuild(params []any) any {
 		},
 	}
 
+	st.dialer = dialer
 	st.transport = tr
 	st.client = httpClient
 
@@ -1341,6 +1464,7 @@ func executeHttpSend(
 	closed := st.closed || st.terminated
 	goClient := st.client
 	baseTransport := st.transport
+	baseDialer := st.dialer
 	st.mu.Unlock()
 
 	if closed {
@@ -1361,6 +1485,21 @@ func executeHttpSend(
 		ctx, cancel = context.WithTimeout(ctx, reqSt.timeoutDur)
 		defer cancel()
 	}
+	var finalLocalCertsMu sync.Mutex
+	var finalLocalCerts []*x509.Certificate
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			var certs []*x509.Certificate
+			if tc, ok := info.Conn.(*tls.Conn); ok {
+				if tracked, ok := tc.NetConn().(*trackedNetConn); ok {
+					certs = tracked.getLocalCerts()
+				}
+			}
+			finalLocalCertsMu.Lock()
+			finalLocalCerts = certs
+			finalLocalCertsMu.Unlock()
+		},
+	})
 
 	var bodyReader io.Reader
 	if len(bodyBytes) > 0 {
@@ -1392,6 +1531,10 @@ func executeHttpSend(
 	if reqSt.version != nil && getEnumName(reqSt.version) == "HTTP_1_1" && baseTransport != nil && baseTransport.ForceAttemptHTTP2 {
 		trClone := baseTransport.Clone()
 		trClone.ForceAttemptHTTP2 = false
+		trClone.TLSNextProto = make(map[string]func(authority string, c *tls.Conn) http.RoundTripper)
+		if baseDialer != nil {
+			trClone.DialTLSContext = makeDialTLSContext(baseDialer, trClone.TLSClientConfig, trClone.TLSHandshakeTimeout, false)
+		}
 		execClient = &http.Client{
 			Transport:     trClone,
 			CheckRedirect: goClient.CheckRedirect,
@@ -1446,14 +1589,9 @@ func executeHttpSend(
 				peerPort = 443
 			}
 		}
-		var localCerts []*x509.Certificate
-		if baseTransport != nil && baseTransport.TLSClientConfig != nil && len(baseTransport.TLSClientConfig.Certificates) > 0 {
-			for _, raw := range baseTransport.TLSClientConfig.Certificates[0].Certificate {
-				if c, cErr := x509.ParseCertificate(raw); cErr == nil {
-					localCerts = append(localCerts, c)
-				}
-			}
-		}
+		finalLocalCertsMu.Lock()
+		localCerts := finalLocalCerts
+		finalLocalCertsMu.Unlock()
 		sslSessionObj = SSLSessionFromTLSStateFunc(resp.TLS, peerHost, peerPort, localCerts)
 	}
 

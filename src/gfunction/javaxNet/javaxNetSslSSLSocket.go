@@ -709,9 +709,42 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 	// Build the TLS connection at handshake time so it uses the current socket settings.
 	cfg := st.tlsConfig.Clone()
 	cfg.CipherSuites = cipherSuiteIDs(st.enabledCipherSuites)
+	var selectedClientCert *tls.Certificate
+	var localCerts []*x509.Certificate
 	if st.useClientMode {
 		if cfg.ServerName == "" && st.host != "" {
 			cfg.ServerName = st.host
+		}
+		if len(cfg.Certificates) > 0 || cfg.GetClientCertificate != nil {
+			origGetClientCert := cfg.GetClientCertificate
+			certs := make([]tls.Certificate, len(cfg.Certificates))
+			copy(certs, cfg.Certificates)
+			cfg.GetClientCertificate = func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				var chosen *tls.Certificate
+				var err error
+				if origGetClientCert != nil {
+					chosen, err = origGetClientCert(cri)
+					if err != nil {
+						return nil, err
+					}
+				} else {
+					chosen = new(tls.Certificate)
+					for i := range certs {
+						c := &certs[i]
+						if sErr := cri.SupportsCertificate(c); sErr != nil {
+							continue
+						}
+						chosen = c
+						break
+					}
+				}
+				if chosen != nil && len(chosen.Certificate) > 0 {
+					selectedClientCert = chosen
+				} else {
+					selectedClientCert = nil
+				}
+				return chosen, nil
+			}
 		}
 		st.tlsConn = tls.Client(st.rawConn, cfg)
 	} else {
@@ -723,15 +756,14 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 		} else {
 			cfg.ClientAuth = tls.NoClientCert
 		}
-		st.tlsConn = tls.Server(st.rawConn, cfg)
-	}
-	var localCerts []*x509.Certificate
-	if len(cfg.Certificates) > 0 {
-		for _, raw := range cfg.Certificates[0].Certificate {
-			if c, err := x509.ParseCertificate(raw); err == nil {
-				localCerts = append(localCerts, c)
+		if len(cfg.Certificates) > 0 {
+			for _, raw := range cfg.Certificates[0].Certificate {
+				if c, err := x509.ParseCertificate(raw); err == nil {
+					localCerts = append(localCerts, c)
+				}
 			}
 		}
+		st.tlsConn = tls.Server(st.rawConn, cfg)
 	}
 	tlsConn := st.tlsConn
 	if st.soTimeoutMs > 0 {
@@ -745,6 +777,18 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 	}
 	if err != nil {
 		return ghelpers.GetGErrBlk(excNames.SSLHandshakeException, err.Error())
+	}
+
+	if selectedClientCert != nil {
+		for i, raw := range selectedClientCert.Certificate {
+			if i == 0 && selectedClientCert.Leaf != nil {
+				localCerts = append(localCerts, selectedClientCert.Leaf)
+				continue
+			}
+			if c, pErr := x509.ParseCertificate(raw); pErr == nil {
+				localCerts = append(localCerts, c)
+			}
+		}
 	}
 
 	cs := tlsConn.ConnectionState()
