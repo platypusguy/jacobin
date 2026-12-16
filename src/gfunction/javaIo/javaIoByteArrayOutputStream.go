@@ -256,14 +256,52 @@ func ByteArrayOutputStreamToString(params []interface{}) interface{} {
 }
 
 func ByteArrayOutputStreamToStringCharsetName(params []interface{}) interface{} {
-	// For now, we don't have full charset support in gfunctions easily accessible
-	// without more complex logic. Let's trap it as a reminder or implement if simple.
-	// Actually, most Jacobin strings are UTF-8.
-	return ghelpers.TrapFunction(params)
+	if len(params) < 2 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "toString: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "toString: charsetName is null")
+	}
+	self := params[0].(*object.Object)
+	csObj, ok := params[1].(*object.Object)
+	if !ok || !object.IsStringObject(csObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "toString: charsetName is not a String")
+	}
+	charsetName := object.GoStringFromStringObject(csObj)
+	count := self.FieldTable["count"].Fvalue.(int64)
+	buf := self.FieldTable["buf"].Fvalue.([]types.JavaByte)
+	raw := object.GoByteArrayFromJavaByteArray(buf[:count])
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw, charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, fmt.Sprintf("toString: unsupported charset %q", charsetName))
+	}
+	return object.StringObjectFromGoString(decoded)
 }
 
 func ByteArrayOutputStreamToStringCharset(params []interface{}) interface{} {
-	return ghelpers.TrapFunction(params)
+	if len(params) < 2 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "toString: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "toString: charset is null")
+	}
+	self := params[0].(*object.Object)
+	csObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "toString: invalid Charset")
+	}
+	charsetName, ok := ghelpers.ExtractCharsetName(csObj)
+	if !ok {
+		charsetName = "UTF-8"
+	}
+	count := self.FieldTable["count"].Fvalue.(int64)
+	buf := self.FieldTable["buf"].Fvalue.([]types.JavaByte)
+	raw := object.GoByteArrayFromJavaByteArray(buf[:count])
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw, charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("toString: unsupported charset %q", charsetName))
+	}
+	return object.StringObjectFromGoString(decoded)
 }
 
 func ByteArrayOutputStreamWriteTo(params []interface{}) interface{} {

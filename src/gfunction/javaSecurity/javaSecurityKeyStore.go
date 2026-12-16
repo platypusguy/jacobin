@@ -8,6 +8,7 @@ package javaSecurity
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/x509"
@@ -15,6 +16,7 @@ import (
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"jacobin/src/excNames"
@@ -22,6 +24,7 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/types"
 	"os"
+	pkcs12 "software.sslmate.com/src/go-pkcs12"
 	"sort"
 	"strings"
 	"sync"
@@ -189,6 +192,114 @@ func GetKeyStoreCertificates(ksObj *object.Object) ([]*x509.Certificate, error) 
 	return certs, nil
 }
 
+// KeyStoreKeyEntry represents a recovered private key and its X.509 certificate chain from a KeyStore.
+type KeyStoreKeyEntry struct {
+	Alias      string
+	PrivateKey crypto.PrivateKey
+	KeyObj     *object.Object
+	Chain      []*x509.Certificate
+	CertObjs   []*object.Object
+}
+
+// GetKeyStoreKeyEntries extracts all key entries (private key + X.509 certificate chain)
+// from an initialized KeyStore using the given password (for KeyManagerFactory).
+// Returns unrecoverable=true when a protected key cannot be recovered with the provided password.
+func GetKeyStoreKeyEntries(ksObj *object.Object, password string) ([]KeyStoreKeyEntry, bool, error) {
+	if ksObj == nil || object.IsNull(ksObj) {
+		return nil, false, fmt.Errorf("null KeyStore")
+	}
+	st, ok := getKeyStoreState(ksObj)
+	if !ok {
+		return nil, false, fmt.Errorf("invalid KeyStore object")
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.initialized {
+		return nil, false, fmt.Errorf("Uninitialized keystore")
+	}
+
+	aliases := make([]string, 0, len(st.entries))
+	for alias, entry := range st.entries {
+		if entry != nil && entry.isKey {
+			aliases = append(aliases, alias)
+		}
+	}
+	sort.Strings(aliases)
+
+	var results []KeyStoreKeyEntry
+	for _, alias := range aliases {
+		entry := st.entries[alias]
+		if len(entry.chain) == 0 {
+			continue
+		}
+
+		var priv crypto.PrivateKey
+		var keyObj *object.Object
+
+		if entry.protectedKey != nil {
+			plain, err := jksRecoverKey(entry.protectedKey, password)
+			if err != nil {
+				return nil, true, fmt.Errorf("Cannot recover key for alias %s: incorrect password", alias)
+			}
+			parsed, err := x509.ParsePKCS8PrivateKey(plain)
+			if err != nil {
+				return nil, true, fmt.Errorf("Cannot parse recovered key for alias %s: %v", alias, err)
+			}
+			ko, err := PrivateKeyObjectFromGoKey(parsed)
+			if err != nil {
+				return nil, true, fmt.Errorf("Cannot convert recovered key for alias %s: %v", alias, err)
+			}
+			priv = parsed
+			keyObj = ko
+		} else {
+			if entry.keyPassword != "" && password != entry.keyPassword {
+				return nil, true, fmt.Errorf("Cannot recover key for alias %s: incorrect password", alias)
+			}
+			if entry.key != nil {
+				keyObj = entry.key
+				if goKey, err := GoPrivateKeyFromObject(entry.key); err == nil {
+					priv = goKey
+				}
+			}
+			if priv == nil && len(entry.keyBytes) > 0 {
+				parsed, err := x509.ParsePKCS8PrivateKey(entry.keyBytes)
+				if err != nil {
+					return nil, true, fmt.Errorf("Cannot parse key for alias %s: %v", alias, err)
+				}
+				priv = parsed
+				if keyObj == nil {
+					keyObj, _ = PrivateKeyObjectFromGoKey(parsed)
+				}
+			}
+		}
+
+		if priv == nil {
+			continue
+		}
+
+		chain := make([]*x509.Certificate, 0, len(entry.chain))
+		certObjs := make([]*object.Object, 0, len(entry.chain))
+		for _, cObj := range entry.chain {
+			if c, ok := GetX509Certificate(cObj); ok {
+				chain = append(chain, c)
+				certObjs = append(certObjs, cObj)
+			}
+		}
+		if len(chain) == 0 {
+			continue
+		}
+
+		results = append(results, KeyStoreKeyEntry{
+			Alias:      alias,
+			PrivateKey: priv,
+			KeyObj:     keyObj,
+			Chain:      chain,
+			CertObjs:   certObjs,
+		})
+	}
+	return results, false, nil
+}
+
 func getKeyStoreState(obj *object.Object) (*keyStoreState, bool) {
 	if obj == nil || object.IsNull(obj) || obj.FieldTable == nil {
 		return nil, false
@@ -253,7 +364,7 @@ func normalizeAlias(alias string) string {
 
 func isSupportedKeyStoreType(t string) bool {
 	switch strings.ToUpper(strings.TrimSpace(t)) {
-	case "JKS", "JCEKS", "DKS", "BKS":
+	case "JKS", "PKCS12", "JCEKS", "DKS", "BKS":
 		return true
 	default:
 		return false
@@ -261,9 +372,6 @@ func isSupportedKeyStoreType(t string) bool {
 }
 
 func keyStoreTypeException(t string) *ghelpers.GErrBlk {
-	if strings.EqualFold(strings.TrimSpace(t), "PKCS12") {
-		return ghelpers.GetGErrBlk(excNames.KeyStoreException, "KeyStore type PKCS12 is not supported")
-	}
 	return ghelpers.GetGErrBlk(excNames.KeyStoreException, fmt.Sprintf("%s not found", t))
 }
 
@@ -357,8 +465,12 @@ func keyStoreGetInstanceFile(params []any) any {
 	ksObj := newKeyStoreObject(keyStoreDefaultTypeName, ghelpers.GetDefaultSecurityProvider())
 	st, _ := getKeyStoreState(ksObj)
 	pw, hasPw := extractPasswordFromParam(params[1])
-	if gerr := loadKeyStoreFromBytes(st, data, pw, hasPw); gerr != nil {
+	detectedType, gerr := loadKeyStoreFromBytesDetect(st, data, pw, hasPw)
+	if gerr != nil {
 		return gerr
+	}
+	if detectedType != "" {
+		st.storeType = detectedType
 	}
 	return ksObj
 }
@@ -476,18 +588,23 @@ func keyStoreLoad(params []any) any {
 }
 
 func loadKeyStoreFromBytes(st *keyStoreState, data []byte, password string, hasPassword bool) *ghelpers.GErrBlk {
+	_, gerr := loadKeyStoreFromBytesDetect(st, data, password, hasPassword)
+	return gerr
+}
+
+func loadKeyStoreFromBytesDetect(st *keyStoreState, data []byte, password string, hasPassword bool) (string, *ghelpers.GErrBlk) {
 	if len(data) == 0 {
-		return ghelpers.GetGErrBlk(excNames.IOException, "Invalid keystore format: empty stream")
+		return "", ghelpers.GetGErrBlk(excNames.IOException, "Invalid keystore format: empty stream")
 	}
 	// Check for JKS magic header (0xFEEDFEED)
 	if len(data) >= 4 && binary.BigEndian.Uint32(data[:4]) == jksMagic {
 		entries, gerr := parseJKS(data, password, hasPassword)
 		if gerr != nil {
-			return gerr
+			return "", gerr
 		}
 		st.entries = entries
 		st.initialized = true
-		return nil
+		return "JKS", nil
 	}
 	// Try PEM certificates
 	if bytes.Contains(data, []byte("-----BEGIN ")) {
@@ -503,7 +620,7 @@ func loadKeyStoreFromBytes(st *keyStoreState, data []byte, password string, hasP
 			if block.Type == "CERTIFICATE" {
 				cert, err := x509.ParseCertificate(block.Bytes)
 				if err != nil {
-					return ghelpers.GetGErrBlk(excNames.CertificateException, err.Error())
+					return "", ghelpers.GetGErrBlk(excNames.CertificateException, err.Error())
 				}
 				idx++
 				alias := fmt.Sprintf("cert-%d", idx)
@@ -517,7 +634,7 @@ func loadKeyStoreFromBytes(st *keyStoreState, data []byte, password string, hasP
 		if len(entries) > 0 {
 			st.entries = entries
 			st.initialized = true
-			return nil
+			return keyStoreDefaultTypeName, nil
 		}
 	}
 	// Try raw DER X.509 certificate
@@ -530,9 +647,176 @@ func loadKeyStoreFromBytes(st *keyStoreState, data []byte, password string, hasP
 			},
 		}
 		st.initialized = true
-		return nil
+		return keyStoreDefaultTypeName, nil
 	}
-	return ghelpers.GetGErrBlk(excNames.IOException, "Invalid keystore format")
+	// Try PKCS12 (both private-key keystores and truststores such as JDK 18+ cacerts)
+	if entries, gerr := decodePKCS12(data, password); gerr == nil {
+		st.entries = entries
+		st.initialized = true
+		return "PKCS12", nil
+	} else if gerr.ErrMsg == "keystore password was incorrect" {
+		return "", gerr
+	}
+	return "", ghelpers.GetGErrBlk(excNames.IOException, "Invalid keystore format")
+}
+
+func buildPKCS12KeyEntry(privKey any, cert *x509.Certificate, caCerts []*x509.Certificate, password string) (map[string]*keyStoreEntry, *ghelpers.GErrBlk) {
+	keyObj, err := PrivateKeyObjectFromGoKey(privKey)
+	if err != nil {
+		return nil, ghelpers.GetGErrBlk(excNames.IOException, "Unable to convert PKCS12 private key: "+err.Error())
+	}
+	keyBytes, _ := x509.MarshalPKCS8PrivateKey(privKey)
+	var chain []*object.Object
+	if cert != nil {
+		chain = append(chain, NewX509CertificateObject(cert))
+	}
+	for _, ca := range caCerts {
+		if ca != nil {
+			chain = append(chain, NewX509CertificateObject(ca))
+		}
+	}
+	entries := map[string]*keyStoreEntry{
+		"key-1": {
+			isKey:        true,
+			creationDate: time.Now(),
+			key:          keyObj,
+			keyBytes:     keyBytes,
+			keyPassword:  password,
+			chain:        chain,
+		},
+	}
+	return entries, nil
+}
+
+func buildPKCS12TrustEntries(certs []*x509.Certificate) map[string]*keyStoreEntry {
+	entries := make(map[string]*keyStoreEntry, len(certs))
+	for i, cert := range certs {
+		entries[fmt.Sprintf("cert-%d", i+1)] = &keyStoreEntry{
+			isKey:        false,
+			creationDate: time.Now(),
+			cert:         NewX509CertificateObject(cert),
+		}
+	}
+	return entries
+}
+
+func decodePKCS12(data []byte, password string) (map[string]*keyStoreEntry, *ghelpers.GErrBlk) {
+	// 1. Try PKCS12 keystore containing a private key + certificate chain
+	privKey, cert, caCerts, err := pkcs12.DecodeChain(data, password)
+	if errors.Is(err, pkcs12.ErrIncorrectPassword) {
+		return nil, ghelpers.GetGErrBlk(excNames.IOException, "keystore password was incorrect")
+	}
+	if err == nil && privKey != nil {
+		return buildPKCS12KeyEntry(privKey, cert, caCerts, password)
+	}
+
+	// 2. Try PKCS12 truststore (trusted certificates only, e.g., JDK 18+ cacerts)
+	certs, err := pkcs12.DecodeTrustStore(data, password)
+	if errors.Is(err, pkcs12.ErrIncorrectPassword) {
+		return nil, ghelpers.GetGErrBlk(excNames.IOException, "keystore password was incorrect")
+	}
+	if err == nil {
+		return buildPKCS12TrustEntries(certs), nil
+	}
+
+	// 3. A password-less PKCS12 store has no MAC and must be decoded with ""
+	if password != "" {
+		if certs, err = pkcs12.DecodeTrustStore(data, ""); err == nil {
+			return buildPKCS12TrustEntries(certs), nil
+		}
+		if privKey, cert, caCerts, err = pkcs12.DecodeChain(data, ""); err == nil && privKey != nil {
+			return buildPKCS12KeyEntry(privKey, cert, caCerts, "")
+		}
+	}
+
+	return nil, ghelpers.GetGErrBlk(excNames.IOException, "Invalid keystore format")
+}
+
+func encodePKCS12(entries map[string]*keyStoreEntry, password string, hasPassword bool) ([]byte, error) {
+	enc := pkcs12.Modern
+	pw := password
+	if !hasPassword {
+		enc = pkcs12.Passwordless
+		pw = ""
+	}
+
+	aliases := make([]string, 0, len(entries))
+	for a := range entries {
+		aliases = append(aliases, a)
+	}
+	sort.Strings(aliases)
+
+	keyCount, certCount := 0, 0
+	for _, a := range aliases {
+		if entries[a].isKey {
+			keyCount++
+		} else if entries[a].cert != nil {
+			certCount++
+		}
+	}
+	if keyCount > 1 || (keyCount == 1 && certCount > 0) {
+		return nil, fmt.Errorf("PKCS12 store supports either a single key entry or trusted certificates only (keys=%d, certs=%d)", keyCount, certCount)
+	}
+
+	for _, alias := range aliases {
+		entry := entries[alias]
+		if entry.isKey {
+			var privKey any
+			var err error
+			if entry.key != nil {
+				privKey, err = GoPrivateKeyFromObject(entry.key)
+			}
+			if privKey == nil && len(entry.keyBytes) > 0 {
+				privKey, err = x509.ParsePKCS8PrivateKey(entry.keyBytes)
+			}
+			if privKey == nil && len(entry.protectedKey) > 0 {
+				keyPw := entry.keyPassword
+				if keyPw == "" {
+					keyPw = password
+				}
+				if plain, recErr := jksRecoverKey(entry.protectedKey, keyPw); recErr == nil {
+					privKey, err = x509.ParsePKCS8PrivateKey(plain)
+				}
+			}
+			if privKey == nil {
+				if err == nil {
+					err = fmt.Errorf("missing private key for alias %s", alias)
+				}
+				return nil, err
+			}
+			var leaf *x509.Certificate
+			var caCerts []*x509.Certificate
+			for i, cObj := range entry.chain {
+				c, ok := GetX509Certificate(cObj)
+				if !ok {
+					continue
+				}
+				if i == 0 {
+					leaf = c
+				} else {
+					caCerts = append(caCerts, c)
+				}
+			}
+			if leaf == nil {
+				return nil, fmt.Errorf("PKCS12 key entry %s requires a certificate chain", alias)
+			}
+			return enc.Encode(privKey, leaf, caCerts, pw)
+		}
+	}
+
+	trustEntries := make([]pkcs12.TrustStoreEntry, 0, len(aliases))
+	for _, alias := range aliases {
+		entry := entries[alias]
+		if entry.cert != nil {
+			if c, ok := GetX509Certificate(entry.cert); ok {
+				trustEntries = append(trustEntries, pkcs12.TrustStoreEntry{
+					Cert:         c,
+					FriendlyName: alias,
+				})
+			}
+		}
+	}
+	return enc.EncodeTrustStoreEntries(trustEntries, pw)
 }
 
 func keyStoreStore(params []any) any {
@@ -547,10 +831,16 @@ func keyStoreStore(params []any) any {
 	if !ok || writer == nil {
 		return ghelpers.GetGErrBlk(excNames.IOException, "KeyStore.store: unable to resolve OutputStream writer")
 	}
-	pw, _ := extractPasswordFromParam(params[2])
+	pw, hasPw := extractPasswordFromParam(params[2])
 
 	st.mu.Lock()
-	data, err := encodeJKS(st.entries, pw)
+	var data []byte
+	var err error
+	if strings.EqualFold(strings.TrimSpace(st.storeType), "PKCS12") {
+		data, err = encodePKCS12(st.entries, pw, hasPw)
+	} else {
+		data, err = encodeJKS(st.entries, pw)
+	}
 	st.mu.Unlock()
 	if err != nil {
 		return ghelpers.GetGErrBlk(excNames.IOException, err.Error())

@@ -70,32 +70,32 @@ func Load_Lang_String() {
 			GFunction:  ghelpers.TrapDeprecated,
 		}
 
-	// TODO: String(byte[] bytes, int offset, int length, String charsetName) *********** CHARSET
+	// String(byte[] bytes, int offset, int length, String charsetName)
 	ghelpers.MethodSignatures["java/lang/String.<init>([BIILjava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 4,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  newStringFromBytesSubsetCharsetName,
 		}
 
-	// TODO: String(byte[] bytes, int offset, int length, Charset charset) ************** CHARSET
+	// String(byte[] bytes, int offset, int length, Charset charset)
 	ghelpers.MethodSignatures["java/lang/String.<init>([BIILjava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 4,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  newStringFromBytesSubsetCharset,
 		}
 
-	// TODO: String(byte[] bytes, String charsetName) *********************************** CHARSET
+	// String(byte[] bytes, String charsetName)
 	ghelpers.MethodSignatures["java/lang/String.<init>([BLjava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  newStringFromBytesCharsetName,
 		}
 
-	// TODO: String(byte[] bytes, Charset charset) ************************************** CHARSET
+	// String(byte[] bytes, Charset charset)
 	ghelpers.MethodSignatures["java/lang/String.<init>([BLjava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  newStringFromBytesCharset,
 		}
 
 	// Instantiate a String from a character array
@@ -145,34 +145,6 @@ func Load_Lang_String() {
 		ghelpers.GMeth{
 			ParamSlots: 1,
 			GFunction:  newStringFromString,
-		}
-
-	// TODO: String(byte[] bytes, int offset, int length, String charsetName) *********** CHARSET
-	ghelpers.MethodSignatures["java/lang/String.<init>([BIILjava/lang/String;)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 4,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	// TODO: String(byte[] bytes, int offset, int length, Charset charset) ************** CHARSET
-	ghelpers.MethodSignatures["java/lang/String.<init>([BIILjava/nio/charset/Charset;)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 4,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	// TODO: String(byte[] bytes, String charsetName) *********************************** CHARSET
-	ghelpers.MethodSignatures["java/lang/String.<init>([BLjava/lang/String;)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	// TODO: String(byte[] bytes, Charset charset) ************************************** CHARSET
-	ghelpers.MethodSignatures["java/lang/String.<init>([BLjava/nio/charset/Charset;)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
 		}
 
 	// TODO: String(byte[] bytes, int hibyte, int offset, int count) *** DEPRECATED
@@ -374,11 +346,11 @@ func Load_Lang_String() {
 			GFunction:  ghelpers.TrapDeprecated,
 		}
 
-	// TODO: Encodes this String into a sequence of bytes using the given charset, storing the result into a new byte array.
+	// Encodes this String into a sequence of bytes using the given charset, storing the result into a new byte array.
 	ghelpers.MethodSignatures["java/lang/String.getBytes(Ljava/nio/charset/Charset;)[B"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  getBytesFromStringCharset,
 		}
 
 	// Encodes this String into a sequence of bytes using the named charset, storing the result into a new byte array. ************************ CHARSET
@@ -1025,6 +997,160 @@ func newStringFromBytesSubset(params []interface{}) interface{} {
 	return nil
 }
 
+func extractGoBytesFromByteArrayObj(arrObj *object.Object, caller string) ([]byte, *ghelpers.GErrBlk) {
+	if arrObj == nil || object.IsNull(arrObj) {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, caller+": byte array is null")
+	}
+	fld, ok := arrObj.FieldTable["value"]
+	if !ok {
+		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, caller+": missing value field")
+	}
+	switch v := fld.Fvalue.(type) {
+	case []byte:
+		return v, nil
+	case []types.JavaByte:
+		return object.GoByteArrayFromJavaByteArray(v), nil
+	default:
+		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, caller+": invalid byte array field")
+	}
+}
+
+// java/lang/String.<init>([BLjava/nio/charset/Charset;)V
+func newStringFromBytesCharset(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharset: byte array is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharset: charset is null")
+	}
+	obj := params[0].(*object.Object)
+	raw, errBlk := extractGoBytesFromByteArrayObj(params[1].(*object.Object), "newStringFromBytesCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+	csObj, ok := params[2].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "newStringFromBytesCharset: invalid Charset")
+	}
+	charsetName, ok := ghelpers.ExtractCharsetName(csObj)
+	if !ok {
+		charsetName = "UTF-8"
+	}
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw, charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("newStringFromBytesCharset: unsupported charset %q", charsetName))
+	}
+	object.UpdateValueFieldFromJavaBytes(obj, object.JavaByteArrayFromGoString(decoded))
+	return nil
+}
+
+// java/lang/String.<init>([BLjava/lang/String;)V
+func newStringFromBytesCharsetName(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharsetName: byte array is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesCharsetName: charsetName is null")
+	}
+	obj := params[0].(*object.Object)
+	raw, errBlk := extractGoBytesFromByteArrayObj(params[1].(*object.Object), "newStringFromBytesCharsetName")
+	if errBlk != nil {
+		return errBlk
+	}
+	csObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(csObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "newStringFromBytesCharsetName: charsetName is not a String")
+	}
+	charsetName := object.GoStringFromStringObject(csObj)
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw, charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, fmt.Sprintf("newStringFromBytesCharsetName: unsupported charset %q", charsetName))
+	}
+	object.UpdateValueFieldFromJavaBytes(obj, object.JavaByteArrayFromGoString(decoded))
+	return nil
+}
+
+// java/lang/String.<init>([BIILjava/nio/charset/Charset;)V
+func newStringFromBytesSubsetCharset(params []interface{}) interface{} {
+	if len(params) < 5 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharset: byte array is null")
+	}
+	if params[4] == nil || object.IsNull(params[4]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharset: charset is null")
+	}
+	obj := params[0].(*object.Object)
+	raw, errBlk := extractGoBytesFromByteArrayObj(params[1].(*object.Object), "newStringFromBytesSubsetCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+	ssStart := params[2].(int64)
+	ssLen := params[3].(int64)
+	totalLength := int64(len(raw))
+	if ssStart < 0 || ssLen < 0 || (ssStart+ssLen) > totalLength {
+		return ghelpers.GetGErrBlk(excNames.StringIndexOutOfBoundsException,
+			fmt.Sprintf("newStringFromBytesSubsetCharset: Invalid offset=%d length=%d for total=%d", ssStart, ssLen, totalLength))
+	}
+	csObj, ok := params[4].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "newStringFromBytesSubsetCharset: invalid Charset")
+	}
+	charsetName, ok := ghelpers.ExtractCharsetName(csObj)
+	if !ok {
+		charsetName = "UTF-8"
+	}
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw[ssStart:ssStart+ssLen], charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("newStringFromBytesSubsetCharset: unsupported charset %q", charsetName))
+	}
+	object.UpdateValueFieldFromJavaBytes(obj, object.JavaByteArrayFromGoString(decoded))
+	return nil
+}
+
+// java/lang/String.<init>([BIILjava/lang/String;)V
+func newStringFromBytesSubsetCharsetName(params []interface{}) interface{} {
+	if len(params) < 5 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharsetName: byte array is null")
+	}
+	if params[4] == nil || object.IsNull(params[4]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "newStringFromBytesSubsetCharsetName: charsetName is null")
+	}
+	obj := params[0].(*object.Object)
+	raw, errBlk := extractGoBytesFromByteArrayObj(params[1].(*object.Object), "newStringFromBytesSubsetCharsetName")
+	if errBlk != nil {
+		return errBlk
+	}
+	ssStart := params[2].(int64)
+	ssLen := params[3].(int64)
+	totalLength := int64(len(raw))
+	if ssStart < 0 || ssLen < 0 || (ssStart+ssLen) > totalLength {
+		return ghelpers.GetGErrBlk(excNames.StringIndexOutOfBoundsException,
+			fmt.Sprintf("newStringFromBytesSubsetCharsetName: Invalid offset=%d length=%d for total=%d", ssStart, ssLen, totalLength))
+	}
+	csObj, ok := params[4].(*object.Object)
+	if !ok || !object.IsStringObject(csObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "newStringFromBytesSubsetCharsetName: charsetName is not a String")
+	}
+	charsetName := object.GoStringFromStringObject(csObj)
+	decoded, ok := ghelpers.DecodeBytesWithCharset(raw[ssStart:ssStart+ssLen], charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, fmt.Sprintf("newStringFromBytesSubsetCharsetName: unsupported charset %q", charsetName))
+	}
+	object.UpdateValueFieldFromJavaBytes(obj, object.JavaByteArrayFromGoString(decoded))
+	return nil
+}
+
 // Instantiate a new string object from a Go int64 array (Java char array).
 // "java/lang/String.<init>([C)V"
 func newStringFromChars(params []interface{}) interface{} {
@@ -1290,6 +1416,32 @@ func getBytesFromString(params []interface{}) interface{} {
 		}
 	}
 	return object.MakePrimitiveObject("[B", types.JavaByteArray, bytes)
+}
+
+// java/lang/String.getBytes(Ljava/nio/charset/Charset;)[B
+func getBytesFromStringCharset(params []interface{}) interface{} {
+	if len(params) < 2 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "getBytesFromStringCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "getBytesFromStringCharset: charset is null")
+	}
+	strObj := params[0].(*object.Object)
+	csObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "getBytesFromStringCharset: invalid Charset")
+	}
+	charsetName, ok := ghelpers.ExtractCharsetName(csObj)
+	if !ok {
+		charsetName = "UTF-8"
+	}
+	s := object.GoStringFromStringObject(strObj)
+	encoded, ok := ghelpers.EncodeStringWithCharset(s, charsetName)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("getBytesFromStringCharset: unsupported charset %q", charsetName))
+	}
+	jba := object.JavaByteArrayFromGoByteArray(encoded)
+	return object.MakePrimitiveObject("[B", types.JavaByteArray, jba)
 }
 
 // java/lang/String.getBytes([BIIBI)V

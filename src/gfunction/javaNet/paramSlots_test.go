@@ -20,12 +20,14 @@ func loadAllJavaNet() {
 	Load_Net_Exceptions()
 	Load_Net_Http_HttpClient()
 	Load_Net_Http_HttpRequest()
+	Load_Net_Http_HttpResponse()
 	Load_Net_InetAddress()
 	Load_Net_InetSocketAddress()
 	Load_Net_ServerSocket()
 	Load_Net_Socket()
 	Load_Net_SocketAddress()
 	Load_Net_SocketOption()
+	Load_Net_URI()
 }
 
 const classPrefix = "java/net/"

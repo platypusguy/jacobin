@@ -23,6 +23,7 @@ func loadAllJavaUtil() {
 	Load_Util_Collection()
 	Load_Util_Concurrent_Atomic_AtomicInteger()
 	Load_Util_Concurrent_Atomic_Atomic_Long()
+	Load_Util_Concurrent_CountDownLatch()
 	Load_Util_Concurrent_CyclicBarrier()
 	Load_Util_Concurrent_Hash_Map()
 	Load_Util_Concurrent_TimeUnit()
