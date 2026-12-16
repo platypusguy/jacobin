@@ -15,6 +15,7 @@ import (
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"jacobin/src/excNames"
@@ -22,6 +23,7 @@ import (
 	"jacobin/src/object"
 	"jacobin/src/types"
 	"os"
+	pkcs12 "software.sslmate.com/src/go-pkcs12"
 	"sort"
 	"strings"
 	"sync"
@@ -529,6 +531,27 @@ func loadKeyStoreFromBytes(st *keyStoreState, data []byte, password string, hasP
 				cert:         NewX509CertificateObject(cert),
 			},
 		}
+		st.initialized = true
+		return nil
+	}
+	// Try PKCS12, the format of cacerts in upstream JDK 18+ builds
+	certs, err := pkcs12.DecodeTrustStore(data, password)
+	if errors.Is(err, pkcs12.ErrIncorrectPassword) {
+		return ghelpers.GetGErrBlk(excNames.IOException, "keystore password was incorrect")
+	}
+	if err != nil {
+		// A password-less store has no MAC and must be decoded with ""
+		certs, err = pkcs12.DecodeTrustStore(data, "")
+	}
+	if err == nil {
+		entries := make(map[string]*keyStoreEntry)
+		for i, cert := range certs {
+			entries[fmt.Sprintf("cert-%d", i+1)] = &keyStoreEntry{
+				creationDate: time.Now(),
+				cert:         NewX509CertificateObject(cert),
+			}
+		}
+		st.entries = entries
 		st.initialized = true
 		return nil
 	}
