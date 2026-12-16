@@ -127,12 +127,19 @@ func makeDialTLSContext(
 				connCfg.ServerName = host
 			}
 		}
-		if len(connCfg.NextProtos) == 0 {
-			if allowHTTP2 {
-				connCfg.NextProtos = []string{"h2", "http/1.1"}
-			} else {
-				connCfg.NextProtos = []string{"http/1.1"}
+		if !allowHTTP2 {
+			protos := make([]string, 0, len(connCfg.NextProtos))
+			for _, p := range connCfg.NextProtos {
+				if p != "h2" {
+					protos = append(protos, p)
+				}
 			}
+			if len(protos) == 0 {
+				protos = []string{"http/1.1"}
+			}
+			connCfg.NextProtos = protos
+		} else if len(connCfg.NextProtos) == 0 {
+			connCfg.NextProtos = []string{"h2", "http/1.1"}
 		}
 
 		if len(connCfg.Certificates) > 0 || connCfg.GetClientCertificate != nil {
