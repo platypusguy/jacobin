@@ -6,7 +6,6 @@ import (
 	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/types"
-	"runtime"
 	"testing"
 )
 
@@ -35,17 +34,13 @@ func TestLoad_Net_ServerSocket_RegistersAllMethods(t *testing.T) {
 }
 
 func TestServerSocket_BindTimeoutAndBindConflict(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Skipping test on Windows")
-	}
-
 	globals.InitGlobals("test")
 
 	cls := "java/net/ServerSocket"
 	ss := object.MakeEmptyObjectWithClassName(&cls)
 	loopback := makeLoopbackInetAddress()
-	if res := serverSocketInitPort([]any{ss, int64(0), int64(50), loopback}); res != nil {
-		t.Fatalf("ServerSocket(0) failed: %v", res)
+	if res := serverSocketInitPortBacklogAddr([]any{ss, int64(0), int64(50), loopback}); res != nil {
+		t.Fatalf("ServerSocket(0, 50, loopback) failed: %v", res)
 	}
 	defer serverSocketClose([]any{ss})
 
@@ -74,7 +69,7 @@ func TestServerSocket_BindTimeoutAndBindConflict(t *testing.T) {
 
 	// Binding a second ServerSocket to the same port -> BindException
 	ss2 := object.MakeEmptyObjectWithClassName(&cls)
-	bindRes := serverSocketInitPort([]any{ss2, port, int64(50), loopback})
+	bindRes := serverSocketInitPortBacklogAddr([]any{ss2, port, int64(50), loopback})
 	if errBlk, ok := bindRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.BindException {
 		t.Fatalf("expected BindException on port conflict, got %v", bindRes)
 	}
