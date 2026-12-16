@@ -70,6 +70,42 @@ func newInvalidSSLSessionState(host string, port int) *sslSessionState {
 	}
 }
 
+func init() {
+	javaNet.SSLSessionFromTLSStateFunc = NewSSLSessionObjectFromConnectionState
+}
+
+// NewSSLSessionObjectFromConnectionState constructs a valid javax/net/ssl/SSLSession
+// object from a completed Go *tls.ConnectionState.
+func NewSSLSessionObjectFromConnectionState(cs *tls.ConnectionState, peerHost string, peerPort int, localCerts []*x509.Certificate) *object.Object {
+	if cs == nil {
+		return nil
+	}
+	sessID := make([]byte, 32)
+	_, _ = rand.Read(sessID)
+	now := time.Now().UnixMilli()
+	peerCerts := make([]*x509.Certificate, len(cs.PeerCertificates))
+	copy(peerCerts, cs.PeerCertificates)
+	var localCopy []*x509.Certificate
+	if len(localCerts) > 0 {
+		localCopy = make([]*x509.Certificate, len(localCerts))
+		copy(localCopy, localCerts)
+	}
+	sessState := &sslSessionState{
+		id:               sessID,
+		cipherSuite:      tls.CipherSuiteName(cs.CipherSuite),
+		protocol:         tlsVersionToJavaProtocol(cs.Version),
+		peerHost:         peerHost,
+		peerPort:         peerPort,
+		peerCerts:        peerCerts,
+		localCerts:       localCopy,
+		creationTime:     now,
+		lastAccessedTime: now,
+		valid:            true,
+		values:           make(map[string]any),
+	}
+	return newSSLSessionObjectFromState(sessState)
+}
+
 func newSSLSessionObjectFromState(st *sslSessionState) *object.Object {
 	className := sslSessionClassName
 	obj := object.MakeEmptyObjectWithClassName(&className)
@@ -128,6 +164,8 @@ func newSSLSocketState(cfg *tls.Config) *sslSocketState {
 // Load_Javax_Net_Ssl_SSLSocket registers javax/net/ssl/SSLSocket,
 // javax/net/ssl/SSLSession, and SSL socket streams.
 func Load_Javax_Net_Ssl_SSLSocket() {
+	javaNet.SSLSessionFromTLSStateFunc = NewSSLSessionObjectFromConnectionState
+
 	// ---- javax/net/ssl/SSLSocket ----
 	ghelpers.MethodSignatures["javax/net/ssl/SSLSocket.<clinit>()V"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
@@ -468,6 +506,44 @@ func wrapConnInSSLSocket(cfg *tls.Config, conn net.Conn, host string, port int, 
 	return sockObj
 }
 
+func makeAcceptedSSLSocketObject(
+	conn net.Conn,
+	cfg *tls.Config,
+	useClientMode bool,
+	needClientAuth bool,
+	wantClientAuth bool,
+	enableSessionCreate bool,
+	enabledProtocols []string,
+	enabledCipherSuites []string,
+) *object.Object {
+	sockObj := makeSSLSocketObject(cfg)
+	st := getOrInitSSLSocketState(sockObj)
+	st.rawConn = conn
+	st.autoClose = true
+	st.connected = true
+	st.useClientMode = useClientMode
+	st.needClientAuth = needClientAuth
+	st.wantClientAuth = wantClientAuth
+	st.enableSessionCreate = enableSessionCreate
+	if len(enabledProtocols) > 0 {
+		st.enabledProtocols = append([]string(nil), enabledProtocols...)
+	}
+	if len(enabledCipherSuites) > 0 {
+		st.enabledCipherSuites = append([]string(nil), enabledCipherSuites...)
+	}
+	if conn != nil {
+		st.localAddr, st.localPort = netAddrToJavaInetAndPort(conn.LocalAddr())
+		st.remoteAddr, st.remotePort = netAddrToJavaInetAndPort(conn.RemoteAddr())
+		if tcpAddr, ok := conn.RemoteAddr().(*net.TCPAddr); ok && tcpAddr != nil {
+			if tcpAddr.IP != nil {
+				st.host = tcpAddr.IP.String()
+			}
+			st.port = tcpAddr.Port
+		}
+	}
+	return sockObj
+}
+
 // ----------------------- SSLSocket Constructors -----------------------
 
 func sslSocketInitEmpty(params []any) any {
@@ -632,11 +708,63 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 
 	// Build the TLS connection at handshake time so it uses the current socket settings.
 	cfg := st.tlsConfig.Clone()
-	if cfg.ServerName == "" && st.host != "" {
-		cfg.ServerName = st.host
-	}
 	cfg.CipherSuites = cipherSuiteIDs(st.enabledCipherSuites)
-	st.tlsConn = tls.Client(st.rawConn, cfg)
+	var selectedClientCert *tls.Certificate
+	var localCerts []*x509.Certificate
+	if st.useClientMode {
+		if cfg.ServerName == "" && st.host != "" {
+			cfg.ServerName = st.host
+		}
+		if len(cfg.Certificates) > 0 || cfg.GetClientCertificate != nil {
+			origGetClientCert := cfg.GetClientCertificate
+			certs := make([]tls.Certificate, len(cfg.Certificates))
+			copy(certs, cfg.Certificates)
+			cfg.GetClientCertificate = func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				var chosen *tls.Certificate
+				var err error
+				if origGetClientCert != nil {
+					chosen, err = origGetClientCert(cri)
+					if err != nil {
+						return nil, err
+					}
+				} else {
+					chosen = new(tls.Certificate)
+					for i := range certs {
+						c := &certs[i]
+						if sErr := cri.SupportsCertificate(c); sErr != nil {
+							continue
+						}
+						chosen = c
+						break
+					}
+				}
+				if chosen != nil && len(chosen.Certificate) > 0 {
+					selectedClientCert = chosen
+				} else {
+					selectedClientCert = nil
+				}
+				return chosen, nil
+			}
+		}
+		st.tlsConn = tls.Client(st.rawConn, cfg)
+	} else {
+		cfg.ServerName = ""
+		if st.needClientAuth {
+			cfg.ClientAuth = tls.RequireAndVerifyClientCert
+		} else if st.wantClientAuth {
+			cfg.ClientAuth = tls.VerifyClientCertIfGiven
+		} else {
+			cfg.ClientAuth = tls.NoClientCert
+		}
+		if len(cfg.Certificates) > 0 {
+			for _, raw := range cfg.Certificates[0].Certificate {
+				if c, err := x509.ParseCertificate(raw); err == nil {
+					localCerts = append(localCerts, c)
+				}
+			}
+		}
+		st.tlsConn = tls.Server(st.rawConn, cfg)
+	}
 	tlsConn := st.tlsConn
 	if st.soTimeoutMs > 0 {
 		_ = tlsConn.SetDeadline(time.Now().Add(time.Duration(st.soTimeoutMs) * time.Millisecond))
@@ -649,6 +777,18 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 	}
 	if err != nil {
 		return ghelpers.GetGErrBlk(excNames.SSLHandshakeException, err.Error())
+	}
+
+	if selectedClientCert != nil {
+		for i, raw := range selectedClientCert.Certificate {
+			if i == 0 && selectedClientCert.Leaf != nil {
+				localCerts = append(localCerts, selectedClientCert.Leaf)
+				continue
+			}
+			if c, pErr := x509.ParseCertificate(raw); pErr == nil {
+				localCerts = append(localCerts, c)
+			}
+		}
 	}
 
 	cs := tlsConn.ConnectionState()
@@ -664,6 +804,7 @@ func ensureHandshakeDone(fs *list.List, sockObj *object.Object) *ghelpers.GErrBl
 		peerHost:         st.host,
 		peerPort:         st.port,
 		peerCerts:        cs.PeerCertificates,
+		localCerts:       localCerts,
 		creationTime:     now,
 		lastAccessedTime: now,
 		valid:            true,
@@ -709,7 +850,7 @@ func sslSocketGetSession(params []any) any {
 		st.mu.Unlock()
 		return sess
 	}
-	connected := st.connected && !st.closed && st.tlsConn != nil
+	connected := st.connected && !st.closed && st.rawConn != nil
 	host := st.host
 	port := st.port
 	st.mu.Unlock()

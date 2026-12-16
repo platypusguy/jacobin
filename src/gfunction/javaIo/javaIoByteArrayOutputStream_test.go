@@ -240,15 +240,37 @@ func TestByteArrayOutputStream_WriterAndTrapMethods(t *testing.T) {
 		t.Errorf("writer.Close returned err=%v", err)
 	}
 
-	// Trap methods
+	// ToString with charset name and Charset object
 	res := ByteArrayOutputStreamToStringCharsetName([]any{obj, object.StringObjectFromGoString("UTF-8")})
-	if _, isErr := res.(*ghelpers.GErrBlk); !isErr {
-		t.Errorf("Expected trap GErrBlk for ToStringCharsetName, got %v", res)
+	if sObj, ok := res.(*object.Object); !ok || object.GoStringFromStringObject(sObj) != "TestWriter" {
+		t.Errorf("Expected 'TestWriter' for ToStringCharsetName(UTF-8), got %v", res)
+	}
+
+	res = ByteArrayOutputStreamToStringCharsetName([]any{obj, object.StringObjectFromGoString("NO-SUCH-CHARSET")})
+	if errBlk, isErr := res.(*ghelpers.GErrBlk); !isErr || errBlk.ExceptionType != excNames.UnsupportedEncodingException {
+		t.Errorf("Expected UnsupportedEncodingException for unknown charset, got %v", res)
+	}
+
+	csCls := "java/nio/charset/Charset"
+	isoObj := object.MakeEmptyObjectWithClassName(&csCls)
+	isoObj.FieldTable["name"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString("ISO-8859-1")}
+	res = ByteArrayOutputStreamToStringCharset([]any{obj, isoObj})
+	if sObj, ok := res.(*object.Object); !ok || object.GoStringFromStringObject(sObj) != "TestWriter" {
+		t.Errorf("Expected 'TestWriter' for ToStringCharset(ISO-8859-1), got %v", res)
 	}
 
 	res = ByteArrayOutputStreamToStringCharset([]any{obj, object.Null})
-	if _, isErr := res.(*ghelpers.GErrBlk); !isErr {
-		t.Errorf("Expected trap GErrBlk for ToStringCharset, got %v", res)
+	if errBlk, isErr := res.(*ghelpers.GErrBlk); !isErr || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Errorf("Expected NullPointerException for ToStringCharset(null), got %v", res)
+	}
+
+	// Non-ASCII ISO-8859-1 decoding check
+	latinObj := object.MakeEmptyObject()
+	ByteArrayOutputStreamInit([]any{latinObj})
+	ByteArrayOutputStreamWriteInt([]any{latinObj, int64(0xE9)}) // 'é' in ISO-8859-1
+	res = ByteArrayOutputStreamToStringCharset([]any{latinObj, isoObj})
+	if sObj, ok := res.(*object.Object); !ok || object.GoStringFromStringObject(sObj) != "é" {
+		t.Errorf("Expected 'é' for ISO-8859-1 0xE9, got %v", res)
 	}
 
 	res = ByteArrayOutputStreamWriteTo([]any{obj, object.Null})

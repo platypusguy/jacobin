@@ -77,11 +77,13 @@ func TestKeyStoreLifecycleAndJKSRoundTrip(t *testing.T) {
 		t.Fatalf("expected KeyStoreException, got %v", res)
 	}
 
-	// PKCS12 is not supported and must fail with a clear KeyStoreException.
-	if res := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}); res == nil {
-		t.Fatalf("expected KeyStoreException for unsupported PKCS12 type")
-	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.KeyStoreException || errBlk.ErrMsg != "KeyStore type PKCS12 is not supported" {
-		t.Fatalf("expected clear KeyStoreException for PKCS12, got %v", res)
+	// getInstance PKCS12 is supported.
+	p12Obj, ok := keyStoreGetInstance([]any{object.StringObjectFromGoString("PKCS12")}).(*object.Object)
+	if !ok || p12Obj == nil {
+		t.Fatalf("expected KeyStore object for PKCS12")
+	}
+	if got := object.GoStringFromStringObject(keyStoreGetType([]any{p12Obj}).(*object.Object)); got != "PKCS12" {
+		t.Fatalf("expected type PKCS12, got %s", got)
 	}
 
 	// getInstance JKS

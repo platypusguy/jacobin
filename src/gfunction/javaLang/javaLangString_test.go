@@ -1348,3 +1348,78 @@ func TestString_JavaByteArrayFromGoString_MultiByte(t *testing.T) {
 		t.Fatalf("expected E2 82 AC, got %02X %02X %02X", byte(jba[0]), byte(jba[1]), byte(jba[2]))
 	}
 }
+
+func makeTestCharsetObject(name string) *object.Object {
+	cls := "java/nio/charset/Charset"
+	obj := object.MakeEmptyObjectWithClassName(&cls)
+	obj.FieldTable["name"] = object.Field{
+		Ftype:  types.StringClassRef,
+		Fvalue: object.StringObjectFromGoString(name),
+	}
+	return obj
+}
+
+func TestString_CharsetConstructorsAndGetBytes(t *testing.T) {
+	globals.InitGlobals("test")
+	globals.InitStringPool()
+
+	utf8 := makeTestCharsetObject("UTF-8")
+	iso := makeTestCharsetObject("ISO-8859-1")
+
+	// new String(byte[], Charset) with UTF-8
+	rawUTF8 := object.MakePrimitiveObject("[B", types.JavaByteArray, object.JavaByteArrayFromGoByteArray([]byte("café")))
+	sObj := object.NewStringObject()
+	if res := newStringFromBytesCharset([]interface{}{sObj, rawUTF8, utf8}); res != nil {
+		t.Fatalf("newStringFromBytesCharset(UTF-8) failed: %v", res)
+	}
+	if got := object.GoStringFromStringObject(sObj); got != "café" {
+		t.Fatalf("expected 'café', got %q", got)
+	}
+
+	// getBytes(Charset) with ISO-8859-1
+	out := getBytesFromStringCharset([]interface{}{sObj, iso})
+	arrObj, ok := out.(*object.Object)
+	if !ok {
+		t.Fatalf("getBytesFromStringCharset(ISO-8859-1) failed: %v", out)
+	}
+	gotISO := bytesFromByteArrayObject(arrObj)
+	wantISO := []byte{'c', 'a', 'f', 0xE9}
+	if string(gotISO) != string(wantISO) {
+		t.Fatalf("ISO-8859-1 bytes mismatch: got %x want %x", gotISO, wantISO)
+	}
+
+	// new String(byte[], offset, len, Charset) with ISO-8859-1
+	sSub := object.NewStringObject()
+	if res := newStringFromBytesSubsetCharset([]interface{}{sSub, arrObj, int64(2), int64(2), iso}); res != nil {
+		t.Fatalf("newStringFromBytesSubsetCharset failed: %v", res)
+	}
+	if got := object.GoStringFromStringObject(sSub); got != "fé" {
+		t.Fatalf("expected 'fé', got %q", got)
+	}
+
+	// new String(byte[], String charsetName) and unsupported charset
+	sName := object.NewStringObject()
+	if res := newStringFromBytesCharsetName([]interface{}{sName, arrObj, object.StringObjectFromGoString("ISO-8859-1")}); res != nil {
+		t.Fatalf("newStringFromBytesCharsetName failed: %v", res)
+	}
+	if got := object.GoStringFromStringObject(sName); got != "café" {
+		t.Fatalf("expected 'café', got %q", got)
+	}
+
+	errRes := newStringFromBytesCharsetName([]interface{}{object.NewStringObject(), arrObj, object.StringObjectFromGoString("BAD-CS")})
+	if errBlk, ok := errRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.UnsupportedEncodingException {
+		t.Fatalf("expected UnsupportedEncodingException, got %v", errRes)
+	}
+
+	// Out-of-bounds subset check
+	oobRes := newStringFromBytesSubsetCharsetName([]interface{}{object.NewStringObject(), arrObj, int64(3), int64(5), object.StringObjectFromGoString("UTF-8")})
+	if errBlk, ok := oobRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.StringIndexOutOfBoundsException {
+		t.Fatalf("expected StringIndexOutOfBoundsException, got %v", oobRes)
+	}
+
+	// Null charset check
+	nullRes := getBytesFromStringCharset([]interface{}{sObj, object.Null})
+	if errBlk, ok := nullRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NullPointerException, got %v", nullRes)
+	}
+}

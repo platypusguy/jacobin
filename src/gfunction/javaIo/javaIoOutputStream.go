@@ -221,10 +221,31 @@ func outputStreamWriteBytesRange(params []any) any {
 		}
 	}
 
-	// Slower path: delegate to the subclass "write([BII)V" method.
+	// Slower path: delegate to the subclass "write([BII)V" or "write(I)V" method.
 	subclassName := *stringPool.GetStringPointer(outputStreamObj.KlassName)
 	if length == 0 || subclassName == types.ClassNameOutputStream {
 		return nil // nullOutputStream or nothing to write
+	}
+
+	if gm, ok := ghelpers.MethodSignatures[subclassName+".write([BII)V"]; ok && gm.GFunction != nil {
+		if gm.NeedsContext {
+			return gm.GFunction([]any{fs, outputStreamObj, arrObj, offset, length})
+		}
+		return gm.GFunction([]any{outputStreamObj, arrObj, offset, length})
+	}
+	if gm, ok := ghelpers.MethodSignatures[subclassName+".write(I)V"]; ok && gm.GFunction != nil {
+		for i := offset; i < offset+length; i++ {
+			var res any
+			if gm.NeedsContext {
+				res = gm.GFunction([]any{fs, outputStreamObj, int64(javaBytes[i])})
+			} else {
+				res = gm.GFunction([]any{outputStreamObj, int64(javaBytes[i])})
+			}
+			if _, isErr := res.(*ghelpers.GErrBlk); isErr {
+				return res
+			}
+		}
+		return nil
 	}
 
 	for i := offset; i < offset+length; i++ {

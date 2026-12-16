@@ -16,6 +16,7 @@ import (
 	"io"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/gfunction/javaNet"
 	"jacobin/src/gfunction/javaSecurity"
 	"jacobin/src/globals"
 	"jacobin/src/object"
@@ -336,5 +337,67 @@ func TestSSLSocketEndToEndTLSHandshakeAndIO(t *testing.T) {
 		t.Fatalf("expected SSLHandshakeException for untrusted server cert")
 	} else if errBlk, ok := res.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.SSLHandshakeException {
 		t.Fatalf("expected SSLHandshakeException, got %v", res)
+	}
+}
+
+func TestNewSSLSessionObjectFromConnectionState(t *testing.T) {
+	globals.InitGlobals("test")
+	javaSecurity.Load_Security_Cert_Certificate()
+	javaSecurity.Load_Security_Cert_X509Certificate()
+	Load_Javax_Net_Ssl_SSLSocket()
+
+	if javaNet.SSLSessionFromTLSStateFunc == nil {
+		t.Fatalf("expected javaxNet to register javaNet.SSLSessionFromTLSStateFunc")
+	}
+	if got := NewSSLSessionObjectFromConnectionState(nil, "example.com", 443, nil); got != nil {
+		t.Fatalf("expected nil for nil ConnectionState, got %v", got)
+	}
+
+	caCert, srvTLSCert := generateCAAndServerCert(t)
+	srvCert, err := x509.ParseCertificate(srvTLSCert.Certificate[0])
+	if err != nil {
+		t.Fatalf("failed to parse server cert: %v", err)
+	}
+
+	cs := &tls.ConnectionState{
+		Version:          tls.VersionTLS13,
+		CipherSuite:      tls.TLS_AES_128_GCM_SHA256,
+		ServerName:       "example.com",
+		PeerCertificates: []*x509.Certificate{srvCert, caCert},
+	}
+
+	sessObj := javaNet.SSLSessionFromTLSStateFunc(cs, "example.com", 443, []*x509.Certificate{caCert})
+	if sessObj == nil {
+		t.Fatalf("expected non-nil SSLSession object")
+	}
+	if valid := sslSessionIsValid([]any{sessObj}); valid != types.JavaBoolTrue {
+		t.Fatalf("expected valid SSLSession, got %v", valid)
+	}
+	if proto := object.GoStringFromStringObject(sslSessionGetProtocol([]any{sessObj}).(*object.Object)); proto != "TLSv1.3" {
+		t.Fatalf("expected protocol TLSv1.3, got %q", proto)
+	}
+	if suite := object.GoStringFromStringObject(sslSessionGetCipherSuite([]any{sessObj}).(*object.Object)); suite != "TLS_AES_128_GCM_SHA256" {
+		t.Fatalf("expected cipher suite TLS_AES_128_GCM_SHA256, got %q", suite)
+	}
+	if host := object.GoStringFromStringObject(sslSessionGetPeerHost([]any{sessObj}).(*object.Object)); host != "example.com" {
+		t.Fatalf("expected peerHost example.com, got %q", host)
+	}
+	if port := sslSessionGetPeerPort([]any{sessObj}); port != int64(443) {
+		t.Fatalf("expected peerPort 443, got %v", port)
+	}
+
+	peerCertsObj := sslSessionGetPeerCertificates([]any{sessObj}).(*object.Object)
+	peerCerts := peerCertsObj.FieldTable["value"].Fvalue.([]*object.Object)
+	if len(peerCerts) != 2 {
+		t.Fatalf("expected 2 peer certificates, got %d", len(peerCerts))
+	}
+	if x, ok := javaSecurity.GetX509Certificate(peerCerts[0]); !ok || x.Subject.CommonName != "localhost" {
+		t.Fatalf("unexpected first peer cert: ok=%v cert=%v", ok, x)
+	}
+
+	localCertsObj := sslSessionGetLocalCertificates([]any{sessObj}).(*object.Object)
+	localCerts := localCertsObj.FieldTable["value"].Fvalue.([]*object.Object)
+	if len(localCerts) != 1 {
+		t.Fatalf("expected 1 local certificate, got %d", len(localCerts))
 	}
 }

@@ -1668,3 +1668,18 @@ func ExtractInetAddressInfo(addrObj *object.Object) (string, net.IP, bool) {
 func MakeInetAddressObjectFromIP(hostName string, ip net.IP) *object.Object {
 	return makeInetAddressObject(hostName, ip)
 }
+
+// MakeWildcardInetAddress constructs the wildcard 0.0.0.0 java/net/InetAddress object.
+func MakeWildcardInetAddress() *object.Object {
+	return makeWildcardInetAddress()
+}
+
+// ExtractInetSocketAddressInfo returns (addrObj, hostname, port, ok) from a java/net/InetSocketAddress object.
+func ExtractInetSocketAddressInfo(obj *object.Object) (*object.Object, string, int64, bool) {
+	return extractInetSocketAddress(obj)
+}
+
+// MakeInetSocketAddressObject constructs a java/net/InetSocketAddress object.
+func MakeInetSocketAddressObject(addr *object.Object, hostname string, port int64) *object.Object {
+	return makeInetSocketAddressObject(addr, hostname, port)
+}
