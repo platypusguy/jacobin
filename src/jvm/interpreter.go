@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"jacobin/src/bytecode"
 	"jacobin/src/classloader"
 	"jacobin/src/excNames"
 	"jacobin/src/exceptions"
@@ -412,9 +413,18 @@ func interpret(fs *list.List) {
 			}
 		}
 	} else { // high-performance, non-tracing loop
+		var ret int
 		for fr.PC < len(fr.Meth) {
 			opcode := fr.Meth[fr.PC]
-			ret := DispatchTable[opcode](fr, 0)
+			switch opcode {
+			case bytecode.ZALOAD_0:
+				fr.TOS += 1
+				fr.OpStack[fr.TOS] = fr.Locals[0]
+				ret = 1
+			default:
+				ret = DispatchTable[opcode](fr, 0)
+			}
+
 			if ret < SPECIAL_CASE && ret != 0 {
 				fr.PC += ret
 			} else {
