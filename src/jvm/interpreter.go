@@ -384,31 +384,55 @@ func interpret(fs *list.List) {
 	}()
 
 	// the main bytecode interpreter loop
-	for fr.PC < len(fr.Meth) {
-		if globals.TraceInst {
+	if globals.TraceInst { // slower, tracing loop
+		for fr.PC < len(fr.Meth) {
 			traceInfo := EmitTraceData(fr)
 			trace.Trace(traceInfo)
-		}
 
-		opcode := fr.Meth[fr.PC]
-		ret := DispatchTable[opcode](fr, 0)
-		if ret < SPECIAL_CASE && ret != 0 {
-			fr.PC += ret
-		} else {
-			switch ret {
-			case 0:
-				// exiting will either end program or call this function
-				// again for the frame at the top of the frame stack
-				return
-			case ERROR_OCCURRED: // occurs only in tests
-				fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
-				return
-			case RESUME_HERE: // continue processing from the present fr.PC
-				// This primarily occurs when an exception is caught. The catch resets
-				// the PC to the catch code to execute. So, we don't need any update to
-				// the PC. However, we have to refresh the current frame b/c the
-				// exception will refresh the topmost frame with any exception handling
-				fr = fs.Front().Value.(*frames.Frame)
+			opcode := fr.Meth[fr.PC]
+			ret := DispatchTable[opcode](fr, 0)
+			if ret < SPECIAL_CASE && ret != 0 {
+				fr.PC += ret
+			} else {
+				switch ret {
+				case 0:
+					// exiting will either end program or call this function
+					// again for the frame at the top of the frame stack
+					return
+				case ERROR_OCCURRED: // occurs only in tests
+					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
+					return
+				case RESUME_HERE: // continue processing from the present fr.PC
+					// This primarily occurs when an exception is caught. The catch resets
+					// the PC to the catch code to execute. So, we don't need any update to
+					// the PC. However, we have to refresh the current frame b/c the
+					// exception will refresh the topmost frame with any exception handling
+					fr = fs.Front().Value.(*frames.Frame)
+				}
+			}
+		}
+	} else { // high-performance, non-tracing loop
+		for fr.PC < len(fr.Meth) {
+			opcode := fr.Meth[fr.PC]
+			ret := DispatchTable[opcode](fr, 0)
+			if ret < SPECIAL_CASE && ret != 0 {
+				fr.PC += ret
+			} else {
+				switch ret {
+				case 0:
+					// exiting will either end program or call this function
+					// again for the frame at the top of the frame stack
+					return
+				case ERROR_OCCURRED: // occurs only in tests
+					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
+					return
+				case RESUME_HERE: // continue processing from the present fr.PC
+					// This primarily occurs when an exception is caught. The catch resets
+					// the PC to the catch code to execute. So, we don't need any update to
+					// the PC. However, we have to refresh the current frame b/c the
+					// exception will refresh the topmost frame with any exception handling
+					fr = fs.Front().Value.(*frames.Frame)
+				}
 			}
 		}
 	}
