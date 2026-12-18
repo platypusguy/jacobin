@@ -156,6 +156,7 @@ var OnWindows = runtime.GOOS == "windows"
 
 // Optimization trackers
 var XiaddFrequency int // how many times were XIADD-style optimizations performed
+var Zbytecodes int     // how many times were ZBYTECODE-style optimizations performed
 
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {

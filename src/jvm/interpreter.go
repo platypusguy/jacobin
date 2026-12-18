@@ -416,12 +416,18 @@ func interpret(fs *list.List) {
 		var ret int
 		for fr.PC < len(fr.Meth) {
 			opcode := fr.Meth[fr.PC]
+			if globals.TraceStats {
+				globals.Zbytecodes++
+			}
 			switch opcode {
 			case bytecode.ZALOAD_0:
 				fr.TOS += 1
 				fr.OpStack[fr.TOS] = fr.Locals[0]
 				ret = 1
 			default:
+				if globals.TraceStats {
+					globals.Zbytecodes--
+				}
 				ret = DispatchTable[opcode](fr, 0)
 			}
 
