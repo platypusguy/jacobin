@@ -424,6 +424,18 @@ func interpret(fs *list.List) {
 				fr.TOS += 1
 				fr.OpStack[fr.TOS] = fr.Locals[0]
 				ret = 1
+			case bytecode.ZALOAD_1:
+				fr.TOS += 1
+				fr.OpStack[fr.TOS] = fr.Locals[1]
+				ret = 1
+			case bytecode.ZALOAD_2:
+				fr.TOS += 1
+				fr.OpStack[fr.TOS] = fr.Locals[2]
+				ret = 1
+			case bytecode.ZALOAD_3:
+				fr.TOS += 1
+				fr.OpStack[fr.TOS] = fr.Locals[3]
+				ret = 1
 			default:
 				if globals.TraceStats {
 					globals.Zbytecodes--

@@ -6,8 +6,12 @@
 
 package bytecode
 
+// the high-performance bytecodes, which replace the bytecodes without the 'Z' prefix
 const (
 	ZALOAD_0 = 0xD0
+	ZALOAD_1 = 0xD1
+	ZALOAD_2 = 0xD2
+	ZALOAD_3 = 0xD3
 )
 
 // Bytecodes 0xD0-EF are reserved for use in bytecode acceleration in the interpreter.
