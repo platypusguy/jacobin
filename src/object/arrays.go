@@ -13,7 +13,9 @@ import (
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"jacobin/src/types"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -302,4 +304,40 @@ func ArrayLength(arrayRef *Object) int64 {
 		excNames.IllegalArgumentException,
 		fmt.Sprintf("ArrayLength: unexpected array type: %v", arrayType))
 	return -1
+}
+
+// CloneArray returns a new array object of the same array class whose backing
+// slice is a copy of the original's. The copy is shallow: for reference arrays
+// (including the outer array of a multi-dimensional array), the element
+// references are copied, not the objects they refer to.
+func CloneArray(oldArray *Object) (*Object, error) {
+	newArray := MakeEmptyObject()
+	newArray.KlassName = oldArray.KlassName
+
+	oldArray.ThMutex.RLock()
+	defer oldArray.ThMutex.RUnlock()
+
+	valueField, found := oldArray.FieldTable["value"]
+	if !found {
+		return nil, fmt.Errorf("CloneArray: object has no array value field")
+	}
+
+	switch backing := valueField.Fvalue.(type) {
+	case []types.JavaByte:
+		valueField.Fvalue = slices.Clone(backing)
+	case []int64:
+		valueField.Fvalue = slices.Clone(backing)
+	case []float64:
+		valueField.Fvalue = slices.Clone(backing)
+	case []*Object:
+		valueField.Fvalue = slices.Clone(backing)
+	default:
+		return nil, fmt.Errorf("CloneArray: unsupported array backing type %T", backing)
+	}
+
+	newArray.ThMutex.Lock()
+	defer newArray.ThMutex.Unlock()
+	maps.Copy(newArray.FieldTable, oldArray.FieldTable)
+	newArray.FieldTable["value"] = valueField // replaces the aliased entry copied above
+	return newArray, nil
 }

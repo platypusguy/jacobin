@@ -86,7 +86,7 @@ func iteratorHasNext(params []interface{}) interface{} {
 		if index < int64(len(wlist)) {
 			return types.JavaBoolTrue
 		}
-	case "java/util/LinkedList":
+	case "java/util/LinkedList", "java/util/List":
 		nextNode := self.FieldTable[iteratorNextNodeField].Fvalue
 		if nextNode != nil && nextNode != (*list.Element)(nil) {
 			return types.JavaBoolTrue

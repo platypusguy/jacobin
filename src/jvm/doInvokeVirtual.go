@@ -21,6 +21,7 @@ import (
 	"jacobin/src/trace"
 	"jacobin/src/util"
 	"runtime/debug"
+	"strings"
 )
 
 /* Implementation of the INVOKEVIRTUAL instruction (opcode 0xB6)
@@ -35,7 +36,7 @@ import (
 func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 	var className, methodName, methodType, fqn string
 	var mtEntry classloader.MTentry
-	var shouldCacheMeth bool
+	var shouldCacheMeth, isArrayClass bool
 	var err error
 
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
@@ -71,7 +72,18 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 	// Get the method table entry for the FQN indicated in CP.
 	className, methodName, methodType, fqn = classloader.GetMethInfoFromCPmethref(CP, CPslot)
 	mtEntry = classloader.GetMtableEntry(fqn)
-	if mtEntry.Meth == nil { // if the method is not in the method table, search classes or superclasses
+
+	// Array classes (e.g., [Ljava/lang/String;, [[I) have no class file and are unbounded in
+	// number, so they cannot each be registered. Every array class inherits its methods from
+	// Object, so use the canonical entry registered under [Ljava/lang/Object;.
+	isArrayClass = strings.HasPrefix(className, "[")
+	if mtEntry.Meth == nil && isArrayClass {
+		mtEntry = classloader.GetMtableEntry("[Ljava/lang/Object;." + methodName + methodType)
+	}
+
+	// If the method is not in the method table, search classes or superclasses.
+	// Array classes have no class file, so there is nothing to search for them.
+	if mtEntry.Meth == nil && !isArrayClass {
 		mtEntry, err = classloader.FetchMethodAndCP(className, methodName, methodType)
 	}
 
@@ -90,12 +102,13 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 					break
 				}
 			} // end of search of interfaces if method has any
+		}
 
-			// Any matches in the interfaces?
-			if err != nil || mtEntry.Meth == nil {
-				// method was not found in interfaces, so throw an exception
-				return throwInvokevirtualException(fr, excNames.NoSuchMethodError, "Class method not found: "+fqn)
-			}
+		// Any matches in the interfaces? This check is outside the klass != nil test so that a
+		// class that is not loaded, or that has no interfaces, also gets NoSuchMethodError
+		// instead of falling through with a nil mtEntry.Meth.
+		if err != nil || mtEntry.Meth == nil {
+			return throwInvokevirtualException(fr, excNames.NoSuchMethodError, "Class method not found: "+fqn)
 		}
 	}
 
