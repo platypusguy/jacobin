@@ -832,10 +832,6 @@ func checkIload0(meth *methData) int {
 	meth.TOS += 1
 	meth.StackOps[meth.TOS] = frames.OpInt
 
-	if !globals.TraceInst { // if not tracing, rewrite with faster bytecode
-		meth.Code[meth.PC] = bytecode.ZILOAD_0
-	}
-
 	return 1
 }
 
@@ -851,9 +847,6 @@ func checkIload1(meth *methData) int {
 	meth.TOS += 1
 	meth.StackOps[meth.TOS] = frames.OpInt
 
-	if !globals.TraceInst { // if not tracing, rewrite with faster bytecode
-		meth.Code[meth.PC] = bytecode.ZILOAD_1
-	}
 	return 1
 }
 
@@ -869,9 +862,6 @@ func checkIload2(meth *methData) int {
 	meth.TOS += 1
 	meth.StackOps[meth.TOS] = frames.OpInt
 
-	if !globals.TraceInst { // if not tracing, rewrite with faster bytecode
-		meth.Code[meth.PC] = bytecode.ZILOAD_2
-	}
 	return 1
 }
 
@@ -886,10 +876,6 @@ func checkIload3(meth *methData) int {
 
 	meth.TOS += 1
 	meth.StackOps[meth.TOS] = frames.OpInt
-
-	if !globals.TraceInst { // if not tracing, rewrite with faster bytecode
-		meth.Code[meth.PC] = bytecode.ZILOAD_3
-	}
 
 	return 1
 }

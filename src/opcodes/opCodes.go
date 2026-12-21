@@ -416,4 +416,27 @@ var BytecodeNames = []string{
 	"GOTO_W",          // 0xC8
 	"JSR_W",           // 0xC9
 	"BREAKPOINT",      // 0xCA
+	"INVALID",         // 0xCB
+	"INVALID",         // 0xCC
+	"INVALID",         // 0xCD
+	"INVALID",         // 0xCE
+	"INVALID",         // 0xCF
+	"INVALID",         // 0xD0
+	"INVALID",         // 0xD1
+	"INVALID",         // 0xD2
+	"INVALID",         // 0xD3
+	"INVALID",         // 0xD4
+	"INVALID",         // 0xD5
+	"INVALID",         // 0xD6
+	"INVALID",         // 0xD7
+	"INVALID",         // 0xD8
+	"INVALID",         // 0xD9
+	"INVALID",         // 0xDA
+	"INVALID",         // 0xDB
+	"INVALID",         // 0xDC
+	"INVALID",         // 0xDD
+	"INVALID",         // 0xDE
+	"INVALID",         // 0xDF
+	"XIADD",           // 0xE0
+
 }

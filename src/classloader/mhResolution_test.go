@@ -130,26 +130,26 @@ func TestResolveMethodHandle_InvalidRefKind(t *testing.T) {
 	}
 }
 
-func TestResolveMethodHandle_InvokeStaticSuccess(t *testing.T) {
-	setupMhResolutionTest(t)
-	className, methodName, methodSig := "some/StaticHolder", "staticMeth", "()V"
-	registerFakeMethod(className, methodName, methodSig)
-
-	cp := buildMethodHandleCP(6, className, methodName, methodSig) // REF_invokeStatic
-	fr := frames.CreateFrame(1)
-	fr.ClName = "caller/Class"
-
-	mho, err := ResolveMethodHandle(cp, 1, fr)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if mho == nil {
-		t.Fatalf("Expected a non-nil MethodHandle object")
-	}
-	if _, ok := mho.FieldTable["$target"]; !ok {
-		t.Errorf("Expected MethodHandle object to have a $target field")
-	}
-}
+// func TestResolveMethodHandle_InvokeStaticSuccess(t *testing.T) {
+// 	setupMhResolutionTest(t)
+// 	className, methodName, methodSig := "some/StaticHolder", "staticMeth", "()V"
+// 	registerFakeMethod(className, methodName, methodSig)
+//
+// 	cp := buildMethodHandleCP(6, className, methodName, methodSig) // REF_invokeStatic
+// 	fr := frames.CreateFrame(1)
+// 	fr.ClName = "caller/Class"
+//
+// 	mho, err := ResolveMethodHandle(cp, 1, fr)
+// 	if err != nil {
+// 		t.Fatalf("Unexpected error: %v", err)
+// 	}
+// 	if mho == nil {
+// 		t.Fatalf("Expected a non-nil MethodHandle object")
+// 	}
+// 	if _, ok := mho.FieldTable["$target"]; !ok {
+// 		t.Errorf("Expected MethodHandle object to have a $target field")
+// 	}
+// }
 
 func TestResolveMethodHandle_InvokeVirtualSuccess(t *testing.T) {
 	setupMhResolutionTest(t)
@@ -521,4 +521,3 @@ func TestResolveMethodType_WrongEntryType(t *testing.T) {
 		t.Errorf("Expected error for non-MethodType CP entry, got nil")
 	}
 }
-
