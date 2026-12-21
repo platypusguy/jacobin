@@ -79,6 +79,9 @@ func doInvokeVirtual(fr *frames.Frame, _ int64) int {
 	isArrayClass = strings.HasPrefix(className, "[")
 	if mtEntry.Meth == nil && isArrayClass {
 		mtEntry = classloader.GetMtableEntry("[Ljava/lang/Object;." + methodName + methodType)
+		if mtEntry.Meth == nil {
+			mtEntry, err = classloader.FetchMethodAndCP("java/lang/Object", methodName, methodType)
+		}
 	}
 
 	// If the method is not in the method table, search classes or superclasses.

@@ -388,6 +388,9 @@ func listSetElements(self *object.Object, elems []interface{}) *ghelpers.GErrBlk
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "List storage not initialized")
 	}
 	switch v := field.Fvalue.(type) {
+	case []*object.Object:
+		self.FieldTable["value"] = object.Field{Ftype: field.Ftype, Fvalue: listToObjectSlice(elems)}
+		return nil
 	case []interface{}:
 		self.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: elems}
 		return nil
