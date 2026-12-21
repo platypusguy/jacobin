@@ -330,19 +330,13 @@ const ( // result values from bytecode interpretation
 	SPECIAL_CASE = math.MaxInt32 - 10
 )
 
-// the main interpreter loop. This loop takes responsibility for
-// pushing a new frame for a called method onto the stack, and for
-// popping the current frame when a bytecode of the RETURN family
-// is encountered. In both cases, interpret() returns and the
-// RunJavaThread() loop goes to the top of the frame stack and calls
-// interpret() on the frame found there, if any.
 func interpret(fs *list.List) {
 	fr := fs.Front().Value.(*frames.Frame)
 	if fr.FrameStack == nil { // make sure we can reference the frame stack
 		fr.FrameStack = fs
 	}
 
-	// Don't allow a nil code segment (E.g. mishandled abstract).
+	// Don't allow a nil code segment (e.g. mishandled abstract).
 	if len(fr.Meth) < 1 {
 		errMsg := "Empty code segment"
 		status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
@@ -377,15 +371,14 @@ func interpret(fs *list.List) {
 			traceEntries := stackTrace.FieldTable["value"].Fvalue.([]*object.Object)
 			exceptions.ShowJVMstackTrace(traceEntries, glob)
 
-			// exceptions.ShowFrameStack(fs)
 			exceptions.ShowGoStackTrace(nil)
 			return shutdown.Exit(shutdown.APP_EXCEPTION)
 		}
 		return shutdown.OK
 	}()
 
-	// the main bytecode interpreter loop
-	if globals.TraceInst { // slower, tracing loop
+	// Tracing loop (kept separate so the fast loop pays zero tracing overhead).
+	if globals.TraceInst {
 		for fr.PC < len(fr.Meth) {
 			traceInfo := EmitTraceData(fr)
 			trace.Trace(traceInfo)
@@ -397,74 +390,987 @@ func interpret(fs *list.List) {
 			} else {
 				switch ret {
 				case 0:
-					// exiting will either end program or call this function
-					// again for the frame at the top of the frame stack
 					return
-				case ERROR_OCCURRED: // occurs only in tests
-					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
+				case ERROR_OCCURRED:
+					fs.Remove(fs.Front())
 					return
-				case RESUME_HERE: // continue processing from the present fr.PC
-					// This primarily occurs when an exception is caught. The catch resets
-					// the PC to the catch code to execute. So, we don't need any update to
-					// the PC. However, we have to refresh the current frame b/c the
-					// exception will refresh the topmost frame with any exception handling
+				case RESUME_HERE:
 					fr = fs.Front().Value.(*frames.Frame)
 				}
 			}
 		}
-	} else { // high-performance, non-tracing loop
-		var ret int
-		for fr.PC < len(fr.Meth) {
-			opcode := fr.Meth[fr.PC]
-			if globals.TraceStats {
-				globals.Zbytecodes++
-			}
-			switch opcode {
-			case bytecode.ZALOAD_0:
-				fr.TOS += 1
-				fr.OpStack[fr.TOS] = fr.Locals[0]
-				ret = 1
-			case bytecode.ZALOAD_1:
-				fr.TOS += 1
-				fr.OpStack[fr.TOS] = fr.Locals[1]
-				ret = 1
-			case bytecode.ZALOAD_2:
-				fr.TOS += 1
-				fr.OpStack[fr.TOS] = fr.Locals[2]
-				ret = 1
-			case bytecode.ZALOAD_3:
-				fr.TOS += 1
-				fr.OpStack[fr.TOS] = fr.Locals[3]
-				ret = 1
-			default:
-				if globals.TraceStats {
-					globals.Zbytecodes--
-				}
-				ret = DispatchTable[opcode](fr, 0)
-			}
+		return
+	}
 
-			if ret < SPECIAL_CASE && ret != 0 {
-				fr.PC += ret
+	// High-performance, non-tracing single-switch loop.
+	// Hoist hot frame fields into locals so Go can keep them in registers.
+	meth := fr.Meth
+	opStack := fr.OpStack
+	locals := fr.Locals
+	pc := fr.PC
+	tos := fr.TOS
+
+	var ret int
+	for pc < len(meth) {
+		switch meth[pc] {
+
+		// ---- Constants (inlined) ----
+		case opcodes.NOP, opcodes.I2L, opcodes.L2I:
+			pc++
+			continue
+		case opcodes.ACONST_NULL:
+			tos++
+			opStack[tos] = frames.SetOpRef(object.Null)
+			pc++
+			continue
+		case opcodes.ICONST_M1:
+			tos++
+			opStack[tos] = frames.OpConstIntNeg1
+			pc++
+			continue
+		case opcodes.ICONST_0:
+			tos++
+			opStack[tos] = frames.OpConstInt0
+			pc++
+			continue
+		case opcodes.ICONST_1:
+			tos++
+			opStack[tos] = frames.OpConstInt1
+			pc++
+			continue
+		case opcodes.ICONST_2:
+			tos++
+			opStack[tos] = frames.OpConstInt2
+			pc++
+			continue
+		case opcodes.ICONST_3:
+			tos++
+			opStack[tos] = frames.OpConstInt3
+			pc++
+			continue
+		case opcodes.ICONST_4:
+			tos++
+			opStack[tos] = frames.OpConstInt4
+			pc++
+			continue
+		case opcodes.ICONST_5:
+			tos++
+			opStack[tos] = frames.OpConstInt5
+			pc++
+			continue
+		case opcodes.LCONST_0:
+			tos++
+			opStack[tos] = frames.OpConstLong0
+			pc++
+			continue
+		case opcodes.LCONST_1:
+			tos++
+			opStack[tos] = frames.OpConstLong1
+			pc++
+			continue
+		case opcodes.FCONST_0:
+			tos++
+			opStack[tos] = frames.OpConstFloat0
+			pc++
+			continue
+		case opcodes.FCONST_1:
+			tos++
+			opStack[tos] = frames.OpConstFloat1
+			pc++
+			continue
+		case opcodes.FCONST_2:
+			tos++
+			opStack[tos] = frames.OpConstFloat2
+			pc++
+			continue
+		case opcodes.DCONST_0:
+			tos++
+			opStack[tos] = frames.OpConstDouble0
+			pc++
+			continue
+		case opcodes.DCONST_1:
+			tos++
+			opStack[tos] = frames.OpConstDouble1
+			pc++
+			continue
+		case opcodes.BIPUSH:
+			tos++
+			opStack[tos] = frames.SetOpInt64(int64(int8(meth[pc+1])))
+			pc += 2
+			continue
+		case opcodes.SIPUSH:
+			tos++
+			opStack[tos] = frames.SetOpInt64(int64(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2]))))
+			pc += 3
+			continue
+
+		// ---- Constant pool loads (delegated) ----
+		case opcodes.LDC:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLdc(fr, 0)
+		case opcodes.LDC_W:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLdcw(fr, 0)
+		case opcodes.LDC2_W:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLdc2w(fr, 0)
+
+		// ---- Local loads (inlined) ----
+		case opcodes.ILOAD, opcodes.LLOAD, opcodes.FLOAD, opcodes.DLOAD, opcodes.ALOAD:
+			var idx int
+			if fr.WideInEffect {
+				idx = (int(meth[pc+1]) << 8) | int(meth[pc+2])
+				fr.WideInEffect = false
+				pc += 3
 			} else {
-				switch ret {
-				case 0:
-					// exiting will either end program or call this function
-					// again for the frame at the top of the frame stack
-					return
-				case ERROR_OCCURRED: // occurs only in tests
-					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
-					return
-				case RESUME_HERE: // continue processing from the present fr.PC
-					// This primarily occurs when an exception is caught. The catch resets
-					// the PC to the catch code to execute. So, we don't need any update to
-					// the PC. However, we have to refresh the current frame b/c the
-					// exception will refresh the topmost frame with any exception handling
-					fr = fs.Front().Value.(*frames.Frame)
-				}
+				idx = int(meth[pc+1])
+				pc += 2
+			}
+			tos++
+			opStack[tos] = locals[idx]
+			continue
+		case opcodes.ILOAD_0, opcodes.LLOAD_0, opcodes.FLOAD_0, opcodes.DLOAD_0, opcodes.ALOAD_0,
+			bytecode.ZALOAD_0, bytecode.ZILOAD_0:
+			tos++
+			opStack[tos] = locals[0]
+			pc++
+			continue
+		case opcodes.ILOAD_1, opcodes.LLOAD_1, opcodes.FLOAD_1, opcodes.DLOAD_1, opcodes.ALOAD_1,
+			bytecode.ZALOAD_1, bytecode.ZILOAD_1:
+			tos++
+			opStack[tos] = locals[1]
+			pc++
+			continue
+		case opcodes.ILOAD_2, opcodes.LLOAD_2, opcodes.FLOAD_2, opcodes.DLOAD_2, opcodes.ALOAD_2,
+			bytecode.ZALOAD_2, bytecode.ZILOAD_2:
+			tos++
+			opStack[tos] = locals[2]
+			pc++
+			continue
+		case opcodes.ILOAD_3, opcodes.LLOAD_3, opcodes.FLOAD_3, opcodes.DLOAD_3, opcodes.ALOAD_3,
+			bytecode.ZALOAD_3, bytecode.ZILOAD_3:
+			tos++
+			opStack[tos] = locals[3]
+			pc++
+			continue
+
+		// ---- Array loads (delegated) ----
+		case opcodes.IALOAD, opcodes.LALOAD, opcodes.CALOAD, opcodes.SALOAD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIaload(fr, 0)
+		case opcodes.FALOAD, opcodes.DALOAD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFaload(fr, 0)
+		case opcodes.AALOAD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doAaload(fr, 0)
+		case opcodes.BALOAD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doBaload(fr, 0)
+
+		// ---- Local stores (inlined) ----
+		case opcodes.ISTORE, opcodes.LSTORE, opcodes.FSTORE, opcodes.DSTORE, opcodes.ASTORE:
+			var idx int
+			if fr.WideInEffect {
+				idx = (int(meth[pc+1]) << 8) | int(meth[pc+2])
+				fr.WideInEffect = false
+				pc += 3
+			} else {
+				idx = int(meth[pc+1])
+				pc += 2
+			}
+			locals[idx] = opStack[tos]
+			tos--
+			continue
+		case opcodes.ISTORE_0, opcodes.LSTORE_0, opcodes.FSTORE_0, opcodes.DSTORE_0, opcodes.ASTORE_0:
+			locals[0] = opStack[tos]
+			tos--
+			pc++
+			continue
+		case opcodes.ISTORE_1, opcodes.LSTORE_1, opcodes.FSTORE_1, opcodes.DSTORE_1, opcodes.ASTORE_1:
+			locals[1] = opStack[tos]
+			tos--
+			pc++
+			continue
+		case opcodes.ISTORE_2, opcodes.LSTORE_2, opcodes.FSTORE_2, opcodes.DSTORE_2, opcodes.ASTORE_2:
+			locals[2] = opStack[tos]
+			tos--
+			pc++
+			continue
+		case opcodes.ISTORE_3, opcodes.LSTORE_3, opcodes.FSTORE_3, opcodes.DSTORE_3, opcodes.ASTORE_3:
+			locals[3] = opStack[tos]
+			tos--
+			pc++
+			continue
+
+		// ---- Array stores (delegated) ----
+		case opcodes.IASTORE, opcodes.LASTORE, opcodes.CASTORE, opcodes.SASTORE:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIastore(fr, 0)
+		case opcodes.FASTORE, opcodes.DASTORE:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFastore(fr, 0)
+		case opcodes.AASTORE:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doAastore(fr, 0)
+		case opcodes.BASTORE:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doBastore(fr, 0)
+
+		// ---- Stack operations ----
+		case opcodes.POP, opcodes.POP2:
+			if tos >= 0 {
+				tos--
+				pc++
+				continue
+			}
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doPop(fr, 0)
+		case opcodes.DUP:
+			opStack[tos+1] = opStack[tos]
+			tos++
+			pc++
+			continue
+		case opcodes.DUP_X1:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDupx1(fr, 0)
+		case opcodes.DUP_X2:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDupx2(fr, 0)
+		case opcodes.DUP2:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDup2(fr, 0)
+		case opcodes.DUP2_X1:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDup2x1(fr, 0)
+		case opcodes.DUP2_X2:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDup2x2(fr, 0)
+		case opcodes.SWAP:
+			opStack[tos], opStack[tos-1] = opStack[tos-1], opStack[tos]
+			pc++
+			continue
+
+		// ---- Arithmetic & bitwise ----
+		case opcodes.IADD:
+			opStack[tos-1].Int = int64(int32(opStack[tos-1].Int) + int32(opStack[tos].Int))
+			tos--
+			pc++
+			continue
+		case opcodes.LADD:
+			opStack[tos-1].Int += opStack[tos].Int
+			tos--
+			pc++
+			continue
+		case opcodes.FADD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFadd(fr, 0)
+		case opcodes.DADD:
+			opStack[tos-1].Flt += opStack[tos].Flt
+			tos--
+			pc++
+			continue
+		case opcodes.ISUB:
+			opStack[tos-1].Int = int64(int32(opStack[tos-1].Int) - int32(opStack[tos].Int))
+			tos--
+			pc++
+			continue
+		case opcodes.LSUB:
+			opStack[tos-1].Int -= opStack[tos].Int
+			tos--
+			pc++
+			continue
+		case opcodes.FSUB:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFsub(fr, 0)
+		case opcodes.DSUB:
+			opStack[tos-1].Flt -= opStack[tos].Flt
+			tos--
+			pc++
+			continue
+		case opcodes.IMUL:
+			opStack[tos-1].Int = int64(int32(opStack[tos-1].Int) * int32(opStack[tos].Int))
+			tos--
+			pc++
+			continue
+		case opcodes.LMUL:
+			opStack[tos-1].Int *= opStack[tos].Int
+			tos--
+			pc++
+			continue
+		case opcodes.FMUL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFmul(fr, 0)
+		case opcodes.DMUL:
+			opStack[tos-1].Flt *= opStack[tos].Flt
+			tos--
+			pc++
+			continue
+		case opcodes.IDIV:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIdiv(fr, 0)
+		case opcodes.LDIV:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLdiv(fr, 0)
+		case opcodes.FDIV:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFdiv(fr, 0)
+		case opcodes.DDIV:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDdiv(fr, 0)
+		case opcodes.IREM:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIrem(fr, 0)
+		case opcodes.LREM:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLrem(fr, 0)
+		case opcodes.FREM:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFrem(fr, 0)
+		case opcodes.DREM:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDrem(fr, 0)
+		case opcodes.INEG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIneg(fr, 0)
+		case opcodes.LNEG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLneg(fr, 0)
+		case opcodes.FNEG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFneg(fr, 0)
+		case opcodes.DNEG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDneg(fr, 0)
+		case opcodes.ISHL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIshl(fr, 0)
+		case opcodes.LSHL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLshl(fr, 0)
+		case opcodes.ISHR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIshr(fr, 0)
+		case opcodes.LSHR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLshr(fr, 0)
+		case opcodes.IUSHR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIushr(fr, 0)
+		case opcodes.LUSHR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLushr(fr, 0)
+		case opcodes.IAND:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIand(fr, 0)
+		case opcodes.LAND:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLand(fr, 0)
+		case opcodes.IOR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIor(fr, 0)
+		case opcodes.LOR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLor(fr, 0)
+		case opcodes.IXOR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIxor(fr, 0)
+		case opcodes.LXOR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLxor(fr, 0)
+		case opcodes.IINC:
+			if fr.WideInEffect {
+				idx := (int(meth[pc+1]) << 8) | int(meth[pc+2])
+				inc := int32(int16(uint16(meth[pc+3])<<8 | uint16(meth[pc+4])))
+				fr.WideInEffect = false
+				locals[idx].Int = int64(int32(locals[idx].Int) + inc)
+				pc += 5
+			} else {
+				idx := int(meth[pc+1])
+				inc := int32(int8(meth[pc+2]))
+				locals[idx].Int = int64(int32(locals[idx].Int) + inc)
+				pc += 3
+			}
+			continue
+
+		// ---- Conversions (delegated; I2L & L2I handled with NOP above) ----
+		case opcodes.I2F:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doI2f(fr, 0)
+		case opcodes.I2D:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doI2d(fr, 0)
+		case opcodes.L2F:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doL2f(fr, 0)
+		case opcodes.L2D:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doL2d(fr, 0)
+		case opcodes.F2I:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doF2i(fr, 0)
+		case opcodes.F2L:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doF2l(fr, 0)
+		case opcodes.F2D:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doF2d(fr, 0)
+		case opcodes.D2I:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doD2i(fr, 0)
+		case opcodes.D2L:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doD2l(fr, 0)
+		case opcodes.D2F:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doD2f(fr, 0)
+		case opcodes.I2B:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doI2b(fr, 0)
+		case opcodes.I2C:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doI2c(fr, 0)
+		case opcodes.I2S:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doI2s(fr, 0)
+
+		// ---- Comparisons (delegated) ----
+		case opcodes.LCMP:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLcmp(fr, 0)
+		case opcodes.FCMPL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFcmpl(fr, 0)
+		case opcodes.FCMPG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doFcmpg(fr, 0)
+		case opcodes.DCMPL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDcmpl(fr, 0)
+		case opcodes.DCMPG:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doDcmpg(fr, 0)
+
+		// ---- Branches (inlined) ----
+		case opcodes.IFEQ:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v == 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFNE:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v != 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFLT:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v < 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFGE:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v >= 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFGT:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v > 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFLE:
+			v := int32(opStack[tos].Int)
+			tos--
+			if v <= 0 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPEQ:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 == v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPNE:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 != v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPLT:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 < v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPGE:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 >= v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPGT:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 > v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ICMPLE:
+			v2 := int32(opStack[tos].Int)
+			v1 := int32(opStack[tos-1].Int)
+			tos -= 2
+			if v1 <= v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ACMPEQ:
+			v2 := opStack[tos].Ref
+			v1 := opStack[tos-1].Ref
+			tos -= 2
+			if v1 == v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IF_ACMPNE:
+			v2 := opStack[tos].Ref
+			v1 := opStack[tos-1].Ref
+			tos -= 2
+			if v1 != v2 {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.GOTO:
+			pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			continue
+
+		// ---- Control flow & returns (delegated) ----
+		case opcodes.JSR:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doJsr(fr, 0)
+		case opcodes.RET:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doRet(fr, 0)
+		case opcodes.TABLESWITCH:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doTableswitch(fr, 0)
+		case opcodes.LOOKUPSWITCH:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doLookupswitch(fr, 0)
+		case opcodes.IRETURN, opcodes.LRETURN, opcodes.FRETURN, opcodes.DRETURN, opcodes.ARETURN:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doIreturn(fr, 0)
+		case opcodes.RETURN:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doReturn(fr, 0)
+
+		// ---- Field access, invocations, allocations, monitors (delegated) ----
+		case opcodes.GETSTATIC:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doGetStatic(fr, 0)
+		case opcodes.PUTSTATIC:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doPutStatic(fr, 0)
+		case opcodes.GETFIELD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doGetfield(fr, 0)
+		case opcodes.PUTFIELD:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doPutfield(fr, 0)
+		case opcodes.INVOKEVIRTUAL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInvokeVirtual(fr, 0)
+		case opcodes.INVOKESPECIAL:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInvokeSpecial(fr, 0)
+		case opcodes.INVOKESTATIC:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInvokeStatic(fr, 0)
+		case opcodes.INVOKEINTERFACE:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInvokeInterface(fr, 0)
+		case opcodes.INVOKEDYNAMIC:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInvokeDynamic(fr, 0)
+		case opcodes.NEW:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doNew(fr, 0)
+		case opcodes.NEWARRAY:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doNewarray(fr, 0)
+		case opcodes.ANEWARRAY:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doAnewarray(fr, 0)
+		case opcodes.ARRAYLENGTH:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doArraylength(fr, 0)
+		case opcodes.ATHROW:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doAthrow(fr, 0)
+		case opcodes.CHECKCAST:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doCheckcast(fr, 0)
+		case opcodes.INSTANCEOF:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doInstanceof(fr, 0)
+		case opcodes.MONITORENTER:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doMonitorenter(fr, 0)
+		case opcodes.MONITOREXIT:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doMonitorexit(fr, 0)
+		case opcodes.WIDE:
+			fr.WideInEffect = true
+			pc++
+			continue
+		case opcodes.MULTIANEWARRAY:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doMultinewarray(fr, 0)
+		case opcodes.IFNULL:
+			ref := opStack[tos].Ref
+			tos--
+			if object.IsNull(ref) {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.IFNONNULL:
+			ref := opStack[tos].Ref
+			tos--
+			if !object.IsNull(ref) {
+				pc += int(int16(uint16(meth[pc+1])<<8 | uint16(meth[pc+2])))
+			} else {
+				pc += 3
+			}
+			continue
+		case opcodes.GOTO_W:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doGotow(fr, 0)
+		case opcodes.JSR_W:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doJsrw(fr, 0)
+		case opcodes.BREAKPOINT:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = doWarninvalid(fr, 0)
+
+		// ---- Jacobin custom superinstructions ----
+		case 0xE0: // XIADD
+			tos++
+			opStack[tos].Int = locals[meth[pc+1]].Int + locals[meth[pc+2]].Int
+			opStack[tos].Cat = frames.OpInt
+			pc += 3
+			continue
+
+		// ---- Invalid bytecodes ----
+		default:
+			fr.PC = pc
+			fr.TOS = tos
+			ret = invalidBytecode(fr, 0)
+		}
+
+		// Reached only by cases that delegated to a doXxx(fr, 0) helper.
+		if ret < SPECIAL_CASE && ret != 0 {
+			pc = fr.PC + ret
+			fr.PC = pc
+			tos = fr.TOS
+		} else {
+			switch ret {
+			case 0:
+				return
+			case ERROR_OCCURRED:
+				fs.Remove(fs.Front())
+				return
+			case RESUME_HERE:
+				fr = fs.Front().Value.(*frames.Frame)
+				meth = fr.Meth
+				opStack = fr.OpStack
+				locals = fr.Locals
+				pc = fr.PC
+				tos = fr.TOS
+			default:
+				pc = fr.PC
+				tos = fr.TOS
 			}
 		}
 	}
+
+	// Sync back when exiting because pc >= len(meth) (e.g., bytecode snippets in tests).
+	fr.PC = pc
+	fr.TOS = tos
 }
+
+// the main interpreter loop. This loop takes responsibility for
+// pushing a new frame for a called method onto the stack, and for
+// popping the current frame when a bytecode of the RETURN family
+// is encountered. In both cases, interpret() returns and the
+// RunJavaThread() loop goes to the top of the frame stack and calls
+// interpret() on the frame found there, if any.
+// func interpret(fs *list.List) {
+// 	fr := fs.Front().Value.(*frames.Frame)
+// 	if fr.FrameStack == nil { // make sure we can reference the frame stack
+// 		fr.FrameStack = fs
+// 	}
+//
+// 	// Don't allow a nil code segment (E.g. mishandled abstract).
+// 	if len(fr.Meth) < 1 {
+// 		errMsg := "Empty code segment"
+// 		status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
+// 		if status != exceptions.Caught { // will only happen in test
+// 			globals.InitGlobals("test")
+// 			return
+// 		}
+// 	}
+//
+// 	defer func() int {
+// 		glob := globals.GetGlobalRef()
+// 		if glob.JacobinName == "test" {
+// 			return shutdown.Exit(shutdown.OK)
+// 		}
+//
+// 		// only an untrapped panic gets us here
+// 		if r := recover(); r != nil {
+// 			stack := string(debug.Stack())
+//
+// 			globals.GlobalsLock.Lock()
+// 			glob.ErrorGoStack = stack
+// 			globals.GlobalsLock.Unlock()
+//
+// 			exceptions.ShowPanicCause(r)
+//
+// 			// Create a dummy exception object and then load it with
+// 			// the JVM frame stack entries. Then print those out.
+// 			thro := object.MakeEmptyObject()
+// 			params := []any{fs, thro}
+// 			_ = javaLang.ThrowableInitNull(params)
+// 			stackTrace := thro.FieldTable["stackTrace"].Fvalue.(*object.Object)
+// 			traceEntries := stackTrace.FieldTable["value"].Fvalue.([]*object.Object)
+// 			exceptions.ShowJVMstackTrace(traceEntries, glob)
+//
+// 			// exceptions.ShowFrameStack(fs)
+// 			exceptions.ShowGoStackTrace(nil)
+// 			return shutdown.Exit(shutdown.APP_EXCEPTION)
+// 		}
+// 		return shutdown.OK
+// 	}()
+//
+// 	// the main bytecode interpreter loop
+// 	if globals.TraceInst { // slower, tracing loop
+// 		for fr.PC < len(fr.Meth) {
+// 			traceInfo := EmitTraceData(fr)
+// 			trace.Trace(traceInfo)
+//
+// 			opcode := fr.Meth[fr.PC]
+// 			ret := DispatchTable[opcode](fr, 0)
+// 			if ret < SPECIAL_CASE && ret != 0 {
+// 				fr.PC += ret
+// 			} else {
+// 				switch ret {
+// 				case 0:
+// 					// exiting will either end program or call this function
+// 					// again for the frame at the top of the frame stack
+// 					return
+// 				case ERROR_OCCURRED: // occurs only in tests
+// 					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
+// 					return
+// 				case RESUME_HERE: // continue processing from the present fr.PC
+// 					// This primarily occurs when an exception is caught. The catch resets
+// 					// the PC to the catch code to execute. So, we don't need any update to
+// 					// the PC. However, we have to refresh the current frame b/c the
+// 					// exception will refresh the topmost frame with any exception handling
+// 					fr = fs.Front().Value.(*frames.Frame)
+// 				}
+// 			}
+// 		}
+// 	} else { // high-performance, non-tracing loop
+// 		var ret int
+// 		for fr.PC < len(fr.Meth) {
+// 			opcode := fr.Meth[fr.PC]
+// 			if globals.TraceStats {
+// 				globals.Zbytecodes++
+// 			}
+// 			switch opcode {
+// 			case bytecode.ZALOAD_0, bytecode.ZILOAD_0:
+// 				fr.TOS += 1
+// 				fr.OpStack[fr.TOS] = fr.Locals[0]
+// 				ret = 1
+// 			case bytecode.ZALOAD_1, bytecode.ZILOAD_1:
+// 				fr.TOS += 1
+// 				fr.OpStack[fr.TOS] = fr.Locals[1]
+// 				ret = 1
+// 			case bytecode.ZALOAD_2, bytecode.ZILOAD_2:
+// 				fr.TOS += 1
+// 				fr.OpStack[fr.TOS] = fr.Locals[2]
+// 				ret = 1
+// 			case bytecode.ZALOAD_3, bytecode.ZILOAD_3:
+// 				fr.TOS += 1
+// 				fr.OpStack[fr.TOS] = fr.Locals[3]
+// 				ret = 1
+// 			default:
+// 				if globals.TraceStats {
+// 					globals.Zbytecodes--
+// 				}
+// 				ret = DispatchTable[opcode](fr, 0)
+// 			}
+//
+// 			if ret < SPECIAL_CASE && ret != 0 {
+// 				fr.PC += ret
+// 			} else {
+// 				switch ret {
+// 				case 0:
+// 					// exiting will either end program or call this function
+// 					// again for the frame at the top of the frame stack
+// 					return
+// 				case ERROR_OCCURRED: // occurs only in tests
+// 					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
+// 					return
+// 				case RESUME_HERE: // continue processing from the present fr.PC
+// 					// This primarily occurs when an exception is caught. The catch resets
+// 					// the PC to the catch code to execute. So, we don't need any update to
+// 					// the PC. However, we have to refresh the current frame b/c the
+// 					// exception will refresh the topmost frame with any exception handling
+// 					fr = fs.Front().Value.(*frames.Frame)
+// 				}
+// 			}
+// 		}
+// 	}
+// }
 
 // the functions, listed here in numerical order of the bytecode
 func doNothing(_ *frames.Frame, _ int64) int { return 1 } // 0x00
