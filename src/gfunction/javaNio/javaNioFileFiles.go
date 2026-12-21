@@ -602,9 +602,9 @@ func filesReadAllLines(params []interface{}) interface{} {
 			lines = append(lines, line)
 		}
 	}
-	// Represent as java.util.LinkedList of String[] as used elsewhere (see newStringIterator)
+	// Represent as java.util.List of String[] as used elsewhere (see newStringIterator)
 	arr := object.StringObjectArrayFromGoStringArray(lines)
-	listObj := object.MakePrimitiveObject("java/util/LinkedList", types.Array+types.StringClassName, arr)
+	listObj := object.MakePrimitiveObject("java/util/List", types.Array+types.StringClassName, arr)
 	return listObj
 }
 

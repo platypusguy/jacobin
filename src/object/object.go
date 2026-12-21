@@ -13,6 +13,7 @@ import (
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"jacobin/src/types"
+	"maps"
 	"path"
 	"runtime"
 	"strings"
@@ -185,27 +186,16 @@ func IsNull(value any) bool {
 
 // CloneObject makes a replica of an existing object.
 func CloneObject(oldObject *Object) *Object {
-	// Create new empty object.
 	newObject := MakeEmptyObject()
-	// Mimic the class.
 	newObject.KlassName = oldObject.KlassName
 
 	oldObject.ThMutex.RLock()
 	defer oldObject.ThMutex.RUnlock()
 
-	// Get a slice of keys from the old FieldTable.
-	keys := make([]string, 0, len(oldObject.FieldTable))
-	for key := range oldObject.FieldTable {
-		keys = append(keys, key)
-	}
-
 	newObject.ThMutex.Lock()
 	defer newObject.ThMutex.Unlock()
 
-	// For each key in the old FieldTable, copy that entry into the new FieldTable.
-	for _, key := range keys {
-		newObject.FieldTable[key] = oldObject.FieldTable[key]
-	}
+	maps.Copy(newObject.FieldTable, oldObject.FieldTable)
 	return newObject
 }
 

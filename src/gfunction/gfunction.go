@@ -67,6 +67,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaIo.Load_Io_FileWriter()
 	javaIo.Load_Io_FilterInputStream()
 	javaIo.Load_Io_FilterOutputStream()
+	javaIo.Load_Io_IOException()
 	javaIo.Load_Io_InputStream()
 	javaIo.Load_Io_InputStreamReader()
 	javaIo.Load_Io_InterruptedIOException()
@@ -356,6 +357,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 
 	// Load diagnostic helper functions.
 	misc.Load_jj()
+	misc.Load_Ref_And_Type_Array()
 
 	//	now, with the accumulated ghelpers.MethodSignatures maps, load MTable.
 	loadlib(MTable, ghelpers.MethodSignatures)
