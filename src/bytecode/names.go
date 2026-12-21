@@ -6,18 +6,10 @@
 
 package bytecode
 
-// the high-performance bytecodes, which replace the bytecodes without the 'Z' prefix
-const (
-	ZALOAD_0 = 0xD0
-	ZALOAD_1 = 0xD1
-	ZALOAD_2 = 0xD2
-	ZALOAD_3 = 0xD3
-)
-
 // Bytecodes 0xD0-EF are reserved for use in bytecode acceleration in the interpreter.
 // Bytecodes 0xF0-FD are reserved for use in bytecode fusion.
 
-var Names = [208]string{
+var Names = [228]string{
 	"NOP",             // 0x00
 	"ACONST_NULL",     // 0x01
 	"ICONST_M1",       // 0x02
@@ -221,9 +213,29 @@ var Names = [208]string{
 	"GOTO_W",          // 0xC8
 	"JSR_W",           // 0xC9
 	"BREAKPOINT",      // 0xCA
-	"ZALOAD0",         // 0xD0 Jacobin replacement for ALOAD_0
-	"XIADD",           // OxFO Jacobin-specific instructions generated for bytecode fusion
-	"XISUB",           // OxF1
-	"XIMUL",           // OxF2
-	"XIDIV",           // OxF3
+	"INVALID",         // 0xCB
+	"INVALID",         // 0xCC
+	"INVALID",         // 0xCD
+	"INVALID",         // 0xCE
+	"INVALID",         // 0xCF
+	"INVALID",         // 0xD0
+	"INVALID",         // 0xD1
+	"INVALID",         // 0xD2
+	"INVALID",         // 0xD3
+	"INVALID",         // 0xD4
+	"INVALID",         // 0xD5
+	"INVALID",         // 0xD6
+	"INVALID",         // 0xD7
+	"INVALID",         // 0xD8
+	"INVALID",         // 0xD9
+	"INVALID",         // 0xDA
+	"INVALID",         // 0xDB
+	"INVALID",         // 0xDC
+	"INVALID",         // 0xDD
+	"INVALID",         // 0xDE
+	"INVALID",         // 0xDF
+	"XIADD",           // OxEO Jacobin-specific instructions generated for bytecode fusion
+	"XISUB",           // OxE1
+	"XIMUL",           // OxE2
+	"XIDIV",           // OxE3
 }

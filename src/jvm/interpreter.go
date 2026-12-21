@@ -15,7 +15,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"jacobin/src/bytecode"
 	"jacobin/src/classloader"
 	"jacobin/src/excNames"
 	"jacobin/src/exceptions"
@@ -532,26 +531,22 @@ func interpret(fs *list.List) {
 			tos++
 			opStack[tos] = locals[idx]
 			continue
-		case opcodes.ILOAD_0, opcodes.LLOAD_0, opcodes.FLOAD_0, opcodes.DLOAD_0, opcodes.ALOAD_0,
-			bytecode.ZALOAD_0, bytecode.ZILOAD_0:
+		case opcodes.ILOAD_0, opcodes.LLOAD_0, opcodes.FLOAD_0, opcodes.DLOAD_0, opcodes.ALOAD_0:
 			tos++
 			opStack[tos] = locals[0]
 			pc++
 			continue
-		case opcodes.ILOAD_1, opcodes.LLOAD_1, opcodes.FLOAD_1, opcodes.DLOAD_1, opcodes.ALOAD_1,
-			bytecode.ZALOAD_1, bytecode.ZILOAD_1:
+		case opcodes.ILOAD_1, opcodes.LLOAD_1, opcodes.FLOAD_1, opcodes.DLOAD_1, opcodes.ALOAD_1:
 			tos++
 			opStack[tos] = locals[1]
 			pc++
 			continue
-		case opcodes.ILOAD_2, opcodes.LLOAD_2, opcodes.FLOAD_2, opcodes.DLOAD_2, opcodes.ALOAD_2,
-			bytecode.ZALOAD_2, bytecode.ZILOAD_2:
+		case opcodes.ILOAD_2, opcodes.LLOAD_2, opcodes.FLOAD_2, opcodes.DLOAD_2, opcodes.ALOAD_2:
 			tos++
 			opStack[tos] = locals[2]
 			pc++
 			continue
-		case opcodes.ILOAD_3, opcodes.LLOAD_3, opcodes.FLOAD_3, opcodes.DLOAD_3, opcodes.ALOAD_3,
-			bytecode.ZALOAD_3, bytecode.ZILOAD_3:
+		case opcodes.ILOAD_3, opcodes.LLOAD_3, opcodes.FLOAD_3, opcodes.DLOAD_3, opcodes.ALOAD_3:
 			tos++
 			opStack[tos] = locals[3]
 			pc++
