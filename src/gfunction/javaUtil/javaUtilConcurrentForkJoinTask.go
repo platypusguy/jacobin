@@ -352,9 +352,7 @@ func executeForkJoinTask(fs *list.List, taskObj *object.Object) {
 		}
 	case fjtAdaptedCallable:
 		if adaptedTarget != nil && !object.IsNull(adaptedTarget) {
-			if res, ok := fjtInvokeUserJavaMethod(fs, adaptedTarget, "call", "()Ljava/lang/Object;"); ok && res != nil {
-				result = res
-			}
+			result = invokeCallableTarget(fs, adaptedTarget)
 		}
 	default:
 		// Check if concrete subclass overrides exec()Z in Java bytecode.
