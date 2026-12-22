@@ -2837,3 +2837,229 @@ func TestCheckCodeValidity_OpcodeInErrorTrace(t *testing.T) {
 		})
 	}
 }
+
+// ==================== CollectJumps Tests ====================
+
+func TestCollectJumps_EmptyAndNoJumps(t *testing.T) {
+	jumps, err := CollectJumps(nil)
+	if err != nil || len(jumps) != 0 {
+		t.Fatalf("nil code: got (%v, %v), want (nil, nil)", jumps, err)
+	}
+
+	jumps, err = CollectJumps([]byte{})
+	if err != nil || len(jumps) != 0 {
+		t.Fatalf("empty code: got (%v, %v), want (nil, nil)", jumps, err)
+	}
+
+	// Mix of 1, 2, 3, 4, 5-byte instructions, WIDE ILOAD (4B), WIDE IINC (6B), and 0xE0 XIADD (3B).
+	code := []byte{
+		opcodes.ICONST_0,                          // 0 (1B)
+		opcodes.BIPUSH, 42,                        // 1 (2B)
+		opcodes.SIPUSH, 0x01, 0x02,                // 3 (3B)
+		opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02,  // 6 (4B)
+		opcodes.INVOKEINTERFACE, 0, 1, 1, 0,       // 10 (5B)
+		opcodes.INVOKEDYNAMIC, 0, 2, 0, 0,         // 15 (5B)
+		opcodes.WIDE, opcodes.ILOAD, 0x01, 0x00,   // 20 (4B)
+		opcodes.WIDE, opcodes.IINC, 0, 1, 0, 5,    // 24 (6B)
+		0xE0, 1, 2,                                // 30 (3B XIADD)
+		opcodes.RETURN,                            // 33 (1B)
+	}
+	jumps, err = CollectJumps(code)
+	if err != nil || len(jumps) != 0 {
+		t.Fatalf("no-jump code: got (%v, %v), want (empty, nil)", jumps, err)
+	}
+}
+
+func TestCollectJumps_BranchesAndWideJumps(t *testing.T) {
+	// Layout:
+	//  0: ICONST_0
+	//  1: IFEQ +11          -> target 12 (NOP)
+	//  4: IF_ICMPGT +8      -> target 12 (NOP)
+	//  7: GOTO_W +5         -> target 12 (NOP)
+	// 12: NOP
+	// 13: IFNULL -13        -> target 0 (ICONST_0)
+	// 16: IFNONNULL +6      -> target 22 (RETURN)
+	// 19: JSR +3            -> target 22 (RETURN)
+	// 22: RETURN
+	// 23: JSR_W -23         -> target 0 (ICONST_0)
+	code := []byte{
+		opcodes.ICONST_0,                   // 0
+		opcodes.IFEQ, 0x00, 0x0B,           // 1..3  (+11 -> 12)
+		opcodes.IF_ICMPGT, 0x00, 0x08,      // 4..6  (+8  -> 12)
+		opcodes.GOTO_W, 0, 0, 0, 5,         // 7..11 (+5  -> 12)
+		opcodes.NOP,                        // 12
+		opcodes.IFNULL, 0xFF, 0xF3,         // 13..15 (-13 -> 0)
+		opcodes.IFNONNULL, 0x00, 0x06,      // 16..18 (+6  -> 22)
+		opcodes.JSR, 0x00, 0x03,            // 19..21 (+3  -> 22)
+		opcodes.RETURN,                     // 22
+		opcodes.JSR_W, 0xFF, 0xFF, 0xFF, 0xE9, // 23..27 (-23 -> 0)
+	}
+
+	jumps, err := CollectJumps(code)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := []JumpEntry{
+		{JumpPC: 1, TargetPC: 12},
+		{JumpPC: 4, TargetPC: 12},
+		{JumpPC: 7, TargetPC: 12},
+		{JumpPC: 13, TargetPC: 0},
+		{JumpPC: 16, TargetPC: 22},
+		{JumpPC: 19, TargetPC: 22},
+		{JumpPC: 23, TargetPC: 0},
+	}
+	if len(jumps) != len(want) {
+		t.Fatalf("got %d jumps (%v), want %d (%v)", len(jumps), jumps, len(want), want)
+	}
+	for i := range want {
+		if jumps[i] != want[i] {
+			t.Errorf("jump[%d] = %+v, want %+v", i, jumps[i], want[i])
+		}
+	}
+}
+
+func TestCollectJumps_TableswitchAndLookupswitch(t *testing.T) {
+	t.Run("TABLESWITCH", func(t *testing.T) {
+		// PC 0: NOP
+		// PC 1: TABLESWITCH (2 padding bytes -> aligned at PC 4)
+		// PC 4..7:   default = +23 -> PC 24 (NOP)
+		// PC 8..11:  low = 1
+		// PC 12..15: high = 2
+		// PC 16..19: case 1 = +24 -> PC 25 (ICONST_1)
+		// PC 20..23: case 2 = -1  -> PC 0 (NOP)
+		// PC 24:     NOP
+		// PC 25:     ICONST_1
+		// PC 26:     RETURN
+		code := []byte{
+			opcodes.NOP,         // 0
+			opcodes.TABLESWITCH, // 1
+			0, 0,                // 2..3 padding
+			0, 0, 0, 23, // 4..7 default -> 24
+			0, 0, 0, 1, // 8..11 low
+			0, 0, 0, 2, // 12..15 high
+			0, 0, 0, 24, // 16..19 case 1 -> 25
+			0xFF, 0xFF, 0xFF, 0xFF, // 20..23 case 2 (-1 -> 0)
+			opcodes.NOP,      // 24
+			opcodes.ICONST_1, // 25
+			opcodes.RETURN,   // 26
+		}
+		jumps, err := CollectJumps(code)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []JumpEntry{
+			{JumpPC: 1, TargetPC: 24},
+			{JumpPC: 1, TargetPC: 25},
+			{JumpPC: 1, TargetPC: 0},
+		}
+		if len(jumps) != len(want) {
+			t.Fatalf("got %v, want %v", jumps, want)
+		}
+		for i := range want {
+			if jumps[i] != want[i] {
+				t.Errorf("jump[%d] = %+v, want %+v", i, jumps[i], want[i])
+			}
+		}
+	})
+
+	t.Run("LOOKUPSWITCH", func(t *testing.T) {
+		// PC 0: LOOKUPSWITCH (3 padding bytes -> aligned at PC 4)
+		// PC 4..7:   default = +28 -> PC 28 (RETURN)
+		// PC 8..11:  npairs = 2
+		// PC 12..19: match=10, offset=+28 -> PC 28 (RETURN)
+		// PC 20..27: match=20, offset=+29 -> PC 29 (NOP)
+		// PC 28:     RETURN
+		// PC 29:     NOP
+		code := []byte{
+			opcodes.LOOKUPSWITCH, // 0
+			0, 0, 0,              // 1..3 padding
+			0, 0, 0, 28, // 4..7 default -> 28
+			0, 0, 0, 2, // 8..11 npairs = 2
+			0, 0, 0, 10, 0, 0, 0, 28, // 12..19 pair 0 -> 28
+			0, 0, 0, 20, 0, 0, 0, 29, // 20..27 pair 1 -> 29
+			opcodes.RETURN, // 28
+			opcodes.NOP,    // 29
+		}
+		jumps, err := CollectJumps(code)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []JumpEntry{
+			{JumpPC: 0, TargetPC: 28},
+			{JumpPC: 0, TargetPC: 28},
+			{JumpPC: 0, TargetPC: 29},
+		}
+		if len(jumps) != len(want) {
+			t.Fatalf("got %v, want %v", jumps, want)
+		}
+		for i := range want {
+			if jumps[i] != want[i] {
+				t.Errorf("jump[%d] = %+v, want %+v", i, jumps[i], want[i])
+			}
+		}
+	})
+}
+
+func TestCollectJumps_InvalidTargetsAndMalformedCode(t *testing.T) {
+	t.Run("TargetMiddleOfOperand", func(t *testing.T) {
+		// 0: BIPUSH 42 (operand byte is at PC 1 — NOT an instruction boundary)
+		// 2: GOTO -1 -> targets PC 1
+		code := []byte{
+			opcodes.BIPUSH, 42,
+			opcodes.GOTO, 0xFF, 0xFF,
+		}
+		jumps, err := CollectJumps(code)
+		if err == nil {
+			t.Fatalf("expected error for jump into operand byte, got nil")
+		}
+		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 2, TargetPC: 1}) {
+			t.Errorf("expected collected jump {2, 1}, got %v", jumps)
+		}
+	})
+
+	t.Run("TargetInsideWide", func(t *testing.T) {
+		// 0: WIDE ILOAD 256 (bytes 0..3; PC 1 is NOT a valid jump target)
+		// 4: GOTO -3 -> targets PC 1
+		code := []byte{
+			opcodes.WIDE, opcodes.ILOAD, 0x01, 0x00,
+			opcodes.GOTO, 0xFF, 0xFD,
+		}
+		if _, err := CollectJumps(code); err == nil {
+			t.Fatalf("expected error for jump into WIDE operand")
+		}
+	})
+
+	t.Run("TargetOutOfBounds", func(t *testing.T) {
+		// Past end
+		if _, err := CollectJumps([]byte{opcodes.GOTO, 0x00, 0x10}); err == nil {
+			t.Fatalf("expected error for out-of-bounds forward target")
+		}
+		// Negative target
+		if _, err := CollectJumps([]byte{opcodes.GOTO, 0xFF, 0xFF}); err == nil {
+			t.Fatalf("expected error for negative target")
+		}
+	})
+
+	t.Run("MalformedAndTruncated", func(t *testing.T) {
+		badCases := []struct {
+			name string
+			code []byte
+		}{
+			{"truncated GOTO", []byte{opcodes.GOTO, 0x00}},
+			{"truncated GOTO_W", []byte{opcodes.GOTO_W, 0, 0, 0}},
+			{"truncated TABLESWITCH", []byte{opcodes.TABLESWITCH, 0, 0, 0, 0, 0}},
+			{"TABLESWITCH low>high", []byte{opcodes.TABLESWITCH, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 2}},
+			{"LOOKUPSWITCH negative npairs", []byte{opcodes.LOOKUPSWITCH, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF}},
+			{"invalid WIDE target op", []byte{opcodes.WIDE, opcodes.NOP}},
+			{"invalid opcode 0xFF", []byte{0xFF}},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := CollectJumps(tc.code); err == nil {
+					t.Errorf("%s: expected error, got nil", tc.name)
+				}
+			})
+		}
+	})
+}

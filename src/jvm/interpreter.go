@@ -329,6 +329,18 @@ const ( // result values from bytecode interpretation
 	SPECIAL_CASE = math.MaxInt32 - 10
 )
 
+// the interpreter loop here is the heart of the intterpreter. There are two possible
+// loops. If tracing is enabled, the slower loop is executed by looking up the bytecode
+// in a the dispatch table, DispatchTable,  and executing one function for every bytecode.
+//
+// The faster loop (also the most commonly one executed) is a hybrid of sorts. It relies
+// on a large switch. Most of the bytecodes are executed directly in the case statement
+// of the switch. Those that involve complicated actions, such as in the INVOKE* bytecodes
+// are executed by calling a function from the dispatch table.
+//
+// In the switch, the  bytecodes are grouped by category. To find the logic for one,
+// search on the bytecode name, such as: opcodes.ICONST_3, where the bytecode name itself
+// is in CAPS and follows the naming convention used in the JVM spec.
 func interpret(fs *list.List) {
 	fr := fs.Front().Value.(*frames.Frame)
 	if fr.FrameStack == nil { // make sure we can reference the frame stack
@@ -1230,142 +1242,6 @@ func interpret(fs *list.List) {
 	fr.PC = pc
 	fr.TOS = tos
 }
-
-// the main interpreter loop. This loop takes responsibility for
-// pushing a new frame for a called method onto the stack, and for
-// popping the current frame when a bytecode of the RETURN family
-// is encountered. In both cases, interpret() returns and the
-// RunJavaThread() loop goes to the top of the frame stack and calls
-// interpret() on the frame found there, if any.
-// func interpret(fs *list.List) {
-// 	fr := fs.Front().Value.(*frames.Frame)
-// 	if fr.FrameStack == nil { // make sure we can reference the frame stack
-// 		fr.FrameStack = fs
-// 	}
-//
-// 	// Don't allow a nil code segment (E.g. mishandled abstract).
-// 	if len(fr.Meth) < 1 {
-// 		errMsg := "Empty code segment"
-// 		status := exceptions.ThrowEx(excNames.VirtualMachineError, errMsg, fr)
-// 		if status != exceptions.Caught { // will only happen in test
-// 			globals.InitGlobals("test")
-// 			return
-// 		}
-// 	}
-//
-// 	defer func() int {
-// 		glob := globals.GetGlobalRef()
-// 		if glob.JacobinName == "test" {
-// 			return shutdown.Exit(shutdown.OK)
-// 		}
-//
-// 		// only an untrapped panic gets us here
-// 		if r := recover(); r != nil {
-// 			stack := string(debug.Stack())
-//
-// 			globals.GlobalsLock.Lock()
-// 			glob.ErrorGoStack = stack
-// 			globals.GlobalsLock.Unlock()
-//
-// 			exceptions.ShowPanicCause(r)
-//
-// 			// Create a dummy exception object and then load it with
-// 			// the JVM frame stack entries. Then print those out.
-// 			thro := object.MakeEmptyObject()
-// 			params := []any{fs, thro}
-// 			_ = javaLang.ThrowableInitNull(params)
-// 			stackTrace := thro.FieldTable["stackTrace"].Fvalue.(*object.Object)
-// 			traceEntries := stackTrace.FieldTable["value"].Fvalue.([]*object.Object)
-// 			exceptions.ShowJVMstackTrace(traceEntries, glob)
-//
-// 			// exceptions.ShowFrameStack(fs)
-// 			exceptions.ShowGoStackTrace(nil)
-// 			return shutdown.Exit(shutdown.APP_EXCEPTION)
-// 		}
-// 		return shutdown.OK
-// 	}()
-//
-// 	// the main bytecode interpreter loop
-// 	if globals.TraceInst { // slower, tracing loop
-// 		for fr.PC < len(fr.Meth) {
-// 			traceInfo := EmitTraceData(fr)
-// 			trace.Trace(traceInfo)
-//
-// 			opcode := fr.Meth[fr.PC]
-// 			ret := DispatchTable[opcode](fr, 0)
-// 			if ret < SPECIAL_CASE && ret != 0 {
-// 				fr.PC += ret
-// 			} else {
-// 				switch ret {
-// 				case 0:
-// 					// exiting will either end program or call this function
-// 					// again for the frame at the top of the frame stack
-// 					return
-// 				case ERROR_OCCURRED: // occurs only in tests
-// 					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
-// 					return
-// 				case RESUME_HERE: // continue processing from the present fr.PC
-// 					// This primarily occurs when an exception is caught. The catch resets
-// 					// the PC to the catch code to execute. So, we don't need any update to
-// 					// the PC. However, we have to refresh the current frame b/c the
-// 					// exception will refresh the topmost frame with any exception handling
-// 					fr = fs.Front().Value.(*frames.Frame)
-// 				}
-// 			}
-// 		}
-// 	} else { // high-performance, non-tracing loop
-// 		var ret int
-// 		for fr.PC < len(fr.Meth) {
-// 			opcode := fr.Meth[fr.PC]
-// 			if globals.TraceStats {
-// 				globals.Zbytecodes++
-// 			}
-// 			switch opcode {
-// 			case bytecode.ZALOAD_0, bytecode.ZILOAD_0:
-// 				fr.TOS += 1
-// 				fr.OpStack[fr.TOS] = fr.Locals[0]
-// 				ret = 1
-// 			case bytecode.ZALOAD_1, bytecode.ZILOAD_1:
-// 				fr.TOS += 1
-// 				fr.OpStack[fr.TOS] = fr.Locals[1]
-// 				ret = 1
-// 			case bytecode.ZALOAD_2, bytecode.ZILOAD_2:
-// 				fr.TOS += 1
-// 				fr.OpStack[fr.TOS] = fr.Locals[2]
-// 				ret = 1
-// 			case bytecode.ZALOAD_3, bytecode.ZILOAD_3:
-// 				fr.TOS += 1
-// 				fr.OpStack[fr.TOS] = fr.Locals[3]
-// 				ret = 1
-// 			default:
-// 				if globals.TraceStats {
-// 					globals.Zbytecodes--
-// 				}
-// 				ret = DispatchTable[opcode](fr, 0)
-// 			}
-//
-// 			if ret < SPECIAL_CASE && ret != 0 {
-// 				fr.PC += ret
-// 			} else {
-// 				switch ret {
-// 				case 0:
-// 					// exiting will either end program or call this function
-// 					// again for the frame at the top of the frame stack
-// 					return
-// 				case ERROR_OCCURRED: // occurs only in tests
-// 					fs.Remove(fs.Front()) // pop the frame off, else we loop endlessly
-// 					return
-// 				case RESUME_HERE: // continue processing from the present fr.PC
-// 					// This primarily occurs when an exception is caught. The catch resets
-// 					// the PC to the catch code to execute. So, we don't need any update to
-// 					// the PC. However, we have to refresh the current frame b/c the
-// 					// exception will refresh the topmost frame with any exception handling
-// 					fr = fs.Front().Value.(*frames.Frame)
-// 				}
-// 			}
-// 		}
-// 	}
-// }
 
 // the functions, listed here in numerical order of the bytecode
 func doNothing(_ *frames.Frame, _ int64) int { return 1 } // 0x00
