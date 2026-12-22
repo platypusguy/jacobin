@@ -7,6 +7,7 @@
 package javaUtil
 
 import (
+	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
 	"jacobin/src/object"
@@ -73,6 +74,12 @@ func TestSortedSetOperationsViaTreeSet(t *testing.T) {
 	sizeFn := ghelpers.MethodSignatures["java/util/SortedSet.size()I"].GFunction
 	headSetFn := ghelpers.MethodSignatures["java/util/SortedSet.headSet(Ljava/lang/Object;)Ljava/util/SortedSet;"].GFunction
 	subSetFn := ghelpers.MethodSignatures["java/util/SortedSet.subSet(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/SortedSet;"].GFunction
+
+	if result := headSetFn([]any{ts}); result == nil {
+		t.Fatal("headSet without an endpoint should return IllegalArgumentException")
+	} else if block, ok := result.(*ghelpers.GErrBlk); !ok || block.ExceptionType != excNames.IllegalArgumentException {
+		t.Fatalf("headSet without an endpoint should return IllegalArgumentException, got %T (%v)", result, result)
+	}
 
 	for _, s := range []string{"charlie", "alpha", "bravo"} {
 		if got := addFn([]any{ts, object.StringObjectFromGoString(s)}).(int64); got != types.JavaBoolTrue {

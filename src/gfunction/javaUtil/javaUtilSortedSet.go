@@ -91,6 +91,10 @@ func Load_Util_SortedSet() {
 }
 
 func treeSetSortedSetHeadSet(params []interface{}) interface{} {
+	_, offset := treeSetContext(params)
+	if len(params) <= offset+1 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "headSet is missing endpoint")
+	}
 	return treeSetHeadSet(append(append([]interface{}(nil), params...), int64(types.JavaBoolFalse)))
 }
 
