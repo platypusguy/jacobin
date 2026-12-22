@@ -495,3 +495,61 @@ func TestSearchForDefaultInterfaceFunction_Fixes(t *testing.T) {
 		}
 	})
 }
+
+// Regression test: INVOKEINTERFACE with long/double parameters uses single-slot stack layout
+// even though the JVM bytecode `count` operand counts long/double as 2 slots.
+func TestDoInvokeInterface_SingleSlotLongDoubleParams(t *testing.T) {
+	globals.InitGlobals("test")
+	_ = classloader.Init()
+
+	ifaceName := "test/TimedIface"
+	clsName := "test/TimedImpl"
+	methName := "await"
+	methType := "(JLjava/lang/Object;)Z"
+
+	registerSyntheticKlass(ifaceName, "java/lang/Object", true, nil, map[string]*classloader.Method{
+		methName + methType: {AccessFlags: classloader.ACC_PUBLIC | classloader.ACC_ABSTRACT},
+	})
+	registerSyntheticKlass(clsName, "java/lang/Object", false, []string{ifaceName}, nil)
+
+	var gotTimeout int64
+	var gotUnit *object.Object
+	classloader.AddEntry(&classloader.MTable, clsName+"."+methName+methType, classloader.MTentry{
+		MType: 'G',
+		Meth: ghelpers.GMeth{
+			ParamSlots: 2, // 1 slot for J, 1 slot for Object
+			GFunction: func(params []interface{}) interface{} {
+				gotTimeout = params[1].(int64)
+				gotUnit = params[2].(*object.Object)
+				return int64(1)
+			},
+		},
+	})
+
+	// Bytecode: INVOKEINTERFACE, CP slot 1, count=4 (JVMS: this=1, long=2, ref=1), zero=0.
+	fr := newFrame(opcodes.INVOKEINTERFACE)
+	fr.Meth = append(fr.Meth, 0x00, 0x01, 0x04, 0x00)
+	fr.CP = buildInvokeInterfaceCP(ifaceName, methName, methType)
+
+	receiver := object.MakeEmptyObjectWithClassName(&clsName)
+	unitObj := object.StringObjectFromGoString("SECONDS")
+	// Push in Jacobin single-slot order: receiver, long (1 slot), ref (1 slot).
+	push(fr, frames.SetOpRef(receiver))
+	push(fr, frames.SetOpLong(42))
+	push(fr, frames.SetOpRef(unitObj))
+
+	fs := frames.CreateFrameStack()
+	fs.PushFront(fr)
+	fr.FrameStack = fs
+
+	ret := doInvokeInterface(fr, 0)
+	if ret != 5 {
+		t.Fatalf("expected PC advance 5, got %d", ret)
+	}
+	if gotTimeout != 42 {
+		t.Fatalf("expected timeout 42, got %d", gotTimeout)
+	}
+	if gotUnit != unitObj {
+		t.Fatalf("expected unitObj %v, got %v", unitObj, gotUnit)
+	}
+}

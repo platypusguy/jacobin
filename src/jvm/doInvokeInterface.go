@@ -20,6 +20,7 @@ import (
 	"jacobin/src/stringPool"
 	"jacobin/src/trace"
 	"jacobin/src/types"
+	"jacobin/src/util"
 	"runtime/debug"
 )
 
@@ -35,7 +36,7 @@ func throwInvokeInterfaceException(fr *frames.Frame, excType int, errMsg string)
 // 0xB9 INVOKEINTERFACE
 func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	CPslot := (int(fr.Meth[fr.PC+1]) * 256) + int(fr.Meth[fr.PC+2]) // next 2 bytes point to CP entry
-	count := fr.Meth[fr.PC+3]
+	_ = fr.Meth[fr.PC+3]                                            // bytecode count assumes 2 slots for J/D; Jacobin uses 1 slot
 
 	// Get CP and lock it.
 	CP := fr.CP.(*classloader.CPool)
@@ -72,7 +73,17 @@ func doInvokeInterface(fr *frames.Frame, _ int64) int {
 	// described just previously. It is located on the f.OpStack below the args to
 	// be passed to the method.
 	// The objRef object has previously been instantiated and its constructor called.
-	stkElem := fr.OpStack[fr.TOS-int(count)+1]
+	// Note: Jacobin allocates 1 operand stack slot per long/double, whereas the
+	// bytecode `count` byte counts them as 2 slots, so derive the slot count from
+	// the method descriptor (same as doInvokeVirtual).
+	nslots := len(util.ParseIncomingParamsFromMethTypeString(interfaceMethodType))
+	refObjSlot := fr.TOS - nslots
+	if refObjSlot < 0 || refObjSlot >= len(fr.OpStack) {
+		errMsg := fmt.Sprintf("INVOKEINTERFACE: operand stack underflow locating receiver for %s.%s%s",
+			interfaceName, interfaceMethodName, interfaceMethodType)
+		return throwInvokeInterfaceException(fr, excNames.NullPointerException, errMsg)
+	}
+	stkElem := fr.OpStack[refObjSlot]
 	objRef := frames.GetOpRef(stkElem)
 	if objRef == nil {
 		errMsg := fmt.Sprintf("INVOKEINTERFACE: object whose method, %s, is invoked is null",

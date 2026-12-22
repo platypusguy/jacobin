@@ -257,6 +257,8 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaUtil.Load_Util_Concurrent_Atomic_Atomic_Long()
 	javaUtil.Load_Util_Concurrent_CountDownLatch()
 	javaUtil.Load_Util_Concurrent_CyclicBarrier()
+	javaUtil.Load_Util_Concurrent_ExecutorService()
+	javaUtil.Load_Util_Concurrent_Executors()
 	javaUtil.Load_Util_Concurrent_ForkJoinPool()
 	javaUtil.Load_Util_Concurrent_ForkJoinTask()
 	javaUtil.Load_Util_Concurrent_Hash_Map()

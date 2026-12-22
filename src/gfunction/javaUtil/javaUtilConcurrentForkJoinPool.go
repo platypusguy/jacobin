@@ -425,6 +425,12 @@ func Load_Util_Concurrent_ForkJoinPool() {
 	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.invokeAll(Ljava/util/Collection;JLjava/util/concurrent/TimeUnit;)Ljava/util/List;"] =
 		ghelpers.GMeth{ParamSlots: 3, NeedsContext: true, GFunction: forkJoinPoolInvokeAllTimeout}
 
+	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.invokeAny(Ljava/util/Collection;)Ljava/lang/Object;"] =
+		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: forkJoinPoolInvokeAny}
+
+	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.invokeAny(Ljava/util/Collection;JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;"] =
+		ghelpers.GMeth{ParamSlots: 3, NeedsContext: true, GFunction: forkJoinPoolInvokeAnyTimeout}
+
 	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.getParallelism()I"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: forkJoinPoolGetParallelism}
 
@@ -909,6 +915,151 @@ func forkJoinPoolInvokeAllTimeout(params []interface{}) interface{} {
 	listObj := object.MakeEmptyObjectWithClassName(&classNameArrayList)
 	listObj.FieldTable["value"] = object.Field{Ftype: types.Ref, Fvalue: futures}
 	return listObj
+}
+
+func forkJoinPoolInvokeAnyCommon(fs *list.List, pool *forkJoinPoolState, collObj *object.Object, timed bool, timeout int64, unitObj interface{}) interface{} {
+	if collObj == nil || object.IsNull(collObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null tasks collection")
+	}
+	var deadline time.Time
+	if timed {
+		unitName, _, gerr := parseTimeUnit(unitObj)
+		if gerr != nil {
+			return gerr
+		}
+		nanos := ConvertTimeUnit(timeout, unitName, NANOSECONDS)
+		deadline = time.Now().Add(time.Duration(nanos))
+	}
+
+	elements, elemErr := extractCollectionElements(collObj)
+	if elemErr != nil {
+		return elemErr
+	}
+	if len(elements) == 0 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ForkJoinPool.invokeAny: empty tasks collection")
+	}
+
+	callables := make([]*object.Object, len(elements))
+	for i, el := range elements {
+		cObj, ok := el.(*object.Object)
+		if !ok || object.IsNull(cObj) {
+			return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null callable")
+		}
+		callables[i] = cObj
+	}
+
+	currentThread := extractCurrentThread(fs)
+	if isThreadInterrupted(currentThread) {
+		clearThreadInterrupted(currentThread)
+		return ghelpers.GetGErrBlk(excNames.InterruptedException, "ForkJoinPool.invokeAny: thread interrupted")
+	}
+
+	tasks := make([]*object.Object, 0, len(callables))
+	states := make([]*forkJoinTaskState, 0, len(callables))
+	for _, cObj := range callables {
+		taskObj := makeAdaptedCallableTask(cObj)
+		taskState, _ := getOrInitForkJoinTaskState(taskObj)
+		taskState.mu.Lock()
+		taskState.pool = pool
+		taskState.mu.Unlock()
+		if enqErr := pool.enqueueTask(taskObj); enqErr != nil {
+			for _, t := range tasks {
+				forkJoinTaskCancel([]interface{}{t, types.JavaBoolTrue})
+			}
+			return enqErr
+		}
+		tasks = append(tasks, taskObj)
+		states = append(states, taskState)
+	}
+
+	cancelAll := func() {
+		for _, t := range tasks {
+			forkJoinTaskCancel([]interface{}{t, types.JavaBoolTrue})
+		}
+	}
+
+	for {
+		allDone := true
+		for _, st := range states {
+			st.mu.Lock()
+			status := st.status
+			res := st.result
+			st.mu.Unlock()
+			if status == fjtStatusNormal {
+				cancelAll()
+				if res == nil {
+					return object.Null
+				}
+				return res
+			}
+			if status < fjtStatusNormal {
+				allDone = false
+			}
+		}
+		if allDone {
+			return ghelpers.GetGErrBlk(excNames.ExecutionException, "ForkJoinPool.invokeAny: no task completed successfully")
+		}
+		if isThreadInterrupted(currentThread) {
+			clearThreadInterrupted(currentThread)
+			cancelAll()
+			return ghelpers.GetGErrBlk(excNames.InterruptedException, "ForkJoinPool.invokeAny: thread interrupted")
+		}
+		if timed && time.Until(deadline) <= 0 {
+			cancelAll()
+			return ghelpers.GetGErrBlk(excNames.TimeoutException, "ForkJoinPool.invokeAny: timed out")
+		}
+		sleepDur := 2 * time.Millisecond
+		if timed {
+			if rem := time.Until(deadline); rem < sleepDur && rem > 0 {
+				sleepDur = rem
+			}
+		}
+		time.Sleep(sleepDur)
+	}
+}
+
+func forkJoinPoolInvokeAny(params []interface{}) interface{} {
+	fs, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ForkJoinPool.invokeAny: insufficient arguments")
+	}
+	self, ok := args[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null self")
+	}
+	collObj, ok := args[1].(*object.Object)
+	if !ok || object.IsNull(collObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null tasks collection")
+	}
+	pool, err := getForkJoinPoolState(self)
+	if err != nil {
+		return err
+	}
+	return forkJoinPoolInvokeAnyCommon(fs, pool, collObj, false, 0, nil)
+}
+
+func forkJoinPoolInvokeAnyTimeout(params []interface{}) interface{} {
+	fs, args := fjtExtractFsAndArgs(params)
+	if len(args) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ForkJoinPool.invokeAny: insufficient arguments")
+	}
+	self, ok := args[0].(*object.Object)
+	if !ok || object.IsNull(self) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null self")
+	}
+	collObj, ok := args[1].(*object.Object)
+	if !ok || object.IsNull(collObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ForkJoinPool.invokeAny: null tasks collection")
+	}
+	timeout, ok := ghelpers.GetInt64Val(args[2])
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ForkJoinPool.invokeAny: invalid timeout")
+	}
+	pool, err := getForkJoinPoolState(self)
+	if err != nil {
+		return err
+	}
+	return forkJoinPoolInvokeAnyCommon(fs, pool, collObj, true, timeout, args[3])
 }
 
 func forkJoinPoolGetParallelism(params []interface{}) interface{} {
