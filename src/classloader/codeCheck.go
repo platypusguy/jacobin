@@ -15,6 +15,7 @@ import (
 	"jacobin/src/excNames"
 	"jacobin/src/frames"
 	"jacobin/src/globals"
+	"jacobin/src/opcodes"
 	"jacobin/src/trace"
 	"jacobin/src/types"
 	"math"
@@ -1432,4 +1433,218 @@ func invalidBytecode(meth *methData) int {
 		excNames.JVMexceptionNames[excNames.VerifyError], meth.PC, meth.Code[meth.PC])
 	trace.Error(errMsg)
 	return ERROR_OCCURRED
+}
+
+// JumpEntry records a single jump in a method's bytecode: the PC where the jump
+// instruction starts and the resolved PC of its target instruction. Multi-target
+// instructions (TABLESWITCH, LOOKUPSWITCH) produce one entry per target sharing
+// the same JumpPC.
+type JumpEntry struct {
+	JumpPC   int
+	TargetPC int
+}
+
+// CollectJumps scans a method's bytecode slice, collects every jump instruction
+// (conditional/unconditional branches, GOTO_W, JSR/JSR_W, TABLESWITCH, and
+// LOOKUPSWITCH) as a list of JumpEntry{JumpPC, TargetPC}, and verifies that
+// every jump target lands on a valid bytecode instruction boundary within code.
+//
+// If a jump target is out of bounds or points into the middle of an instruction,
+// CollectJumps returns the collected jump list along with a descriptive error.
+func CollectJumps(code []byte) ([]JumpEntry, error) {
+	n := len(code)
+	if n == 0 {
+		return nil, nil
+	}
+
+	validPCs := make([]bool, n)
+	var jumps []JumpEntry
+
+	for pc := 0; pc < n; {
+		validPCs[pc] = true
+		op := code[pc]
+
+		switch op {
+		// 2-byte signed relative jump offsets (3-byte instructions)
+		case opcodes.IFEQ, opcodes.IFNE, opcodes.IFLT, opcodes.IFGE, opcodes.IFGT, opcodes.IFLE,
+			opcodes.IF_ICMPEQ, opcodes.IF_ICMPNE, opcodes.IF_ICMPLT, opcodes.IF_ICMPGE, opcodes.IF_ICMPGT, opcodes.IF_ICMPLE,
+			opcodes.IF_ACMPEQ, opcodes.IF_ACMPNE,
+			opcodes.GOTO, opcodes.JSR,
+			opcodes.IFNULL, opcodes.IFNONNULL:
+			if pc+3 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated 3-byte jump opcode 0x%02X at PC %d", op, pc)
+			}
+			offset := int(int16(binary.BigEndian.Uint16(code[pc+1 : pc+3])))
+			jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + offset})
+			pc += 3
+
+		// 4-byte signed relative jump offsets (5-byte instructions)
+		case opcodes.GOTO_W, opcodes.JSR_W:
+			if pc+5 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated 5-byte jump opcode 0x%02X at PC %d", op, pc)
+			}
+			offset := int(int32(binary.BigEndian.Uint32(code[pc+1 : pc+5])))
+			jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + offset})
+			pc += 5
+
+		// TABLESWITCH: 0-3 padding bytes, default (4B), low (4B), high (4B), (high-low+1) x 4B offsets
+		case opcodes.TABLESWITCH:
+			pad := (4 - ((pc + 1) % 4)) % 4
+			pos := pc + 1 + pad
+			if pos+12 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated TABLESWITCH header at PC %d", pc)
+			}
+			defaultOff := int(int32(binary.BigEndian.Uint32(code[pos : pos+4])))
+			low := int64(int32(binary.BigEndian.Uint32(code[pos+4 : pos+8])))
+			high := int64(int32(binary.BigEndian.Uint32(code[pos+8 : pos+12])))
+			if low > high {
+				return nil, fmt.Errorf("CollectJumps: TABLESWITCH at PC %d has low (%d) > high (%d)", pc, low, high)
+			}
+			count := high - low + 1
+			tableStart := pos + 12
+			if count > int64(n-tableStart)/4 {
+				return nil, fmt.Errorf("CollectJumps: truncated TABLESWITCH table at PC %d", pc)
+			}
+			jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + defaultOff})
+			for i := int64(0); i < count; i++ {
+				offPos := tableStart + int(i)*4
+				off := int(int32(binary.BigEndian.Uint32(code[offPos : offPos+4])))
+				jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + off})
+			}
+			pc = tableStart + int(count)*4
+
+		// LOOKUPSWITCH: 0-3 padding bytes, default (4B), npairs (4B), npairs x (match 4B, offset 4B)
+		case opcodes.LOOKUPSWITCH:
+			pad := (4 - ((pc + 1) % 4)) % 4
+			pos := pc + 1 + pad
+			if pos+8 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated LOOKUPSWITCH header at PC %d", pc)
+			}
+			defaultOff := int(int32(binary.BigEndian.Uint32(code[pos : pos+4])))
+			npairs := int64(int32(binary.BigEndian.Uint32(code[pos+4 : pos+8])))
+			if npairs < 0 {
+				return nil, fmt.Errorf("CollectJumps: LOOKUPSWITCH at PC %d has negative npairs (%d)", pc, npairs)
+			}
+			tableStart := pos + 8
+			if npairs > int64(n-tableStart)/8 {
+				return nil, fmt.Errorf("CollectJumps: truncated LOOKUPSWITCH table at PC %d", pc)
+			}
+			jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + defaultOff})
+			for i := int64(0); i < npairs; i++ {
+				offPos := tableStart + int(i)*8 + 4
+				off := int(int32(binary.BigEndian.Uint32(code[offPos : offPos+4])))
+				jumps = append(jumps, JumpEntry{JumpPC: pc, TargetPC: pc + off})
+			}
+			pc = tableStart + int(npairs)*8
+
+		// WIDE prefix modifies the following opcode's operand width (4 or 6 bytes total)
+		case opcodes.WIDE:
+			if pc+2 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated WIDE at PC %d", pc)
+			}
+			nextOp := code[pc+1]
+			switch nextOp {
+			case opcodes.IINC:
+				if pc+6 > n {
+					return nil, fmt.Errorf("CollectJumps: truncated WIDE IINC at PC %d", pc)
+				}
+				pc += 6
+			case opcodes.ILOAD, opcodes.LLOAD, opcodes.FLOAD, opcodes.DLOAD, opcodes.ALOAD,
+				opcodes.ISTORE, opcodes.LSTORE, opcodes.FSTORE, opcodes.DSTORE, opcodes.ASTORE,
+				opcodes.RET:
+				if pc+4 > n {
+					return nil, fmt.Errorf("CollectJumps: truncated WIDE opcode 0x%02X at PC %d", nextOp, pc)
+				}
+				pc += 4
+			default:
+				return nil, fmt.Errorf("CollectJumps: invalid opcode 0x%02X after WIDE at PC %d", nextOp, pc)
+			}
+
+		// 2-byte non-jump instructions
+		case opcodes.BIPUSH, opcodes.LDC,
+			opcodes.ILOAD, opcodes.LLOAD, opcodes.FLOAD, opcodes.DLOAD, opcodes.ALOAD,
+			opcodes.ISTORE, opcodes.LSTORE, opcodes.FSTORE, opcodes.DSTORE, opcodes.ASTORE,
+			opcodes.RET, opcodes.NEWARRAY:
+			if pc+2 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated 2-byte opcode 0x%02X at PC %d", op, pc)
+			}
+			pc += 2
+
+		// 3-byte non-jump instructions (including Jacobin's 0xE0-0xE3 fused instructions)
+		case opcodes.SIPUSH, opcodes.LDC_W, opcodes.LDC2_W, opcodes.IINC,
+			opcodes.GETSTATIC, opcodes.PUTSTATIC, opcodes.GETFIELD, opcodes.PUTFIELD,
+			opcodes.INVOKEVIRTUAL, opcodes.INVOKESPECIAL, opcodes.INVOKESTATIC,
+			opcodes.NEW, opcodes.ANEWARRAY, opcodes.CHECKCAST, opcodes.INSTANCEOF,
+			0xE0, 0xE1, 0xE2, 0xE3: // XIADD, XISUB, XIMUL, XIDIV
+			if pc+3 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated 3-byte opcode 0x%02X at PC %d", op, pc)
+			}
+			pc += 3
+
+		// 4-byte non-jump instructions
+		case opcodes.MULTIANEWARRAY:
+			if pc+4 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated MULTIANEWARRAY at PC %d", pc)
+			}
+			pc += 4
+
+		// 5-byte non-jump instructions
+		case opcodes.INVOKEINTERFACE, opcodes.INVOKEDYNAMIC:
+			if pc+5 > n {
+				return nil, fmt.Errorf("CollectJumps: truncated 5-byte opcode 0x%02X at PC %d", op, pc)
+			}
+			pc += 5
+
+		// 1-byte instructions (standard 0x00..0xCA)
+		case opcodes.NOP, opcodes.ACONST_NULL,
+			opcodes.ICONST_M1, opcodes.ICONST_0, opcodes.ICONST_1, opcodes.ICONST_2, opcodes.ICONST_3, opcodes.ICONST_4, opcodes.ICONST_5,
+			opcodes.LCONST_0, opcodes.LCONST_1,
+			opcodes.FCONST_0, opcodes.FCONST_1, opcodes.FCONST_2,
+			opcodes.DCONST_0, opcodes.DCONST_1,
+			opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ILOAD_2, opcodes.ILOAD_3,
+			opcodes.LLOAD_0, opcodes.LLOAD_1, opcodes.LLOAD_2, opcodes.LLOAD_3,
+			opcodes.FLOAD_0, opcodes.FLOAD_1, opcodes.FLOAD_2, opcodes.FLOAD_3,
+			opcodes.DLOAD_0, opcodes.DLOAD_1, opcodes.DLOAD_2, opcodes.DLOAD_3,
+			opcodes.ALOAD_0, opcodes.ALOAD_1, opcodes.ALOAD_2, opcodes.ALOAD_3,
+			opcodes.IALOAD, opcodes.LALOAD, opcodes.FALOAD, opcodes.DALOAD, opcodes.AALOAD, opcodes.BALOAD, opcodes.CALOAD, opcodes.SALOAD,
+			opcodes.ISTORE_0, opcodes.ISTORE_1, opcodes.ISTORE_2, opcodes.ISTORE_3,
+			opcodes.LSTORE_0, opcodes.LSTORE_1, opcodes.LSTORE_2, opcodes.LSTORE_3,
+			opcodes.FSTORE_0, opcodes.FSTORE_1, opcodes.FSTORE_2, opcodes.FSTORE_3,
+			opcodes.DSTORE_0, opcodes.DSTORE_1, opcodes.DSTORE_2, opcodes.DSTORE_3,
+			opcodes.ASTORE_0, opcodes.ASTORE_1, opcodes.ASTORE_2, opcodes.ASTORE_3,
+			opcodes.IASTORE, opcodes.LASTORE, opcodes.FASTORE, opcodes.DASTORE, opcodes.AASTORE, opcodes.BASTORE, opcodes.CASTORE, opcodes.SASTORE,
+			opcodes.POP, opcodes.POP2, opcodes.DUP, opcodes.DUP_X1, opcodes.DUP_X2, opcodes.DUP2, opcodes.DUP2_X1, opcodes.DUP2_X2, opcodes.SWAP,
+			opcodes.IADD, opcodes.LADD, opcodes.FADD, opcodes.DADD,
+			opcodes.ISUB, opcodes.LSUB, opcodes.FSUB, opcodes.DSUB,
+			opcodes.IMUL, opcodes.LMUL, opcodes.FMUL, opcodes.DMUL,
+			opcodes.IDIV, opcodes.LDIV, opcodes.FDIV, opcodes.DDIV,
+			opcodes.IREM, opcodes.LREM, opcodes.FREM, opcodes.DREM,
+			opcodes.INEG, opcodes.LNEG, opcodes.FNEG, opcodes.DNEG,
+			opcodes.ISHL, opcodes.LSHL, opcodes.ISHR, opcodes.LSHR, opcodes.IUSHR, opcodes.LUSHR,
+			opcodes.IAND, opcodes.LAND, opcodes.IOR, opcodes.LOR, opcodes.IXOR, opcodes.LXOR,
+			opcodes.I2L, opcodes.I2F, opcodes.I2D,
+			opcodes.L2I, opcodes.L2F, opcodes.L2D,
+			opcodes.F2I, opcodes.F2L, opcodes.F2D,
+			opcodes.D2I, opcodes.D2L, opcodes.D2F,
+			opcodes.I2B, opcodes.I2C, opcodes.I2S,
+			opcodes.LCMP, opcodes.FCMPL, opcodes.FCMPG, opcodes.DCMPL, opcodes.DCMPG,
+			opcodes.IRETURN, opcodes.LRETURN, opcodes.FRETURN, opcodes.DRETURN, opcodes.ARETURN, opcodes.RETURN,
+			opcodes.ARRAYLENGTH, opcodes.ATHROW,
+			opcodes.MONITORENTER, opcodes.MONITOREXIT,
+			opcodes.BREAKPOINT:
+			pc++
+
+		default:
+			return nil, fmt.Errorf("CollectJumps: invalid bytecode 0x%02X at PC %d", op, pc)
+		}
+	}
+
+	// Verify every jump target lands on an actual bytecode instruction boundary.
+	for _, j := range jumps {
+		if j.TargetPC < 0 || j.TargetPC >= n || !validPCs[j.TargetPC] {
+			return jumps, fmt.Errorf("CollectJumps: jump at PC %d targets invalid PC %d", j.JumpPC, j.TargetPC)
+		}
+	}
+
+	return jumps, nil
 }
