@@ -141,10 +141,11 @@ func (tx *sqlTxContext) setAutoCommit(newAuto bool) error {
 		return nil
 	}
 	if newAuto && tx.tx != nil {
-		if err := tx.tx.Commit(); err != nil {
+		err := tx.tx.Commit()
+		tx.tx = nil
+		if err != nil {
 			return err
 		}
-		tx.tx = nil
 	}
 	tx.autoCommit = newAuto
 	return nil

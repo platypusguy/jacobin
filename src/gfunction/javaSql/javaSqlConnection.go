@@ -407,7 +407,9 @@ func connectionSetReadOnly(params []interface{}) interface{} {
 	if st.closed {
 		return ghelpers.GetGErrBlk(excNames.SQLException, "Connection is closed")
 	}
+	st.tx.mu.Lock()
 	st.tx.readOnly = v != 0
+	st.tx.mu.Unlock()
 	return nil
 }
 
