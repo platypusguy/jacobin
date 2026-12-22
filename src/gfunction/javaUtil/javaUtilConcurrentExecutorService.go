@@ -409,6 +409,20 @@ func invokeCallableTarget(fs *list.List, target *object.Object) interface{} {
 	return object.Null
 }
 
+func executorFutureExceptionFromPanic(value interface{}) *object.Object {
+	if ex, ok := value.(*object.Object); ok && ex != nil && !object.IsNull(ex) {
+		return ex
+	}
+
+	className := "java/lang/RuntimeException"
+	ex := object.MakeEmptyObjectWithClassName(&className)
+	ex.FieldTable["detailMessage"] = object.Field{
+		Ftype:  types.StringClassName,
+		Fvalue: object.StringObjectFromGoString(fmt.Sprint(value)),
+	}
+	return ex
+}
+
 func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *object.Object) {
 	if futObj == nil || object.IsNull(futObj) {
 		return
@@ -429,6 +443,19 @@ func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *o
 	target := st.target
 	presetResult := st.presetResult
 	st.mu.Unlock()
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			st.mu.Lock()
+			st.runnerThread = nil
+			if st.status == esTaskStatusRunning {
+				st.exception = executorFutureExceptionFromPanic(recovered)
+				st.status = esTaskStatusExceptional
+				close(st.done)
+			}
+			st.mu.Unlock()
+		}
+	}()
 
 	var result interface{} = object.Null
 	switch kind {

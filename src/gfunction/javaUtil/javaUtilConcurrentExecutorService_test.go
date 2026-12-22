@@ -367,6 +367,40 @@ func TestExecutorServiceShutdownNowAndClose(t *testing.T) {
 	}
 }
 
+func TestExecutorFutureCompletesExceptionallyOnTaskPanic(t *testing.T) {
+	initESTestEnv()
+
+	gr := globals.GetGlobalRef()
+	prev := gr.FuncRunJavaFromG
+	defer func() { gr.FuncRunJavaFromG = prev }()
+
+	customClass := "TestPanickingCallable"
+	classloader.MTable[customClass+".call()Ljava/lang/Object;"] = classloader.MTentry{
+		MType: 'J',
+		Meth:  classloader.JmEntry{},
+	}
+	gr.FuncRunJavaFromG = func(*list.List, string, string, string, ...any) {
+		panic("task failed")
+	}
+
+	es := executorsNewSingleThreadExecutor(nil).(*object.Object)
+	defer executorServiceClose([]interface{}{es})
+
+	task := object.MakeEmptyObjectWithClassName(&customClass)
+	future := executorServiceSubmitCallable([]interface{}{es, task}).(*object.Object)
+	if errBlk, ok := executorFutureGet([]interface{}{future}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.ExecutionException {
+		t.Fatalf("expected ExecutionException for task panic, got %v", errBlk)
+	}
+	exception, ok := executorFutureExceptionNow([]interface{}{future}).(*object.Object)
+	if !ok || object.GoStringFromStringPoolIndex(exception.KlassName) != "java/lang/RuntimeException" {
+		t.Fatalf("expected RuntimeException from exceptionNow, got %v", exception)
+	}
+	message, ok := exception.FieldTable["detailMessage"].Fvalue.(*object.Object)
+	if !ok || object.GoStringFromStringObject(message) != "task failed" {
+		t.Fatalf("expected preserved task panic message, got %v", exception.FieldTable["detailMessage"].Fvalue)
+	}
+}
+
 func TestExecutorServiceJavaCallbackExecution(t *testing.T) {
 	initESTestEnv()
 
