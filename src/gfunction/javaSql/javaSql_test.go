@@ -402,9 +402,36 @@ func TestTransactionsAndBatchAndJoins(t *testing.T) {
 		t.Fatalf("expected Sales total=170, got %d", total)
 	}
 
-	// Read-only mode prevents writes
+	// Read-only mode prevents writes, including writes hidden behind a CTE or PRAGMA.
 	assertNoGErr(t, connectionSetReadOnly([]interface{}{conn, types.JavaBoolTrue}), "setReadOnly")
 	assertSQLException(t, statementExecuteUpdate([]interface{}{stmt, object.StringObjectFromGoString("DELETE FROM emp")}), "write on read-only conn")
+	assertSQLException(t, statementExecuteUpdate([]interface{}{stmt, object.StringObjectFromGoString(
+		"WITH doomed AS (SELECT id FROM emp WHERE id = 10) DELETE FROM emp WHERE id IN (SELECT id FROM doomed)",
+	)}), "WITH DELETE on read-only conn")
+	assertSQLException(t, statementExecute([]interface{}{stmt, object.StringObjectFromGoString("PRAGMA user_version = 77")}), "mutating PRAGMA on read-only conn")
+
+	countRS := statementExecuteQuery([]interface{}{stmt, object.StringObjectFromGoString("SELECT COUNT(*) FROM emp WHERE id = 10")}).(*object.Object)
+	if resultSetNext([]interface{}{countRS}) != types.JavaBoolTrue || resultSetGetIntByIdx([]interface{}{countRS, int64(1)}).(int64) != 1 {
+		t.Fatalf("read-only write attempts modified emp")
+	}
+	resultSetClose([]interface{}{countRS})
+
+	// Read-only CTEs and read-only PRAGMAs remain available.
+	assertNoGErr(t, statementExecute([]interface{}{stmt, object.StringObjectFromGoString(
+		"WITH selected AS (SELECT id FROM emp WHERE id = 10) SELECT id FROM selected",
+	)}), "WITH SELECT on read-only conn")
+	cteRS := statementGetResultSet([]interface{}{stmt}).(*object.Object)
+	if resultSetNext([]interface{}{cteRS}) != types.JavaBoolTrue {
+		t.Fatalf("expected row from read-only CTE")
+	}
+	resultSetClose([]interface{}{cteRS})
+
+	assertNoGErr(t, statementExecute([]interface{}{stmt, object.StringObjectFromGoString("PRAGMA user_version")}), "read-only PRAGMA")
+	pragmaRS := statementGetResultSet([]interface{}{stmt}).(*object.Object)
+	if resultSetNext([]interface{}{pragmaRS}) != types.JavaBoolTrue || resultSetGetIntByIdx([]interface{}{pragmaRS, int64(1)}).(int64) != 0 {
+		t.Fatalf("read-only PRAGMA should report unchanged user_version")
+	}
+	resultSetClose([]interface{}{pragmaRS})
 
 	connectionClose([]interface{}{conn})
 }
