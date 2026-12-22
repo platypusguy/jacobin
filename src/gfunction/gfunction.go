@@ -188,6 +188,11 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 
 	// java/sql/*
 	javaSql.Load_Traps_Java_Sql()
+	javaSql.Load_Sql_SQLException()
+	javaSql.Load_Sql_DriverManager()
+	javaSql.Load_Sql_Connection()
+	javaSql.Load_Sql_Statement()
+	javaSql.Load_Sql_ResultSet()
 
 	// java/text/*
 	javaText.Load_Text_ChoiceFormat()

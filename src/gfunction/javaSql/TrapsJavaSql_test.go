@@ -22,7 +22,6 @@ func TestLoad_Traps_Java_Sql_RegistersSomeMethods(t *testing.T) {
 		{"java/sql/DriverAction.<clinit>()V", 0, ghelpers.TrapClass},
 		{"java/sql/DriverPropertyInfo.<clinit>()V", 0, ghelpers.TrapClass},
 		{"java/sql/DriverPropertyInfo.<init>(Ljava/lang/String;Ljava/lang/String;)V", 2, ghelpers.TrapClass},
-		{"java/sql/DriverManager.<clinit>()V", 0, ghelpers.TrapClass},
 	}
 
 	for _, c := range checks {
