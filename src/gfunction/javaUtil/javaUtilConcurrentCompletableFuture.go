@@ -1400,11 +1400,12 @@ func cfOrTimeout(params []interface{}) interface{} {
 	if nanos < 0 {
 		nanos = 0
 	}
-	time.AfterFunc(time.Duration(nanos), func() {
+	timer := time.AfterFunc(time.Duration(nanos), func() {
 		cls := "java/util/concurrent/TimeoutException"
 		tex := object.MakeEmptyObjectWithClassName(&cls)
 		st.completeExceptional(tex, false, nil)
 	})
+	st.addOrRunDependent(nil, func(_ *list.List) { timer.Stop() })
 	return self
 }
 
@@ -1433,9 +1434,10 @@ func cfCompleteOnTimeout(params []interface{}) interface{} {
 	if nanos < 0 {
 		nanos = 0
 	}
-	time.AfterFunc(time.Duration(nanos), func() {
+	timer := time.AfterFunc(time.Duration(nanos), func() {
 		st.completeNormal(val, nil)
 	})
+	st.addOrRunDependent(nil, func(_ *list.List) { timer.Stop() })
 	return self
 }
 

@@ -86,7 +86,7 @@ func defaultThreadFactoryNewThread(params []interface{}) interface{} {
 		thObj.FieldTable["priority"] = object.Field{Ftype: types.Int, Fvalue: int64(5)}
 	}
 	thObj.ThMutex.Lock()
-	thObj.FieldTable["name"] = object.Field{Ftype: types.JavaByteArray, Fvalue: object.StringObjectFromGoString(name)}
+	thObj.FieldTable["name"] = object.Field{Ftype: types.JavaByteArray, Fvalue: object.JavaByteArrayFromGoString(name)}
 	thObj.FieldTable["daemon"] = object.Field{Ftype: types.Int, Fvalue: types.JavaBoolFalse}
 	if runnable != nil {
 		runClassName := object.GoStringFromStringPoolIndex(runnable.KlassName)
