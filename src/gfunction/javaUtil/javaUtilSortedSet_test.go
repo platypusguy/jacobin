@@ -71,6 +71,8 @@ func TestSortedSetOperationsViaTreeSet(t *testing.T) {
 	firstFn := ghelpers.MethodSignatures["java/util/SortedSet.first()Ljava/lang/Object;"].GFunction
 	lastFn := ghelpers.MethodSignatures["java/util/SortedSet.last()Ljava/lang/Object;"].GFunction
 	sizeFn := ghelpers.MethodSignatures["java/util/SortedSet.size()I"].GFunction
+	headSetFn := ghelpers.MethodSignatures["java/util/SortedSet.headSet(Ljava/lang/Object;)Ljava/util/SortedSet;"].GFunction
+	subSetFn := ghelpers.MethodSignatures["java/util/SortedSet.subSet(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/SortedSet;"].GFunction
 
 	for _, s := range []string{"charlie", "alpha", "bravo"} {
 		if got := addFn([]any{ts, object.StringObjectFromGoString(s)}).(int64); got != types.JavaBoolTrue {
@@ -86,6 +88,15 @@ func TestSortedSetOperationsViaTreeSet(t *testing.T) {
 	}
 	if last := object.GoStringFromStringObject(lastFn([]any{ts}).(*object.Object)); last != "charlie" {
 		t.Fatalf("expected last='charlie', got %q", last)
+	}
+
+	head := headSetFn([]any{ts, object.StringObjectFromGoString("bravo")}).(*object.Object)
+	if got := sizeFn([]any{head}).(int64); got != 1 || treeSetContains([]any{head, object.StringObjectFromGoString("bravo")}) != types.JavaBoolFalse {
+		t.Fatalf("headSet should exclude its endpoint; size=%d", got)
+	}
+	sub := subSetFn([]any{ts, object.StringObjectFromGoString("alpha"), object.StringObjectFromGoString("charlie")}).(*object.Object)
+	if got := sizeFn([]any{sub}).(int64); got != 2 || treeSetContains([]any{sub, object.StringObjectFromGoString("alpha")}) != types.JavaBoolTrue || treeSetContains([]any{sub, object.StringObjectFromGoString("charlie")}) != types.JavaBoolFalse {
+		t.Fatalf("subSet should include its lower endpoint and exclude its upper endpoint; size=%d", got)
 	}
 
 	it := iterFn([]any{ts}).(*object.Object)

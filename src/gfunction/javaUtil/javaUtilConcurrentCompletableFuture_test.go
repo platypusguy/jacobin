@@ -225,6 +225,38 @@ func TestCompletableFuture_SupplyAsyncAndThenApply(t *testing.T) {
 	}
 }
 
+func TestCompletableFuture_SupplierDoesNotRecoverDependentPanic(t *testing.T) {
+  initCompletableFutureTestEnv()
+
+  supplierClass := "test/CFDependentPanicSupplier"
+  signature := supplierClass + ".get()Ljava/lang/Object;"
+  ghelpers.MethodSignatures[signature] = ghelpers.GMeth{GFunction: func([]interface{}) interface{} {
+    return object.StringObjectFromGoString("supplier result")
+  }}
+  defer delete(ghelpers.MethodSignatures, signature)
+
+  supplier := object.MakeEmptyObjectWithClassName(&supplierClass)
+  future, state := makeCompletableFutureObject()
+  state.addOrRunDependent(nil, func(*list.List) {
+    panic("dependent panic")
+  })
+
+  var recovered interface{}
+  func() {
+    defer func() { recovered = recover() }()
+    cfRunSupplierIntoFuture(nil, state, supplier)
+  }()
+  if recovered != "dependent panic" {
+    t.Fatalf("dependent panic was swallowed by supplier recovery: got %v", recovered)
+  }
+  state.mu.Lock()
+  status := state.status
+  state.mu.Unlock()
+  if status != cfStatusNormal || cfIsDone([]interface{}{future}) != types.JavaBoolTrue {
+    t.Fatalf("supplier future should remain normally completed after dependent panic, status=%v", status)
+  }
+}
+
 func TestCompletableFuture_AsyncDispatchFailureCompletesDependent(t *testing.T) {
 	initCompletableFutureTestEnv()
 

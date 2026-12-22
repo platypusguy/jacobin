@@ -54,8 +54,8 @@ func TestThreadFactoryNewThreadAndErrors(t *testing.T) {
 	th1 := defaultThreadFactoryNewThread([]interface{}{tf, r}).(*object.Object)
 	th2 := defaultThreadFactoryNewThread([]interface{}{tf, object.Null}).(*object.Object)
 
-	name1 := object.GoStringFromStringObject(th1.FieldTable["name"].Fvalue.(*object.Object))
-	name2 := object.GoStringFromStringObject(th2.FieldTable["name"].Fvalue.(*object.Object))
+	name1 := object.GoStringFromJavaByteArray(th1.FieldTable["name"].Fvalue.([]types.JavaByte))
+	name2 := object.GoStringFromJavaByteArray(th2.FieldTable["name"].Fvalue.([]types.JavaByte))
 	if !strings.Contains(name1, "-thread-1") || !strings.Contains(name2, "-thread-2") {
 		t.Fatalf("unexpected thread names: %q, %q", name1, name2)
 	}

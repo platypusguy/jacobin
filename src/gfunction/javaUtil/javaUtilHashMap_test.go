@@ -292,6 +292,40 @@ func TestHashMap_CustomObjectKeys_And_NullKey_And_Values(t *testing.T) {
 	if ck := hashmapContainsKey([]interface{}{hm, k2}).(int64); ck != types.JavaBoolTrue {
 		t.Fatalf("expected containsKey(k2) true")
 	}
+	if ck := hashmapContainsKey([]interface{}{hm, object.Null}).(int64); ck != types.JavaBoolTrue {
+		t.Fatalf("expected containsKey(null) true")
+	}
+	hmMap := hm.FieldTable[fieldNameMap].Fvalue.(types.DefHashMap)
+	if _, exists := hmMap[object.Null]; !exists {
+		t.Fatalf("expected Java null key to be stored using object.Null")
+	}
+	if _, exists := hmMap[nil]; exists {
+		t.Fatalf("Java null key must not be stored as untyped nil")
+	}
+
+	keySet, ok := mapKeySet([]interface{}{hm}).(*object.Object)
+	if !ok || keySet == nil {
+		t.Fatalf("expected mapKeySet to return a set")
+	}
+	if ck := hashmapContainsKey([]interface{}{keySet, object.Null}).(int64); ck != types.JavaBoolTrue {
+		t.Fatalf("expected keySet to contain Java null")
+	}
+	for _, collection := range []*object.Object{hm, keySet} {
+		iter := setIterator([]interface{}{collection}).(*object.Object)
+		sawNull := false
+		for iteratorHasNext([]interface{}{iter}).(int64) == types.JavaBoolTrue {
+			key := iteratorNext([]interface{}{iter})
+			if key == nil {
+				t.Fatalf("key iteration returned untyped nil")
+			}
+			if key == object.Null {
+				sawNull = true
+			}
+		}
+		if !sawNull {
+			t.Fatalf("key iteration did not emit object.Null")
+		}
+	}
 
 	// values() returns an ArrayList containing all 3 values
 	valsObj, ok := mapValues([]interface{}{hm}).(*object.Object)

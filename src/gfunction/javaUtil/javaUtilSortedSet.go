@@ -7,7 +7,9 @@
 package javaUtil
 
 import (
+	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/types"
 )
 
 // Load_Util_SortedSet registers java.util.SortedSet G-functions.
@@ -43,7 +45,7 @@ func Load_Util_SortedSet() {
 		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: treeSetLast}
 
 	ghelpers.MethodSignatures["java/util/SortedSet.headSet(Ljava/lang/Object;)Ljava/util/SortedSet;"] =
-		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: treeSetHeadSetInclusive}
+		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: treeSetSortedSetHeadSet}
 
 	ghelpers.MethodSignatures["java/util/SortedSet.isEmpty()Z"] =
 		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: treeSetIsEmpty}
@@ -76,7 +78,7 @@ func Load_Util_SortedSet() {
 		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: treeSetSize}
 
 	ghelpers.MethodSignatures["java/util/SortedSet.subSet(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/SortedSet;"] =
-		ghelpers.GMeth{ParamSlots: 2, NeedsContext: true, GFunction: treeSetSubSetInclusive}
+		ghelpers.GMeth{ParamSlots: 2, NeedsContext: true, GFunction: treeSetSortedSetSubSet}
 
 	ghelpers.MethodSignatures["java/util/SortedSet.tailSet(Ljava/lang/Object;)Ljava/util/SortedSet;"] =
 		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: treeSetTailSetInclusive}
@@ -86,4 +88,16 @@ func Load_Util_SortedSet() {
 
 	ghelpers.MethodSignatures["java/util/SortedSet.toArray([Ljava/lang/Object;)[Ljava/lang/Object;"] =
 		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: treeSetToArray}
+}
+
+func treeSetSortedSetHeadSet(params []interface{}) interface{} {
+	return treeSetHeadSet(append(append([]interface{}(nil), params...), int64(types.JavaBoolFalse)))
+}
+
+func treeSetSortedSetSubSet(params []interface{}) interface{} {
+	_, offset := treeSetContext(params)
+	if len(params) <= offset+2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "subSet is missing endpoints")
+	}
+	return treeSetSubSet(append(append([]interface{}(nil), params[:offset+2]...), int64(types.JavaBoolTrue), params[offset+2], int64(types.JavaBoolFalse)))
 }

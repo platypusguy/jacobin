@@ -253,7 +253,7 @@ func hashmapInit(params []interface{}) interface{} {
 // An internal function to extract the HashMap key field value.
 func _getKey(param interface{}) (interface{}, bool) {
 	if param == object.Null {
-		return nil, true
+		return object.Null, true
 	}
 	keyObj, ok := param.(*object.Object)
 	if !ok || keyObj == nil {
@@ -261,7 +261,7 @@ func _getKey(param interface{}) (interface{}, bool) {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg), false
 	}
 	if object.IsNull(keyObj) {
-		return nil, true
+		return object.Null, true
 	}
 	if object.IsStringObject(keyObj) {
 		return object.GoStringFromStringObject(keyObj), true

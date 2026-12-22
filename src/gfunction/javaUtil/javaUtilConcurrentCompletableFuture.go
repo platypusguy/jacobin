@@ -547,12 +547,19 @@ func cfDispatchDependent(runFS *list.List, executor *object.Object, fn func(fs *
 }
 
 func cfRunSupplierIntoFuture(fs *list.List, st *completableFutureState, supplier *object.Object) {
-	defer func() {
-		if r := recover(); r != nil {
-			st.completeExceptional(executorFutureExceptionFromPanic(r), false, fs)
-		}
+	var res interface{}
+	var invoked bool
+	var panicValue interface{}
+	func() {
+		defer func() {
+			panicValue = recover()
+		}()
+		res, invoked = invokeFunctionalInterface(fs, supplier, "get", "()Ljava/lang/Object;")
 	}()
-	res, invoked := invokeFunctionalInterface(fs, supplier, "get", "()Ljava/lang/Object;")
+	if panicValue != nil {
+		st.completeExceptional(executorFutureExceptionFromPanic(panicValue), false, fs)
+		return
+	}
 	if !invoked {
 		st.completeExceptional(makeThrowableFromGErrBlk(
 			ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "CompletableFuture: Supplier.get() not found")),

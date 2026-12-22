@@ -234,8 +234,8 @@ func TestExecutorsUnconfigurableAndHelpers(t *testing.T) {
 	tf := executorsDefaultThreadFactory(nil).(*object.Object)
 	t1 := defaultThreadFactoryNewThread([]interface{}{tf, r}).(*object.Object)
 	t2 := defaultThreadFactoryNewThread([]interface{}{tf, object.Null}).(*object.Object)
-	n1 := object.GoStringFromStringObject(t1.FieldTable["name"].Fvalue.(*object.Object))
-	n2 := object.GoStringFromStringObject(t2.FieldTable["name"].Fvalue.(*object.Object))
+	n1 := object.GoStringFromJavaByteArray(t1.FieldTable["name"].Fvalue.([]types.JavaByte))
+	n2 := object.GoStringFromJavaByteArray(t2.FieldTable["name"].Fvalue.([]types.JavaByte))
 	if !strings.Contains(n1, "-thread-1") || !strings.Contains(n2, "-thread-2") {
 		t.Fatalf("unexpected thread names: %q, %q", n1, n2)
 	}
