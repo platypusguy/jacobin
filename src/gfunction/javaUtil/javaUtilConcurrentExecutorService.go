@@ -473,7 +473,7 @@ func (p *executorServiceState) enqueueFuture(futObj *object.Object) interface{} 
 	p.queue = append(p.queue, futObj)
 	shouldSpawn := false
 	if p.mode == esModeCached {
-		if p.idleWorkers == 0 {
+		if int32(len(p.queue)) > p.idleWorkers {
 			shouldSpawn = true
 		}
 	} else {
