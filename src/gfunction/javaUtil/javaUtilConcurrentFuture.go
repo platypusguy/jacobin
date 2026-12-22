@@ -60,6 +60,7 @@ const (
 const (
 	esTaskKindRunnable = 1
 	esTaskKindCallable = 2
+	esTaskKindGoFunc   = 3
 )
 
 type executorFutureState struct {
@@ -69,6 +70,7 @@ type executorFutureState struct {
 	kind         int
 	target       *object.Object
 	presetResult interface{}
+	goFn         func(fs *list.List)
 	result       interface{}
 	exception    *object.Object
 	runnerThread *object.Object
@@ -147,6 +149,7 @@ func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *o
 	kind := st.kind
 	target := st.target
 	presetResult := st.presetResult
+	goFn := st.goFn
 	st.mu.Unlock()
 
 	defer func() {
@@ -173,6 +176,10 @@ func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *o
 		}
 	case esTaskKindCallable:
 		result = invokeCallableTarget(fs, target)
+	case esTaskKindGoFunc:
+		if goFn != nil {
+			goFn(fs)
+		}
 	}
 
 	st.mu.Lock()

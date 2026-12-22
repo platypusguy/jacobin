@@ -225,6 +225,162 @@ func TestCompletableFuture_SupplyAsyncAndThenApply(t *testing.T) {
 	}
 }
 
+func TestCompletableFuture_AsyncDispatchFailureCompletesDependent(t *testing.T) {
+	initCompletableFutureTestEnv()
+
+	source := cfCompletedFuture(object.StringObjectFromGoString("source")).(*object.Object)
+	functionClass := "test/CFRejectedFunction"
+	function := object.MakeEmptyObjectWithClassName(&functionClass)
+	executorClass := "test/CFRejectedExecutor"
+	executor := object.MakeEmptyObjectWithClassName(&executorClass)
+	pool := newExecutorServiceState(esModeFixed, 1, 0, nil)
+	pool.mu.Lock()
+	pool.shutdown = true
+	pool.mu.Unlock()
+	executor.FieldTable["esState"] = object.Field{Ftype: types.Ref, Fvalue: pool}
+
+	dependent, ok := cfDoThenApply(nil, source, function, executor, true).(*object.Object)
+	if !ok || dependent == nil {
+		t.Fatalf("expected dependent CompletableFuture, got %T", dependent)
+	}
+	if cfIsDone([]interface{}{dependent}) != types.JavaBoolTrue {
+		t.Fatal("rejected async dispatch left dependent future incomplete")
+	}
+	if cfIsCompletedExceptionally([]interface{}{dependent}) != types.JavaBoolTrue {
+		t.Fatal("expected rejected async dispatch to complete exceptionally")
+	}
+	if gerr, ok := cfJoin([]interface{}{dependent}).(*ghelpers.GErrBlk); !ok || gerr.ExceptionType != excNames.CompletionException {
+		t.Fatalf("expected CompletionException from rejected dependent future, got %v", gerr)
+	}
+}
+
+func TestCompletableFuture_BuiltInExecutorDispatchUsesPoolLifecycle(t *testing.T) {
+	initCompletableFutureTestEnv()
+
+	type executorCase struct {
+		name       string
+		executor   *object.Object
+		snapshot   func() (poolSize, activeWorkers int32, terminated bool)
+		shutdown   func() interface{}
+	}
+
+	esClass := "test/CFExecutorService"
+	esObj := object.MakeEmptyObjectWithClassName(&esClass)
+	esPool := newExecutorServiceState(esModeFixed, 1, 0, nil)
+	esObj.FieldTable["esState"] = object.Field{Ftype: types.Ref, Fvalue: esPool}
+
+	fjpClass := forkJoinPoolClassName
+	fjpObj := object.MakeEmptyObjectWithClassName(&fjpClass)
+	fjpPool := newForkJoinPoolState(fjpObj, 1, false, false, nil, nil)
+	fjpObj.FieldTable["fjpState"] = object.Field{Ftype: types.Ref, Fvalue: fjpPool}
+
+	sesClass := "java/util/concurrent/ScheduledThreadPoolExecutor"
+	sesObj := object.MakeEmptyObjectWithClassName(&sesClass)
+	sesPool := newScheduledExecutorServiceState(1, nil)
+	sesObj.FieldTable["sesState"] = object.Field{Ftype: types.Ref, Fvalue: sesPool}
+
+	cases := []executorCase{
+		{
+			name:     "ExecutorService",
+			executor: esObj,
+			snapshot: func() (int32, int32, bool) {
+				esPool.mu.Lock()
+				defer esPool.mu.Unlock()
+				return esPool.poolSize, esPool.activeWorkers, esPool.terminated
+			},
+			shutdown: func() interface{} { return executorServiceShutdown([]interface{}{esObj}) },
+		},
+		{
+			name:     "ForkJoinPool",
+			executor: fjpObj,
+			snapshot: func() (int32, int32, bool) {
+				fjpPool.mu.Lock()
+				defer fjpPool.mu.Unlock()
+				return fjpPool.poolSize, fjpPool.activeWorkers, fjpPool.terminated
+			},
+			shutdown: func() interface{} { return forkJoinPoolShutdown([]interface{}{fjpObj}) },
+		},
+		{
+			name:     "ScheduledExecutorService",
+			executor: sesObj,
+			snapshot: func() (int32, int32, bool) {
+				sesPool.mu.Lock()
+				defer sesPool.mu.Unlock()
+				return sesPool.poolSize, sesPool.activeWorkers, sesPool.terminated
+			},
+			shutdown: func() interface{} { return scheduledExecutorServiceShutdown([]interface{}{sesObj}) },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			started := make(chan struct{})
+			release := make(chan struct{})
+			finished := make(chan struct{})
+			if err := cfDispatchOnExecutor(nil, tc.executor, func(*list.List) {
+				close(started)
+				<-release
+				close(finished)
+			}); err != nil {
+				t.Fatalf("dispatch rejected task: %v", err)
+			}
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("executor did not start dispatched task")
+			}
+
+			poolSize, activeWorkers, _ := tc.snapshot()
+			if poolSize == 0 || activeWorkers == 0 {
+				t.Fatalf("dispatched task is not tracked by pool lifecycle: poolSize=%d activeWorkers=%d", poolSize, activeWorkers)
+			}
+			if err := tc.shutdown(); err != nil {
+				t.Fatalf("executor shutdown failed: %v", err)
+			}
+			if _, _, terminated := tc.snapshot(); terminated {
+				t.Fatal("executor terminated before its dispatched task completed")
+			}
+
+			close(release)
+			select {
+			case <-finished:
+			case <-time.After(time.Second):
+				t.Fatal("dispatched task did not finish")
+			}
+			deadline := time.Now().Add(time.Second)
+			var terminated bool
+			for {
+				poolSize, _, terminated = tc.snapshot()
+				if terminated {
+					if poolSize != 0 {
+						t.Fatalf("executor terminated with %d workers still tracked", poolSize)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("executor did not terminate after dispatched task completed")
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestCompletableFuture_WorkerRecoversPanic(t *testing.T) {
+	initCompletableFutureTestEnv()
+
+	started := make(chan struct{})
+	cfSpawnWorker(func(*list.List, *object.Object) {
+		close(started)
+		panic("test panic")
+	})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not start")
+	}
+}
+
 func TestCompletableFuture_AllOfAndAnyOf(t *testing.T) {
 	initCompletableFutureTestEnv()
 

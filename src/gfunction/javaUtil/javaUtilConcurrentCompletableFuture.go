@@ -419,6 +419,9 @@ func cfSpawnWorker(fn func(fs *list.List, workerThread *object.Object)) {
 			}
 		}
 		defer func() {
+			if recovered := recover(); recovered != nil {
+				fmt.Printf("CompletableFuture worker panicked: %v\n", recovered)
+			}
 			if thObj != nil {
 				_, _ = javaLang.SetThreadState(thObj, javaLang.TERMINATED)
 			}
@@ -447,6 +450,29 @@ func cfAsyncTaskRun(params []interface{}) interface{} {
 	return nil
 }
 
+func cfEnqueueExecutorServiceTask(st *executorServiceState, fn func(fs *list.List)) interface{} {
+	futObj, futureState := makeExecutorFutureObject(esTaskKindGoFunc, nil, object.Null, st)
+	futureState.goFn = fn
+	return st.enqueueFuture(futObj)
+}
+
+func cfEnqueueForkJoinPoolTask(st *forkJoinPoolState, fn func(fs *list.List)) interface{} {
+	cls := forkJoinTaskClassName
+	taskObj := object.MakeEmptyObjectWithClassName(&cls)
+	taskState := newForkJoinTaskState()
+	taskState.pool = st
+	taskState.adaptedKind = fjtAdaptedGoFunc
+	taskState.goFn = fn
+	taskObj.FieldTable["fjtState"] = object.Field{Ftype: types.Ref, Fvalue: taskState}
+	return st.enqueueTask(taskObj)
+}
+
+func cfEnqueueScheduledExecutorTask(st *scheduledExecutorServiceState, fn func(fs *list.List)) interface{} {
+	taskObj, taskState := makeScheduledFutureObject(esTaskKindGoFunc, nil, object.Null, st, time.Now(), 0, sesTaskOneShot)
+	taskState.future.goFn = fn
+	return st.enqueueScheduledTask(taskState)
+}
+
 func cfDispatchOnExecutor(callerFS *list.List, executor *object.Object, fn func(fs *list.List)) interface{} {
 	if executor == nil || object.IsNull(executor) {
 		cfSpawnWorker(func(workerFS *list.List, _ *object.Object) {
@@ -455,7 +481,6 @@ func cfDispatchOnExecutor(callerFS *list.List, executor *object.Object, fn func(
 		return nil
 	}
 
-	// Check built-in Jacobin executors for shutdown state
 	executor.ThMutex.RLock()
 	esFld, hasES := executor.FieldTable["esState"]
 	fjpFld, hasFJP := executor.FieldTable["fjpState"]
@@ -464,44 +489,31 @@ func cfDispatchOnExecutor(callerFS *list.List, executor *object.Object, fn func(
 
 	if hasES {
 		if st, ok := esFld.Fvalue.(*executorServiceState); ok && st != nil {
-			st.mu.Lock()
-			isShutdown := st.shutdown
-			st.mu.Unlock()
-			if isShutdown {
-				return ghelpers.GetGErrBlk(excNames.RejectedExecutionException, "ExecutorService is shut down")
+			if st.delegateFJP != nil {
+				pool, err := getForkJoinPoolState(st.delegateFJP)
+				if err != nil {
+					return err
+				}
+				return cfEnqueueForkJoinPoolTask(pool, fn)
 			}
-			cfSpawnWorker(func(workerFS *list.List, _ *object.Object) {
-				fn(workerFS)
-			})
-			return nil
+			if st.delegateSES != nil {
+				pool, err := getScheduledExecutorServiceState(st.delegateSES)
+				if err != nil {
+					return err
+				}
+				return cfEnqueueScheduledExecutorTask(pool, fn)
+			}
+			return cfEnqueueExecutorServiceTask(st, fn)
 		}
 	}
 	if hasFJP {
 		if st, ok := fjpFld.Fvalue.(*forkJoinPoolState); ok && st != nil {
-			st.mu.Lock()
-			isShutdown := st.shutdown
-			st.mu.Unlock()
-			if isShutdown {
-				return ghelpers.GetGErrBlk(excNames.RejectedExecutionException, "ForkJoinPool is shut down")
-			}
-			cfSpawnWorker(func(workerFS *list.List, _ *object.Object) {
-				fn(workerFS)
-			})
-			return nil
+			return cfEnqueueForkJoinPoolTask(st, fn)
 		}
 	}
 	if hasSES {
 		if st, ok := sesFld.Fvalue.(*scheduledExecutorServiceState); ok && st != nil {
-			st.mu.Lock()
-			isShutdown := st.shutdown
-			st.mu.Unlock()
-			if isShutdown {
-				return ghelpers.GetGErrBlk(excNames.RejectedExecutionException, "ScheduledExecutorService is shut down")
-			}
-			cfSpawnWorker(func(workerFS *list.List, _ *object.Object) {
-				fn(workerFS)
-			})
-			return nil
+			return cfEnqueueScheduledExecutorTask(st, fn)
 		}
 	}
 
@@ -522,6 +534,16 @@ func cfDispatchOnExecutor(callerFS *list.List, executor *object.Object, fn func(
 		fn(workerFS)
 	})
 	return nil
+}
+
+func cfDispatchDependent(runFS *list.List, executor *object.Object, fn func(fs *list.List), dstSt *completableFutureState) {
+	if dispatchErr := cfDispatchOnExecutor(runFS, executor, fn); dispatchErr != nil {
+		gerr, ok := dispatchErr.(*ghelpers.GErrBlk)
+		if !ok {
+			gerr = ghelpers.GetGErrBlk(excNames.RejectedExecutionException, fmt.Sprint(dispatchErr))
+		}
+		dstSt.completeExceptional(makeThrowableFromGErrBlk(gerr), false, runFS)
+	}
 }
 
 func cfRunSupplierIntoFuture(fs *list.List, st *completableFutureState, supplier *object.Object) {
@@ -1543,7 +1565,7 @@ func cfDoThenApply(fs *list.List, self, fnObj, executor *object.Object, async bo
 			dstSt.completeNormal(out, execFS)
 		}
 		if async {
-			_ = cfDispatchOnExecutor(runFS, executor, execFn)
+			cfDispatchDependent(runFS, executor, execFn, dstSt)
 		} else {
 			execFn(runFS)
 		}
@@ -1631,7 +1653,7 @@ func cfDoThenAccept(fs *list.List, self, consumerObj, executor *object.Object, a
 			dstSt.completeNormal(object.Null, execFS)
 		}
 		if async {
-			_ = cfDispatchOnExecutor(runFS, executor, execFn)
+			cfDispatchDependent(runFS, executor, execFn, dstSt)
 		} else {
 			execFn(runFS)
 		}
@@ -1702,7 +1724,7 @@ func cfDoThenRun(fs *list.List, self, runnableObj, executor *object.Object, asyn
 			cfRunRunnableIntoFuture(execFS, dstSt, runnableObj)
 		}
 		if async {
-			_ = cfDispatchOnExecutor(runFS, executor, execFn)
+			cfDispatchDependent(runFS, executor, execFn, dstSt)
 		} else {
 			execFn(runFS)
 		}
@@ -1818,7 +1840,7 @@ func cfDoThenCompose(fs *list.List, self, fnObj, executor *object.Object, async 
 			})
 		}
 		if async {
-			_ = cfDispatchOnExecutor(runFS, executor, execFn)
+			cfDispatchDependent(runFS, executor, execFn, dstSt)
 		} else {
 			execFn(runFS)
 		}
@@ -1938,7 +1960,7 @@ func cfDoThenCombine(fs *list.List, self, otherObj, fnObj, executor *object.Obje
 			dstSt.completeNormal(out, execFS)
 		}
 		if async {
-			_ = cfDispatchOnExecutor(runFS, executor, execFn)
+			cfDispatchDependent(runFS, executor, execFn, dstSt)
 		} else {
 			execFn(runFS)
 		}
