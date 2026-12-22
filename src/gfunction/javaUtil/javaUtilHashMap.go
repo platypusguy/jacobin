@@ -275,7 +275,18 @@ func _getKey(param interface{}) (interface{}, bool) {
 	return keyObj, true
 }
 
+func hmIsCustomObjKey(key interface{}) (*object.Object, bool) {
+	keyObj, isObj := key.(*object.Object)
+	if !isObj || object.IsNull(keyObj) {
+		return nil, false
+	}
+	return keyObj, true
+}
+
 func hmObjectHashCode(fs *list.List, obj *object.Object) int32 {
+	if obj == nil || object.IsNull(obj) {
+		return 0
+	}
 	if fs != nil {
 		if res, invoked := fjtInvokeUserJavaMethod(fs, obj, "hashCode", "()I"); invoked {
 			if h, ok := res.(int64); ok {
@@ -289,6 +300,9 @@ func hmObjectHashCode(fs *list.List, obj *object.Object) int32 {
 func hmObjectEquals(fs *list.List, existing, candidate *object.Object) bool {
 	if existing == candidate {
 		return true
+	}
+	if existing == nil || candidate == nil || object.IsNull(existing) || object.IsNull(candidate) {
+		return false
 	}
 	if fs != nil {
 		if res, invoked := fjtInvokeUserJavaMethod(fs, existing, "equals", "(Ljava/lang/Object;)Z", candidate); invoked {
@@ -410,7 +424,7 @@ func hashmapPut(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	if keyObj, isObj := key.(*object.Object); isObj {
+	if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 		prevValue := hmPutObjectKey(this, hm, fs, keyObj, value)
 		fld.Fvalue = hm
 		this.FieldTable[fieldNameMap] = fld
@@ -467,7 +481,7 @@ func hashmapGet(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	if keyObj, isObj := key.(*object.Object); isObj {
+	if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 		canonical, _, found := hmFindCanonicalObjKey(this, fs, keyObj)
 		if !found {
 			return object.Null
@@ -519,7 +533,7 @@ func hashmapGetOrDefault(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	if keyObj, isObj := key.(*object.Object); isObj {
+	if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 		canonical, _, found := hmFindCanonicalObjKey(this, fs, keyObj)
 		if !found {
 			return args[2]
@@ -571,7 +585,7 @@ func hashmapRemove(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	if keyObj, isObj := key.(*object.Object); isObj {
+	if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 		return hmRemoveObjectKey(this, hm, fs, keyObj)
 	}
 
@@ -677,7 +691,7 @@ func hashmapPutAll(params []interface{}) interface{} {
 	}
 
 	for key, value := range thatHmap {
-		if keyObj, isObj := key.(*object.Object); isObj {
+		if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 			hmPutObjectKey(this, thisHmap, fs, keyObj, value)
 		} else {
 			thisHmap[key] = value
@@ -722,7 +736,7 @@ func hashmapContainsKey(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	if keyObj, isObj := key.(*object.Object); isObj {
+	if keyObj, isObj := hmIsCustomObjKey(key); isObj {
 		_, _, found := hmFindCanonicalObjKey(this, fs, keyObj)
 		if found {
 			return types.JavaBoolTrue

@@ -787,6 +787,14 @@ func mapKeySet(params []interface{}) interface{} {
 
 	// Iterate over the source map
 	for k := range hm {
+		if object.IsNull(k) {
+			if ret := hashmapPut([]any{keySet, object.Null, object.Null}); ret != nil {
+				if _, ok := ret.(*ghelpers.GErrBlk); ok {
+					return ret
+				}
+			}
+			continue
+		}
 		// Add key to keySet (which is a HashSet)
 		var keyObj *object.Object
 		switch v := k.(type) {
@@ -801,6 +809,15 @@ func mapKeySet(params []interface{}) interface{} {
 		default:
 			// Fallback for other types if any
 			keyObj = object.MakeOneFieldObject("java/lang/Object", "value", "Ljava/lang/Object;", v)
+		}
+
+		if _, hasValue := keyObj.FieldTable["value"]; !hasValue {
+			if ret := hashmapPut([]any{keySet, keyObj, keyObj}); ret != nil {
+				if _, ok := ret.(*ghelpers.GErrBlk); ok {
+					return ret
+				}
+			}
+			continue
 		}
 
 		if ret := hashsetAdd([]any{keySet, keyObj}); ret != nil {
