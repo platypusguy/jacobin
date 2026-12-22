@@ -32,6 +32,7 @@ const (
 	fjtAdaptedNone     = 0
 	fjtAdaptedRunnable = 1
 	fjtAdaptedCallable = 2
+	fjtAdaptedGoFunc   = 3
 )
 
 var (
@@ -51,6 +52,7 @@ type forkJoinTaskState struct {
 	adaptedKind   int
 	adaptedTarget *object.Object
 	adaptedResult interface{}
+	goFn          func(fs *list.List)
 }
 
 func newForkJoinTaskState() *forkJoinTaskState {
@@ -320,6 +322,7 @@ func executeForkJoinTask(fs *list.List, taskObj *object.Object) {
 	adaptedKind := state.adaptedKind
 	adaptedTarget := state.adaptedTarget
 	adaptedResult := state.adaptedResult
+	goFn := state.goFn
 	pool := state.pool
 	state.mu.Unlock()
 
@@ -353,6 +356,10 @@ func executeForkJoinTask(fs *list.List, taskObj *object.Object) {
 	case fjtAdaptedCallable:
 		if adaptedTarget != nil && !object.IsNull(adaptedTarget) {
 			result = invokeCallableTarget(fs, adaptedTarget)
+		}
+	case fjtAdaptedGoFunc:
+		if goFn != nil {
+			goFn(fs)
 		}
 	default:
 		// Check if concrete subclass overrides exec()Z in Java bytecode.

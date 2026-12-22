@@ -44,8 +44,9 @@ func Load_Util_Map() {
 
 	ghelpers.MethodSignatures["java/util/Map.containsKey(Ljava/lang/Object;)Z"] =
 		ghelpers.GMeth{
-			ParamSlots: 1,
-			GFunction:  mapContainsKey,
+			ParamSlots:   1,
+			NeedsContext: true,
+			GFunction:    mapContainsKey,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.containsValue(Ljava/lang/Object;)Z"] =
@@ -158,14 +159,16 @@ func Load_Util_Map() {
 
 	ghelpers.MethodSignatures["java/util/Map.get(Ljava/lang/Object;)Ljava/lang/Object;"] =
 		ghelpers.GMeth{
-			ParamSlots: 1,
-			GFunction:  mapGet,
+			ParamSlots:   1,
+			NeedsContext: true,
+			GFunction:    mapGet,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"] =
 		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  mapGetOrDefault,
+			ParamSlots:   2,
+			NeedsContext: true,
+			GFunction:    mapGetOrDefault,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.hashCode()I"] =
@@ -194,26 +197,30 @@ func Load_Util_Map() {
 
 	ghelpers.MethodSignatures["java/util/Map.put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"] =
 		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  mapPut,
+			ParamSlots:   2,
+			NeedsContext: true,
+			GFunction:    mapPut,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.putAll(Ljava/util/Map;)V"] =
 		ghelpers.GMeth{
-			ParamSlots: 1,
-			GFunction:  mapPutAll,
+			ParamSlots:   1,
+			NeedsContext: true,
+			GFunction:    mapPutAll,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.putIfAbsent(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"] =
 		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  mapPutIfAbsent,
+			ParamSlots:   2,
+			NeedsContext: true,
+			GFunction:    mapPutIfAbsent,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.remove(Ljava/lang/Object;)Ljava/lang/Object;"] =
 		ghelpers.GMeth{
-			ParamSlots: 1,
-			GFunction:  mapRemove,
+			ParamSlots:   1,
+			NeedsContext: true,
+			GFunction:    mapRemove,
 		}
 
 	ghelpers.MethodSignatures["java/util/Map.remove(Ljava/lang/Object;Ljava/lang/Object;)Z"] =
@@ -249,7 +256,7 @@ func Load_Util_Map() {
 	ghelpers.MethodSignatures["java/util/Map.values()Ljava/util/Collection;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  mapValues,
 		}
 
 	// Java 21 methods from SequencedMap
@@ -339,10 +346,11 @@ func mapClear(params []interface{}) interface{} {
 }
 
 func mapGet(params []interface{}) interface{} {
-	if len(params) < 2 {
+	_, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapGet: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapGet: 'this' is not an object")
 	}
@@ -356,33 +364,41 @@ func mapGet(params []interface{}) interface{} {
 	case "java/util/HashMap":
 		return hashmapGet(params)
 	case "java/util/concurrent/ConcurrentHashMap":
-		return concurrentHashMapGet(params)
+		return concurrentHashMapGet(args)
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("mapGet not supported for class %s", className))
 	}
 }
 
 func mapGetOrDefault(params []interface{}) interface{} {
-	if len(params) < 3 {
+	fs, args := fjtExtractFsAndArgs(params)
+	if len(args) < 3 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapGetOrDefault: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapGetOrDefault: 'this' is not an object")
 	}
 
-	v := mapGet([]any{this, params[1]})
+	var getParams []any
+	if fs != nil {
+		getParams = []any{fs, this, args[1]}
+	} else {
+		getParams = []any{this, args[1]}
+	}
+	v := mapGet(getParams)
 	if v == object.Null {
-		return params[2]
+		return args[2]
 	}
 	return v
 }
 
 func mapContainsKey(params []interface{}) interface{} {
-	if len(params) < 2 {
+	_, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapContainsKey: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapContainsKey: 'this' is not an object")
 	}
@@ -396,7 +412,7 @@ func mapContainsKey(params []interface{}) interface{} {
 	case "java/util/HashMap":
 		return hashmapContainsKey(params)
 	case "java/util/concurrent/ConcurrentHashMap":
-		return concurrentHashMapContainsKey(params)
+		return concurrentHashMapContainsKey(args)
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("mapContainsKey not supported for class %s", className))
 	}
@@ -427,10 +443,11 @@ func mapIsEmpty(params []interface{}) interface{} {
 }
 
 func mapPut(params []interface{}) interface{} {
-	if len(params) < 3 {
+	_, args := fjtExtractFsAndArgs(params)
+	if len(args) < 3 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapPut: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapPut: 'this' is not an object")
 	}
@@ -444,17 +461,18 @@ func mapPut(params []interface{}) interface{} {
 	case "java/util/HashMap":
 		return hashmapPut(params)
 	case "java/util/concurrent/ConcurrentHashMap":
-		return concurrentHashMapPut(params)
+		return concurrentHashMapPut(args)
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("mapPut not supported for class %s", className))
 	}
 }
 
 func mapRemove(params []interface{}) interface{} {
-	if len(params) < 2 {
+	_, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapRemove: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapRemove: 'this' is not an object")
 	}
@@ -468,7 +486,7 @@ func mapRemove(params []interface{}) interface{} {
 	case "java/util/HashMap":
 		return hashmapRemove(params)
 	case "java/util/concurrent/ConcurrentHashMap":
-		return concurrentHashMapRemove(params)
+		return concurrentHashMapRemove(args)
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("mapRemove not supported for class %s", className))
 	}
@@ -499,10 +517,11 @@ func mapSize(params []interface{}) interface{} {
 }
 
 func mapPutAll(params []interface{}) interface{} {
-	if len(params) < 2 {
+	_, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapPutAll: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapPutAll: 'this' is not an object")
 	}
@@ -516,23 +535,30 @@ func mapPutAll(params []interface{}) interface{} {
 	case "java/util/HashMap":
 		return hashmapPutAll(params)
 	case "java/util/concurrent/ConcurrentHashMap":
-		return concurrentHashMapPutAll(params)
+		return concurrentHashMapPutAll(args)
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("mapPutAll not supported for class %s", className))
 	}
 }
 
 func mapPutIfAbsent(params []interface{}) interface{} {
-	if len(params) < 3 {
+	fs, args := fjtExtractFsAndArgs(params)
+	if len(args) < 3 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapPutIfAbsent: missing parameters")
 	}
-	this, ok := params[0].(*object.Object)
+	this, ok := args[0].(*object.Object)
 	if !ok || this == nil {
 		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapPutIfAbsent: 'this' is not an object")
 	}
 
 	// Default implementation for putIfAbsent
-	v := mapGet([]any{this, params[1]})
+	var getParams []any
+	if fs != nil {
+		getParams = []any{fs, this, args[1]}
+	} else {
+		getParams = []any{this, args[1]}
+	}
+	v := mapGet(getParams)
 	if v == object.Null {
 		return mapPut(params)
 	}
@@ -761,6 +787,14 @@ func mapKeySet(params []interface{}) interface{} {
 
 	// Iterate over the source map
 	for k := range hm {
+		if object.IsNull(k) {
+			if ret := hashmapPut([]any{keySet, object.Null, object.Null}); ret != nil {
+				if _, ok := ret.(*ghelpers.GErrBlk); ok {
+					return ret
+				}
+			}
+			continue
+		}
 		// Add key to keySet (which is a HashSet)
 		var keyObj *object.Object
 		switch v := k.(type) {
@@ -785,4 +819,37 @@ func mapKeySet(params []interface{}) interface{} {
 	}
 
 	return keySet
+}
+
+func mapValues(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapValues: missing 'this' parameter")
+	}
+	this, ok := params[0].(*object.Object)
+	if !ok || this == nil {
+		return ghelpers.GetGErrBlk(excNames.ClassCastException, "mapValues: 'this' is not an object")
+	}
+
+	this.ThMutex.RLock()
+	fld, ok := this.FieldTable[fieldNameMap]
+	this.ThMutex.RUnlock()
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapValues: 'this' does not have a 'map' field")
+	}
+	hm, ok := fld.Fvalue.(types.DefHashMap)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "mapValues: 'map' field is not a HashMap")
+	}
+
+	vals := make([]interface{}, 0, len(hm))
+	for _, v := range hm {
+		vals = append(vals, v)
+	}
+
+	listObj := object.MakeEmptyObjectWithClassName(&classNameArrayList)
+	listObj.FieldTable["value"] = object.Field{
+		Ftype:  types.Ref,
+		Fvalue: vals,
+	}
+	return listObj
 }

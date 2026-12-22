@@ -112,8 +112,9 @@ func Load_Util_Collection() {
 
 	ghelpers.MethodSignatures["java/util/Collection.parallelStream()Ljava/util/stream/Stream;"] =
 		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
 		}
 
 	ghelpers.MethodSignatures["java/util/Collection.removeIf(Ljava/util/function/Predicate;)Z"] =
@@ -130,8 +131,9 @@ func Load_Util_Collection() {
 
 	ghelpers.MethodSignatures["java/util/Collection.stream()Ljava/util/stream/Stream;"] =
 		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
 		}
 
 	ghelpers.MethodSignatures["java/util/Collection.forEach(Ljava/util/function/Consumer;)V"] =

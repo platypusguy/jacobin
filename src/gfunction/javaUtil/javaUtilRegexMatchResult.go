@@ -32,20 +32,14 @@ type regexMatchResultSnapshot struct {
 func makeMatchResultObject(m *regexMatcherState) *object.Object {
 	groupsCopy := make([]int, len(m.groups))
 	copy(groupsCopy, m.groups)
-	namedCopy := make(map[string]int, len(m.pattern.namedGroups))
-	for k, v := range m.pattern.namedGroups {
-		namedCopy[k] = v
-	}
-	textCopy := make([]rune, len(m.text))
-	copy(textCopy, m.text)
 
 	snap := &regexMatchResultSnapshot{
-		text:        textCopy,
+		text:        m.text,
 		first:       m.first,
 		last:        m.last,
 		groups:      groupsCopy,
 		groupCount:  m.pattern.capturingGroups,
-		namedGroups: namedCopy,
+		namedGroups: m.pattern.namedGroups,
 	}
 
 	clsName := classNameMatchResult

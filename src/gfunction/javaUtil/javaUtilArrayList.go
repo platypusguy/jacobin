@@ -191,6 +191,20 @@ func Load_Util_ArrayList() {
 			GFunction:  arraylistSize,
 		}
 
+	ghelpers.MethodSignatures["java/util/ArrayList.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/ArrayList.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/ArrayList.spliterator()Ljava/util/Spliterator;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,

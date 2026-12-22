@@ -137,6 +137,20 @@ func Load_Util_LinkedList() {
 			GFunction:  linkedlistIterator,
 		}
 
+	ghelpers.MethodSignatures["java/util/LinkedList.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/LinkedList.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/LinkedList.lastIndexOf(Ljava/lang/Object;)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,

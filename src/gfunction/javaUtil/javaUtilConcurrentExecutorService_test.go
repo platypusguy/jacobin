@@ -27,7 +27,14 @@ func initESTestEnv() {
 	Load_Util_Concurrent_TimeUnit()
 	Load_Util_Concurrent_ForkJoinTask()
 	Load_Util_Concurrent_ForkJoinPool()
+	Load_Util_Concurrent_Callable()
+	Load_Util_Concurrent_Executor()
 	Load_Util_Concurrent_ExecutorService()
+	Load_Util_Concurrent_Future()
+	Load_Util_Concurrent_Future_State()
+	Load_Util_Concurrent_FutureTask()
+	Load_Util_Concurrent_ThreadFactory()
+	Load_Util_Concurrent_ScheduledExecutorService()
 	Load_Util_Concurrent_Executors()
 	timeUnitClinit(nil)
 }
@@ -40,33 +47,22 @@ func TestExecutorServiceMethodSignatures(t *testing.T) {
 		paramSlots   int
 		needsContext bool
 	}{
-		{"java/util/concurrent/Executor.execute(Ljava/lang/Runnable;)V", 1, false},
-		{"java/util/concurrent/ExecutorService.execute(Ljava/lang/Runnable;)V", 1, false},
-		{"java/util/concurrent/ExecutorService.shutdown()V", 0, false},
-		{"java/util/concurrent/ExecutorService.shutdownNow()Ljava/util/List;", 0, false},
-		{"java/util/concurrent/ExecutorService.isShutdown()Z", 0, false},
-		{"java/util/concurrent/ExecutorService.isTerminated()Z", 0, false},
+		{"java/util/concurrent/ExecutorService.<clinit>()V", 0, false},
 		{"java/util/concurrent/ExecutorService.awaitTermination(JLjava/util/concurrent/TimeUnit;)Z", 2, true},
-		{"java/util/concurrent/ExecutorService.submit(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/Future;", 1, false},
-		{"java/util/concurrent/ExecutorService.submit(Ljava/lang/Runnable;Ljava/lang/Object;)Ljava/util/concurrent/Future;", 2, false},
-		{"java/util/concurrent/ExecutorService.submit(Ljava/lang/Runnable;)Ljava/util/concurrent/Future;", 1, false},
+		{"java/util/concurrent/ExecutorService.close()V", 0, true},
+		{"java/util/concurrent/ExecutorService.execute(Ljava/lang/Runnable;)V", 1, false},
 		{"java/util/concurrent/ExecutorService.invokeAll(Ljava/util/Collection;)Ljava/util/List;", 1, true},
 		{"java/util/concurrent/ExecutorService.invokeAll(Ljava/util/Collection;JLjava/util/concurrent/TimeUnit;)Ljava/util/List;", 3, true},
 		{"java/util/concurrent/ExecutorService.invokeAny(Ljava/util/Collection;)Ljava/lang/Object;", 1, true},
 		{"java/util/concurrent/ExecutorService.invokeAny(Ljava/util/Collection;JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", 3, true},
-		{"java/util/concurrent/ExecutorService.close()V", 0, true},
+		{"java/util/concurrent/ExecutorService.isShutdown()Z", 0, false},
+		{"java/util/concurrent/ExecutorService.isTerminated()Z", 0, false},
+		{"java/util/concurrent/ExecutorService.shutdown()V", 0, false},
+		{"java/util/concurrent/ExecutorService.shutdownNow()Ljava/util/List;", 0, false},
+		{"java/util/concurrent/ExecutorService.submit(Ljava/lang/Runnable;)Ljava/util/concurrent/Future;", 1, false},
+		{"java/util/concurrent/ExecutorService.submit(Ljava/lang/Runnable;Ljava/lang/Object;)Ljava/util/concurrent/Future;", 2, false},
+		{"java/util/concurrent/ExecutorService.submit(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/Future;", 1, false},
 		{"java/util/concurrent/ExecutorService.toString()Ljava/lang/String;", 0, false},
-		{"java/util/concurrent/Future.cancel(Z)Z", 1, false},
-		{"java/util/concurrent/Future.isCancelled()Z", 0, false},
-		{"java/util/concurrent/Future.isDone()Z", 0, false},
-		{"java/util/concurrent/Future.get()Ljava/lang/Object;", 0, true},
-		{"java/util/concurrent/Future.get(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", 2, true},
-		{"java/util/concurrent/Future.resultNow()Ljava/lang/Object;", 0, false},
-		{"java/util/concurrent/Future.exceptionNow()Ljava/lang/Throwable;", 0, false},
-		{"java/util/concurrent/FutureTask.get(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", 2, true},
-		{"java/util/concurrent/FutureTask.run()V", 0, true},
-		{"java/util/concurrent/Callable.call()Ljava/lang/Object;", 0, true},
-		{"java/util/concurrent/ThreadFactory.newThread(Ljava/lang/Runnable;)Ljava/lang/Thread;", 1, false},
 	}
 
 	for _, tc := range expected {
@@ -281,63 +277,6 @@ func TestExecutorServiceNullAndErrorCases(t *testing.T) {
 	}
 }
 
-func TestExecutorFutureCancelTimeoutAndState(t *testing.T) {
-	initESTestEnv()
-
-	runClass := "java/lang/Runnable"
-	r := object.MakeEmptyObjectWithClassName(&runClass)
-
-	// Unstarted FutureTask
-	ft := object.MakeEmptyObjectWithClassName(&futureTaskClassName)
-	val := object.StringObjectFromGoString("done")
-	if res := futureTaskInitRunnableResult([]interface{}{ft, r, val}); res != nil {
-		t.Fatalf("FutureTask.<init> failed: %v", res)
-	}
-	if got := executorFutureIsDone([]interface{}{ft}).(int64); got != types.JavaBoolFalse {
-		t.Fatalf("expected isDone=false before run")
-	}
-	if errBlk, ok := executorFutureResultNow([]interface{}{ft}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalStateException {
-		t.Fatalf("expected IllegalStateException for resultNow before completion")
-	}
-	if errBlk, ok := executorFutureExceptionNow([]interface{}{ft}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalStateException {
-		t.Fatalf("expected IllegalStateException for exceptionNow before completion")
-	}
-
-	// Timed get before run -> TimeoutException
-	msUnit := getTestTimeUnit(t, MILLISECONDS)
-	if errBlk, ok := executorFutureGetTimeout([]interface{}{ft, int64(15), msUnit}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.TimeoutException {
-		t.Fatalf("expected TimeoutException, got %v", errBlk)
-	}
-
-	// Cancel unstarted FutureTask
-	if got := executorFutureCancel([]interface{}{ft, types.JavaBoolTrue}).(int64); got != types.JavaBoolTrue {
-		t.Fatalf("expected cancel=true on unstarted FutureTask")
-	}
-	if got := executorFutureCancel([]interface{}{ft, types.JavaBoolTrue}).(int64); got != types.JavaBoolFalse {
-		t.Fatalf("expected second cancel=false on already-cancelled FutureTask")
-	}
-	if got := executorFutureIsCancelled([]interface{}{ft}).(int64); got != types.JavaBoolTrue {
-		t.Fatalf("expected isCancelled=true")
-	}
-	if got := executorFutureIsDone([]interface{}{ft}).(int64); got != types.JavaBoolTrue {
-		t.Fatalf("expected isDone=true after cancel")
-	}
-	if errBlk, ok := executorFutureGet([]interface{}{ft}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.CancellationException {
-		t.Fatalf("expected CancellationException on get() after cancel, got %v", errBlk)
-	}
-
-	// Run a fresh FutureTask directly
-	ft2 := object.MakeEmptyObjectWithClassName(&futureTaskClassName)
-	futureTaskInitRunnableResult([]interface{}{ft2, r, val})
-	futureTaskRun([]interface{}{ft2})
-	if got := executorFutureGet([]interface{}{ft2}); got != val {
-		t.Fatalf("FutureTask.get() expected %v, got %v", val, got)
-	}
-	if got := executorFutureCancel([]interface{}{ft2, types.JavaBoolTrue}).(int64); got != types.JavaBoolFalse {
-		t.Fatalf("expected cancel=false on completed FutureTask")
-	}
-}
-
 func TestExecutorServiceShutdownNowAndClose(t *testing.T) {
 	initESTestEnv()
 
@@ -365,39 +304,14 @@ func TestExecutorServiceShutdownNowAndClose(t *testing.T) {
 	if got := executorServiceIsTerminated([]interface{}{es2}).(int64); got != types.JavaBoolTrue {
 		t.Fatalf("expected isTerminated=true after close()")
 	}
-}
 
-func TestExecutorFutureCompletesExceptionallyOnTaskPanic(t *testing.T) {
-	initESTestEnv()
-
-	gr := globals.GetGlobalRef()
-	prev := gr.FuncRunJavaFromG
-	defer func() { gr.FuncRunJavaFromG = prev }()
-
-	customClass := "TestPanickingCallable"
-	classloader.MTable[customClass+".call()Ljava/lang/Object;"] = classloader.MTentry{
-		MType: 'J',
-		Meth:  classloader.JmEntry{},
+	// Synthetic runWorker base frame must be registered in MethodSignatures for exception unwinding
+	rw, ok := ghelpers.MethodSignatures["java/util/concurrent/ExecutorService.runWorker()V"]
+	if !ok || rw.GFunction == nil {
+		t.Fatalf("expected java/util/concurrent/ExecutorService.runWorker()V in MethodSignatures")
 	}
-	gr.FuncRunJavaFromG = func(*list.List, string, string, string, ...any) {
-		panic("task failed")
-	}
-
-	es := executorsNewSingleThreadExecutor(nil).(*object.Object)
-	defer executorServiceClose([]interface{}{es})
-
-	task := object.MakeEmptyObjectWithClassName(&customClass)
-	future := executorServiceSubmitCallable([]interface{}{es, task}).(*object.Object)
-	if errBlk, ok := executorFutureGet([]interface{}{future}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.ExecutionException {
-		t.Fatalf("expected ExecutionException for task panic, got %v", errBlk)
-	}
-	exception, ok := executorFutureExceptionNow([]interface{}{future}).(*object.Object)
-	if !ok || object.GoStringFromStringPoolIndex(exception.KlassName) != "java/lang/RuntimeException" {
-		t.Fatalf("expected RuntimeException from exceptionNow, got %v", exception)
-	}
-	message, ok := exception.FieldTable["detailMessage"].Fvalue.(*object.Object)
-	if !ok || object.GoStringFromStringObject(message) != "task failed" {
-		t.Fatalf("expected preserved task panic message, got %v", exception.FieldTable["detailMessage"].Fvalue)
+	if got := rw.GFunction(nil); got != nil {
+		t.Fatalf("expected runWorker()V to return nil, got %v", got)
 	}
 }
 

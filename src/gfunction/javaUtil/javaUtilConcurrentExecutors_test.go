@@ -134,6 +134,68 @@ func TestExecutorsFactoriesAndValidation(t *testing.T) {
 		t.Fatalf("newVirtualThreadPerTaskExecutor expected %v, got %v", val, got)
 	}
 	executorServiceClose([]interface{}{pVTPT})
+
+	// ScheduledExecutorService factories & validation
+	if errBlk, ok := executorsNewSingleThreadScheduledExecutorWithFactory([]interface{}{object.Null}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for newSingleThreadScheduledExecutor(null)")
+	}
+	pSS := executorsNewSingleThreadScheduledExecutor(nil).(*object.Object)
+	if object.GoStringFromStringPoolIndex(pSS.KlassName) != scheduledExecutorServiceClassName {
+		t.Fatalf("newSingleThreadScheduledExecutor() expected ScheduledExecutorService, got %s", object.GoStringFromStringPoolIndex(pSS.KlassName))
+	}
+	scheduledExecutorServiceClose([]interface{}{pSS})
+
+	pSSF := executorsNewSingleThreadScheduledExecutorWithFactory([]interface{}{tf}).(*object.Object)
+	scheduledExecutorServiceClose([]interface{}{pSSF})
+
+	for _, bad := range []int64{-1, -10} {
+		if errBlk, ok := executorsNewScheduledThreadPool([]interface{}{bad}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+			t.Fatalf("expected IAE for newScheduledThreadPool(%d), got %v", bad, errBlk)
+		}
+		if errBlk, ok := executorsNewScheduledThreadPoolWithFactory([]interface{}{bad, tf}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
+			t.Fatalf("expected IAE for newScheduledThreadPool(%d, tf), got %v", bad, errBlk)
+		}
+	}
+	if errBlk, ok := executorsNewScheduledThreadPoolWithFactory([]interface{}{int64(2), object.Null}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for newScheduledThreadPool(2, null)")
+	}
+	// corePoolSize == 0 is valid per JDK ScheduledThreadPoolExecutor spec
+	pSTP0 := executorsNewScheduledThreadPool([]interface{}{int64(0)}).(*object.Object)
+	fSTP0 := scheduledExecutorServiceSubmitRunnableResult([]interface{}{pSTP0, r, val}).(*object.Object)
+	if got := executorFutureGet([]interface{}{fSTP0}); got != val {
+		t.Fatalf("newScheduledThreadPool(0) expected %v, got %v", val, got)
+	}
+	scheduledExecutorServiceClose([]interface{}{pSTP0})
+
+	pSTPF := executorsNewScheduledThreadPoolWithFactory([]interface{}{int64(2), tf}).(*object.Object)
+	scheduledExecutorServiceClose([]interface{}{pSTPF})
+
+	// unconfigurableScheduledExecutorService
+	if errBlk, ok := executorsUnconfigurableScheduledExecutorService([]interface{}{object.Null}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for unconfigurableScheduledExecutorService(null)")
+	}
+	baseSES := executorsNewSingleThreadScheduledExecutor(nil).(*object.Object)
+	unconfSES := executorsUnconfigurableScheduledExecutorService([]interface{}{baseSES}).(*object.Object)
+	fUSES := scheduledExecutorServiceSubmitRunnableResult([]interface{}{unconfSES, r, val}).(*object.Object)
+	if got := executorFutureGet([]interface{}{fUSES}); got != val {
+		t.Fatalf("unconfigurableScheduledExecutorService expected %v, got %v", val, got)
+	}
+	scheduledExecutorServiceClose([]interface{}{unconfSES})
+	if got := scheduledExecutorServiceIsTerminated([]interface{}{baseSES}).(int64); got != types.JavaBoolTrue {
+		t.Fatalf("closing unconfigurableScheduledExecutorService should terminate underlying pool")
+	}
+
+	// unconfigurableExecutorService wrapping ScheduledExecutorService
+	baseSES2 := executorsNewSingleThreadScheduledExecutor(nil).(*object.Object)
+	unconfESFromSES := executorsUnconfigurableExecutorService([]interface{}{baseSES2}).(*object.Object)
+	fUES := executorServiceSubmitRunnableResult([]interface{}{unconfESFromSES, r, val}).(*object.Object)
+	if got := executorFutureGet([]interface{}{fUES}); got != val {
+		t.Fatalf("unconfigurableExecutorService(SES) expected %v, got %v", val, got)
+	}
+	executorServiceClose([]interface{}{unconfESFromSES})
+	if got := scheduledExecutorServiceIsTerminated([]interface{}{baseSES2}).(int64); got != types.JavaBoolTrue {
+		t.Fatalf("closing unconfigurableExecutorService(SES) should terminate underlying SES")
+	}
 }
 
 func TestExecutorsUnconfigurableAndHelpers(t *testing.T) {
@@ -172,8 +234,8 @@ func TestExecutorsUnconfigurableAndHelpers(t *testing.T) {
 	tf := executorsDefaultThreadFactory(nil).(*object.Object)
 	t1 := defaultThreadFactoryNewThread([]interface{}{tf, r}).(*object.Object)
 	t2 := defaultThreadFactoryNewThread([]interface{}{tf, object.Null}).(*object.Object)
-	n1 := object.GoStringFromStringObject(t1.FieldTable["name"].Fvalue.(*object.Object))
-	n2 := object.GoStringFromStringObject(t2.FieldTable["name"].Fvalue.(*object.Object))
+	n1 := object.GoStringFromJavaByteArray(t1.FieldTable["name"].Fvalue.([]types.JavaByte))
+	n2 := object.GoStringFromJavaByteArray(t2.FieldTable["name"].Fvalue.([]types.JavaByte))
 	if !strings.Contains(n1, "-thread-1") || !strings.Contains(n2, "-thread-2") {
 		t.Fatalf("unexpected thread names: %q, %q", n1, n2)
 	}
