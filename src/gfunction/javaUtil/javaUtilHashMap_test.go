@@ -255,3 +255,69 @@ func TestHashMap_GetOrDefault(t *testing.T) {
 		t.Fatalf("expected IllegalArgumentException for missing params")
 	}
 }
+
+func TestHashMap_CustomObjectKeys_And_NullKey_And_Values(t *testing.T) {
+	globals.InitStringPool()
+
+	hm := newHashMapObj()
+	hmInit(t, hm)
+
+	customClass := "test/CustomKey"
+	k1 := object.MakeEmptyObjectWithClassName(&customClass)
+	k2 := object.MakeEmptyObjectWithClassName(&customClass)
+	v1 := object.StringObjectFromGoString("val1")
+	v2 := object.StringObjectFromGoString("val2")
+	vNull := object.StringObjectFromGoString("valNull")
+
+	// Put custom object keys (no "value" field)
+	if prev := hashmapPut([]interface{}{hm, k1, v1}); prev != object.Null {
+		t.Fatalf("expected null prev on first put of custom key, got %v", prev)
+	}
+	if prev := hashmapPut([]interface{}{hm, k2, v2}); prev != object.Null {
+		t.Fatalf("expected null prev on second custom key, got %v", prev)
+	}
+	if prev := hashmapPut([]interface{}{hm, object.Null, vNull}); prev != object.Null {
+		t.Fatalf("expected null prev on null key, got %v", prev)
+	}
+
+	if sz := hashmapSize([]interface{}{hm}).(int64); sz != 3 {
+		t.Fatalf("expected size 3, got %d", sz)
+	}
+	if got := hashmapGet([]interface{}{hm, k1}); got != v1 {
+		t.Fatalf("expected v1 for k1, got %v", got)
+	}
+	if got := hashmapGet([]interface{}{hm, object.Null}); got != vNull {
+		t.Fatalf("expected vNull for null key, got %v", got)
+	}
+	if ck := hashmapContainsKey([]interface{}{hm, k2}).(int64); ck != types.JavaBoolTrue {
+		t.Fatalf("expected containsKey(k2) true")
+	}
+
+	// values() returns an ArrayList containing all 3 values
+	valsObj, ok := mapValues([]interface{}{hm}).(*object.Object)
+	if !ok || valsObj == nil {
+		t.Fatalf("expected ArrayList from mapValues")
+	}
+	valsSlice, ok := valsObj.FieldTable["value"].Fvalue.([]interface{})
+	if !ok || len(valsSlice) != 3 {
+		t.Fatalf("expected 3 values in ArrayList, got %v", valsObj.FieldTable["value"].Fvalue)
+	}
+
+	// putAll preserves custom object keys in destination buckets
+	dst := newHashMapObj()
+	hmInit(t, dst)
+	if ret := hashmapPutAll([]interface{}{dst, hm}); ret != nil {
+		t.Fatalf("hashmapPutAll returned error: %v", ret)
+	}
+	if got := hashmapGet([]interface{}{dst, k1}); got != v1 {
+		t.Fatalf("expected v1 for k1 in dst after putAll, got %v", got)
+	}
+
+	// remove custom key
+	if rem := hashmapRemove([]interface{}{hm, k1}); rem != v1 {
+		t.Fatalf("expected v1 from remove(k1), got %v", rem)
+	}
+	if ck := hashmapContainsKey([]interface{}{hm, k1}).(int64); ck != types.JavaBoolFalse {
+		t.Fatalf("expected containsKey(k1) false after remove")
+	}
+}

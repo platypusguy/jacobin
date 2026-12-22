@@ -190,6 +190,20 @@ func Load_Util_Vector() {
 			GFunction:  vectorIterator,
 		}
 
+	ghelpers.MethodSignatures["java/util/Vector.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/Vector.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/Vector.lastElement()Ljava/lang/Object;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,

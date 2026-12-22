@@ -80,8 +80,12 @@ func GetStringIndex(arg *string) uint32 {
 		return index // Found it!
 	}
 
-	// Not found. Lock, add, update.
+	// Not found. Lock, re-check, add, update.
 	globals.StringPoolLock.Lock()
+	if index, ok = globals.StringPoolTable[*arg]; ok {
+		globals.StringPoolLock.Unlock()
+		return index
+	}
 
 	// Add it to the map and the list.
 	index = globals.StringPoolNext
@@ -113,7 +117,8 @@ func GetStringPointer(index uint32) *string {
 
 // GetStringPoolSize() uint32: Get the current string Pool size.
 func GetStringPoolSize() uint32 {
-	// glob := globals.GetGlobalRef()
+	globals.StringPoolLock.RLock()
+	defer globals.StringPoolLock.RUnlock()
 	return globals.StringPoolNext
 }
 

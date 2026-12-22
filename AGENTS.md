@@ -69,3 +69,13 @@ While values are passed as 64-bit entries, all arithmetic operations must strict
   - Cross-platform check (Windows compatibility): `GOOS=windows go test -c ./src/gfunction/...`
 - **Zero Regressions**: All existing tests must pass before concluding any modification.
 - **Jacotest**: Run the `.github/workflows/jacotest_multiple_oses.yml` work file (6 O/Ses) to make sure that the results are consistent.
+
+## Guardrails & Permissions
+- **Allowed autonomously:** Reading repository files, running `go test`, `go build`, `go vet`, `go doc`, `go list`, `git status`, `git diff`, and `git log`.
+- **Ask before running:** `go get`, `go mod tidy`, `git commit`, or any command that modifies `go.mod` / `go.sum` or pulls from the network.
+- **Do not touch:** `.env`, `~/.ssh`, credentials, or files outside the repository root. Never run `rm -rf` or `git push`.
+
+## Coordination (Junie & Antigravity)
+- Do not modify files currently being edited by another agent session in the same workspace.
+- If delegating a read-only review or second opinion via CLI (`agy`), inspect its output before applying edits.
+- Report exact command outputs for failing tests or build errors rather than summarizing them away.

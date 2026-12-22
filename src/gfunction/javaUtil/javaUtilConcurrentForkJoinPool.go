@@ -505,6 +505,9 @@ func Load_Util_Concurrent_ForkJoinPool() {
 
 	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.managedBlock(Ljava/util/concurrent/ForkJoinPool$ManagedBlocker;)V"] =
 		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: forkJoinPoolManagedBlock}
+
+	ghelpers.MethodSignatures["java/util/concurrent/ForkJoinPool.runWorker()V"] =
+		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.JustReturn}
 }
 
 func forkJoinPoolInitDefault(params []interface{}) interface{} {

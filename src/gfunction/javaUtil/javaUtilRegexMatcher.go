@@ -241,18 +241,6 @@ func Load_Util_Regex_Matcher() {
 			GFunction:  matcherResults,
 		}
 
-	ghelpers.MethodSignatures["java/util/stream/Stream.count()J"] =
-		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  streamCount,
-		}
-
-	ghelpers.MethodSignatures["java/util/stream/Stream.toArray()[Ljava/lang/Object;"] =
-		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  streamToArray,
-		}
-
 	// Region & bounds operations
 	ghelpers.MethodSignatures["java/util/regex/Matcher.region(II)Ljava/util/regex/Matcher;"] =
 		ghelpers.GMeth{
@@ -891,37 +879,6 @@ func matcherResults(params []any) any {
 		Fvalue: results,
 	}
 	return streamObj
-}
-
-func streamCount(params []any) any {
-	streamObj, ok := params[0].(*object.Object)
-	if !ok || streamObj == nil || object.IsNull(streamObj) {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.count: receiver is null")
-	}
-	fld, ok := streamObj.FieldTable[fieldStreamElements]
-	if !ok || fld.Fvalue == nil {
-		return int64(0)
-	}
-	elems, ok := fld.Fvalue.([]*object.Object)
-	if !ok {
-		return int64(0)
-	}
-	return int64(len(elems))
-}
-
-func streamToArray(params []any) any {
-	streamObj, ok := params[0].(*object.Object)
-	if !ok || streamObj == nil || object.IsNull(streamObj) {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.toArray: receiver is null")
-	}
-	var elems []*object.Object
-	if fld, ok := streamObj.FieldTable[fieldStreamElements]; ok && fld.Fvalue != nil {
-		elems, _ = fld.Fvalue.([]*object.Object)
-	}
-	arrObj := object.Make1DimRefArray("java/lang/Object", int64(len(elems)))
-	arr := arrObj.FieldTable["value"].Fvalue.([]*object.Object)
-	copy(arr, elems)
-	return arrObj
 }
 
 func matcherRegion(params []any) any {

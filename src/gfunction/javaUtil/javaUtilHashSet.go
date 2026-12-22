@@ -93,6 +93,20 @@ func Load_Util_Hash_Set() {
 			GFunction:  setIterator,
 		}
 
+	ghelpers.MethodSignatures["java/util/HashSet.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/HashSet.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/HashSet.newHashSet(I)Ljava/util/HashSet;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,

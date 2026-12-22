@@ -79,21 +79,21 @@ func Load_Util_Concurrent_Executors() {
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.privilegedCallableUsingCurrentClassLoader(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/Callable;"] =
 		ghelpers.GMeth{ParamSlots: 1, GFunction: executorsPrivilegedCallable}
 
-	// ScheduledExecutorService factories (not yet implemented)
+	// ScheduledExecutorService factories
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.newSingleThreadScheduledExecutor()Ljava/util/concurrent/ScheduledExecutorService;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: executorsNewSingleThreadScheduledExecutor}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.newSingleThreadScheduledExecutor(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ScheduledExecutorService;"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 1, GFunction: executorsNewSingleThreadScheduledExecutorWithFactory}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.newScheduledThreadPool(I)Ljava/util/concurrent/ScheduledExecutorService;"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 1, GFunction: executorsNewScheduledThreadPool}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.newScheduledThreadPool(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ScheduledExecutorService;"] =
-		ghelpers.GMeth{ParamSlots: 2, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 2, GFunction: executorsNewScheduledThreadPoolWithFactory}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Executors.unconfigurableScheduledExecutorService(Ljava/util/concurrent/ScheduledExecutorService;)Ljava/util/concurrent/ScheduledExecutorService;"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 1, GFunction: executorsUnconfigurableScheduledExecutorService}
 }
 
 func executorsNewFixedThreadPool(params []interface{}) interface{} {
@@ -223,6 +223,7 @@ func executorsUnconfigurableExecutorService(params []interface{}) interface{} {
 	execObj.ThMutex.RLock()
 	esFld, hasEs := execObj.FieldTable["esState"]
 	_, hasFjp := execObj.FieldTable["fjpState"]
+	_, hasSes := execObj.FieldTable["sesState"]
 	execObj.ThMutex.RUnlock()
 
 	wrapper := object.MakeEmptyObjectWithClassName(&executorServiceClassName)
@@ -237,6 +238,84 @@ func executorsUnconfigurableExecutorService(params []interface{}) interface{} {
 		st.delegateFJP = execObj
 		wrapper.FieldTable["esState"] = object.Field{Ftype: types.Ref, Fvalue: st}
 		return wrapper
+	}
+	if hasSes {
+		st := newExecutorServiceState(esModeFixed, 1, 0, object.Null)
+		st.delegateSES = execObj
+		wrapper.FieldTable["esState"] = object.Field{Ftype: types.Ref, Fvalue: st}
+		return wrapper
+	}
+	return execObj
+}
+
+func executorsNewSingleThreadScheduledExecutor(_ []interface{}) interface{} {
+	return makeScheduledExecutorServiceObject(1, object.Null)
+}
+
+func executorsNewSingleThreadScheduledExecutorWithFactory(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Executors.newSingleThreadScheduledExecutor: null ThreadFactory")
+	}
+	tf, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(tf) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Executors.newSingleThreadScheduledExecutor: null ThreadFactory")
+	}
+	return makeScheduledExecutorServiceObject(1, tf)
+}
+
+func executorsNewScheduledThreadPool(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: missing corePoolSize")
+	}
+	nVal, ok := ghelpers.GetInt64Val(params[0])
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: invalid corePoolSize")
+	}
+	corePoolSize := int32(nVal)
+	if corePoolSize < 0 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: corePoolSize must be >= 0")
+	}
+	return makeScheduledExecutorServiceObject(corePoolSize, object.Null)
+}
+
+func executorsNewScheduledThreadPoolWithFactory(params []interface{}) interface{} {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: insufficient arguments")
+	}
+	nVal, ok := ghelpers.GetInt64Val(params[0])
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: invalid corePoolSize")
+	}
+	corePoolSize := int32(nVal)
+	if corePoolSize < 0 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Executors.newScheduledThreadPool: corePoolSize must be >= 0")
+	}
+	tf, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(tf) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Executors.newScheduledThreadPool: null ThreadFactory")
+	}
+	return makeScheduledExecutorServiceObject(corePoolSize, tf)
+}
+
+func executorsUnconfigurableScheduledExecutorService(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Executors.unconfigurableScheduledExecutorService: null executor")
+	}
+	execObj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(execObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Executors.unconfigurableScheduledExecutorService: null executor")
+	}
+
+	execObj.ThMutex.RLock()
+	sesFld, hasSes := execObj.FieldTable["sesState"]
+	execObj.ThMutex.RUnlock()
+
+	if hasSes {
+		if st, ok := sesFld.Fvalue.(*scheduledExecutorServiceState); ok && st != nil {
+			wrapper := object.MakeEmptyObjectWithClassName(&scheduledExecutorServiceClassName)
+			wrapper.FieldTable["sesState"] = object.Field{Ftype: types.Ref, Fvalue: st}
+			return wrapper
+		}
 	}
 	return execObj
 }

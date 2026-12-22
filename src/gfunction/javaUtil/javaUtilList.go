@@ -313,6 +313,20 @@ func Load_Util_List() {
 			NeedsContext: true,
 		}
 
+	ghelpers.MethodSignatures["java/util/List.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/List.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/List.spliterator()Ljava/util/Spliterator;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,

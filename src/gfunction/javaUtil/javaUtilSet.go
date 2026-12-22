@@ -74,6 +74,20 @@ func Load_Util_Set() {
 			GFunction:  setIterator,
 		}
 
+	ghelpers.MethodSignatures["java/util/Set.parallelStream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionParallelStream,
+		}
+
+	ghelpers.MethodSignatures["java/util/Set.stream()Ljava/util/stream/Stream;"] =
+		ghelpers.GMeth{
+			ParamSlots:   0,
+			NeedsContext: true,
+			GFunction:    collectionStream,
+		}
+
 	ghelpers.MethodSignatures["java/util/Set.remove(Ljava/lang/Object;)Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
