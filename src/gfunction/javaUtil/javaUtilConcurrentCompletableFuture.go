@@ -468,7 +468,7 @@ func cfEnqueueForkJoinPoolTask(st *forkJoinPoolState, fn func(fs *list.List)) in
 }
 
 func cfEnqueueScheduledExecutorTask(st *scheduledExecutorServiceState, fn func(fs *list.List)) interface{} {
-	taskObj, taskState := makeScheduledFutureObject(esTaskKindGoFunc, nil, object.Null, st, time.Now(), 0, sesTaskOneShot)
+	_, taskState := makeScheduledFutureObject(esTaskKindGoFunc, nil, object.Null, st, time.Now(), 0, sesTaskOneShot)
 	taskState.future.goFn = fn
 	return st.enqueueScheduledTask(taskState)
 }
