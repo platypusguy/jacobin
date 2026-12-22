@@ -34,10 +34,4 @@ func Load_Traps_Java_Sql() {
 			GFunction:  ghelpers.TrapClass,
 		}
 
-	ghelpers.MethodSignatures["java/sql/DriverManager.<clinit>()V"] =
-		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  ghelpers.TrapClass,
-		}
-
 }

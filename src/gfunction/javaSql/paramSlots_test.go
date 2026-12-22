@@ -17,6 +17,11 @@ import (
 func loadAllJavaSql() {
 	globals.InitGlobals("test")
 	Load_Traps_Java_Sql()
+	Load_Sql_SQLException()
+	Load_Sql_DriverManager()
+	Load_Sql_Connection()
+	Load_Sql_Statement()
+	Load_Sql_ResultSet()
 }
 
 const classPrefix = "java/sql/"
