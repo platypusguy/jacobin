@@ -811,15 +811,6 @@ func mapKeySet(params []interface{}) interface{} {
 			keyObj = object.MakeOneFieldObject("java/lang/Object", "value", "Ljava/lang/Object;", v)
 		}
 
-		if _, hasValue := keyObj.FieldTable["value"]; !hasValue {
-			if ret := hashmapPut([]any{keySet, keyObj, keyObj}); ret != nil {
-				if _, ok := ret.(*ghelpers.GErrBlk); ok {
-					return ret
-				}
-			}
-			continue
-		}
-
 		if ret := hashsetAdd([]any{keySet, keyObj}); ret != nil {
 			if _, ok := ret.(*ghelpers.GErrBlk); ok {
 				return ret

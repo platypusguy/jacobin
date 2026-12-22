@@ -175,6 +175,13 @@ func Load_Util_Hash_Set() {
 
 }
 
+func hashsetElementHash(that *object.Object) (uint64, error) {
+  if fld, ok := that.FieldTable["value"]; ok {
+    return util.HashAnything(fld.Fvalue)
+  }
+  return uint64(that.Mark.Hash), nil
+}
+
 // Compute the hash of the object being added to the HashSet.
 // Is it already present? Remember for later.
 // Use HashMap.put to add key=hash, value=parameter.
@@ -201,14 +208,9 @@ func hashsetAdd(params []interface{}) interface{} {
 		errMsg := "hashsetAdd: Argument parameter is nil or not an object"
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
-	fld, ok := that.FieldTable["value"]
-	if !ok || that == nil {
-		errMsg := "hashsetAdd: Argument parameter is missing the \"value\" field"
-		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
-	}
-
-	// Hash the argument and build a composite key including the element's class name
-	hashedUint64, err := util.HashAnything(fld.Fvalue)
+	// Hash the argument and build a composite key including the element's class name.
+	// Objects without a value field use their identity hash.
+	hashedUint64, err := hashsetElementHash(that)
 	if err != nil {
 		errMsg := fmt.Sprintf("hashsetAdd: util.HashAnything failed, err: %v", err)
 		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
@@ -218,7 +220,7 @@ func hashsetAdd(params []interface{}) interface{} {
 
 	// Remember whether the key already exists.
 	flagReturn := types.JavaBoolTrue // Assume not existing yet.
-	fld = this.FieldTable[fieldNameMap]
+	fld := this.FieldTable[fieldNameMap]
 	hm, ok := fld.Fvalue.(types.DefHashMap)
 	if !ok {
 		errMsg := "hashsetAdd: HashMap is not present"
@@ -266,14 +268,9 @@ func hashsetRemove(params []interface{}) interface{} {
 		errMsg := "hashsetRemove: Argument parameter is nil or not an object"
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
-	fld, ok := that.FieldTable["value"]
-	if !ok || that == nil {
-		errMsg := "hashsetRemove: Argument parameter is missing the \"value\" field"
-		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
-	}
-
-	// Hash the argument and build a composite key including the element's class name
-	hashedUint64, err := util.HashAnything(fld.Fvalue)
+	// Hash the argument and build a composite key including the element's class name.
+	// Objects without a value field use their identity hash.
+	hashedUint64, err := hashsetElementHash(that)
 	if err != nil {
 		errMsg := fmt.Sprintf("hashsetRemove: util.HashAnything failed, err: %v", err)
 		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)
@@ -320,14 +317,9 @@ func hashsetContains(params []interface{}) interface{} {
 		errMsg := "hashsetContains: Argument parameter is nil or not an object"
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
-	fld, ok := that.FieldTable["value"]
-	if !ok {
-		errMsg := "hashsetContains: Argument parameter is missing the \"value\" field"
-		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
-	}
-
-	// Hash the argument and build a composite key including the element's class name
-	hashedUint64, err := util.HashAnything(fld.Fvalue)
+	// Hash the argument and build a composite key including the element's class name.
+	// Objects without a value field use their identity hash.
+	hashedUint64, err := hashsetElementHash(that)
 	if err != nil {
 		errMsg := fmt.Sprintf("hashsetContains: util.HashAnything failed, err: %v", err)
 		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, errMsg)

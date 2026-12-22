@@ -310,6 +310,11 @@ func TestHashMap_CustomObjectKeys_And_NullKey_And_Values(t *testing.T) {
 	if ck := hashmapContainsKey([]interface{}{keySet, object.Null}).(int64); ck != types.JavaBoolTrue {
 		t.Fatalf("expected keySet to contain Java null")
 	}
+	for _, key := range []*object.Object{k1, k2} {
+		if ck, ok := hashsetContains([]interface{}{keySet, key}).(int64); !ok || ck != types.JavaBoolTrue {
+			t.Fatalf("expected keySet to contain custom object key %p", key)
+		}
+	}
 	for _, collection := range []*object.Object{hm, keySet} {
 		iter := setIterator([]interface{}{collection}).(*object.Object)
 		sawNull := false
