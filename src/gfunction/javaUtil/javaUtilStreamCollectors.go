@@ -409,6 +409,16 @@ func runToMapCollector(fs *list.List, elems []interface{}, parallel bool, st *co
 			if errBlk, isErr := merged.(*ghelpers.GErrBlk); isErr {
 				return errBlk
 			}
+			if merged == nil || object.IsNull(merged) {
+				hmRemoveParams := []any{mapObj, p.key}
+				if fs != nil {
+					hmRemoveParams = []any{fs, mapObj, p.key}
+				}
+				if r, isErr := mapRemove(hmRemoveParams).(*ghelpers.GErrBlk); isErr {
+					return r
+				}
+				continue
+			}
 			valToPut = merged
 		}
 		var putParams []any
