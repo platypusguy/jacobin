@@ -55,6 +55,7 @@ const (
 	iteratorNextNodeField          = "nextNode"          // for LinkedList
 	iteratorLastReturnedNodeField  = "lastReturnedNode"  // for LinkedList
 	iteratorMapKeysField           = "mapKeys"           // for HashMap/HashSet
+	iteratorBqSnapshotField        = "bqSnapshot"        // for ArrayBlockingQueue/LinkedBlockingQueue
 )
 
 func iteratorHasNext(params []interface{}) interface{} {
@@ -106,6 +107,15 @@ func iteratorHasNext(params []interface{}) interface{} {
 			return err
 		}
 		if hasNext {
+			return types.JavaBoolTrue
+		}
+	case "java/util/concurrent/ArrayBlockingQueue", "java/util/concurrent/LinkedBlockingQueue":
+		snap, ok := self.FieldTable[iteratorBqSnapshotField].Fvalue.([]interface{})
+		if !ok {
+			return types.JavaBoolFalse
+		}
+		index := self.FieldTable[iteratorIndexField].Fvalue.(int64)
+		if index < int64(len(snap)) {
 			return types.JavaBoolTrue
 		}
 	default:
@@ -192,6 +202,20 @@ func iteratorNext(params []interface{}) interface{} {
 
 	case "java/util/TreeSet":
 		return treeSetIteratorNext(self)
+
+	case "java/util/concurrent/ArrayBlockingQueue", "java/util/concurrent/LinkedBlockingQueue":
+		snap, ok := self.FieldTable[iteratorBqSnapshotField].Fvalue.([]interface{})
+		if !ok {
+			return ghelpers.GetGErrBlk(excNames.NoSuchElementException, "iteratorNext: No more elements")
+		}
+		index := self.FieldTable[iteratorIndexField].Fvalue.(int64)
+		if index >= int64(len(snap)) {
+			return ghelpers.GetGErrBlk(excNames.NoSuchElementException, "iteratorNext: No more elements")
+		}
+		val := snap[index]
+		self.FieldTable[iteratorIndexField] = object.Field{Ftype: types.Int, Fvalue: index + 1}
+		self.FieldTable[iteratorLastReturnedIndexField] = object.Field{Ftype: types.Int, Fvalue: index}
+		return val
 	}
 
 	return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("iteratorNext: Unsupported collection type %s", className))
@@ -264,6 +288,21 @@ func iteratorRemove(params []interface{}) interface{} {
 	case "java/util/TreeSet":
 		return treeSetIteratorRemove(self)
 
+	case "java/util/concurrent/ArrayBlockingQueue", "java/util/concurrent/LinkedBlockingQueue":
+		lastIdx := self.FieldTable[iteratorLastReturnedIndexField].Fvalue.(int64)
+		if lastIdx < 0 {
+			return ghelpers.GetGErrBlk(excNames.IllegalStateException, "iteratorRemove: next() has not been called, or remove() has already been called")
+		}
+		snap, ok := self.FieldTable[iteratorBqSnapshotField].Fvalue.([]interface{})
+		if !ok || lastIdx >= int64(len(snap)) {
+			return ghelpers.GetGErrBlk(excNames.IllegalStateException, "iteratorRemove: invalid iterator state")
+		}
+		target := snap[lastIdx]
+		self.FieldTable[iteratorLastReturnedIndexField] = object.Field{Ftype: types.Int, Fvalue: int64(-1)}
+		if gerr, ok := bqRemoveObject([]interface{}{colObj, target}).(*ghelpers.GErrBlk); ok {
+			return gerr
+		}
+
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("iteratorRemove: Unsupported collection type %s", className))
 	}
@@ -306,6 +345,14 @@ func NewIterator(collection *object.Object) *object.Object {
 			o.FieldTable[treeSetExpectedModCount] = object.Field{Ftype: types.Long, Fvalue: view.data.modCount}
 			o.FieldTable[treeSetIteratorLast] = object.Field{Ftype: types.Int, Fvalue: int64(-1)}
 			o.FieldTable[iteratorIndexField] = object.Field{Ftype: types.Int, Fvalue: int64(0)}
+		}
+	case "java/util/concurrent/ArrayBlockingQueue", "java/util/concurrent/LinkedBlockingQueue":
+		o.FieldTable[iteratorIndexField] = object.Field{Ftype: types.Int, Fvalue: int64(0)}
+		o.FieldTable[iteratorLastReturnedIndexField] = object.Field{Ftype: types.Int, Fvalue: int64(-1)}
+		if st, err := getBlockingQueueState(collection); err == nil {
+			o.FieldTable[iteratorBqSnapshotField] = object.Field{Ftype: types.Ref, Fvalue: st.snapshotElements()}
+		} else {
+			o.FieldTable[iteratorBqSnapshotField] = object.Field{Ftype: types.Ref, Fvalue: []interface{}{}}
 		}
 	}
 	return o

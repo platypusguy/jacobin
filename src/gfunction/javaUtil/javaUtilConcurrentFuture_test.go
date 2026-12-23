@@ -27,7 +27,7 @@ func TestFutureMethodSignatures(t *testing.T) {
 		needsContext bool
 	}{
 		{"java/util/concurrent/Future.<clinit>()V", 0, false},
-		{"java/util/concurrent/Future.cancel(Z)Z", 1, false},
+		{"java/util/concurrent/Future.cancel(Z)Z", 1, true},
 		{"java/util/concurrent/Future.exceptionNow()Ljava/lang/Throwable;", 0, false},
 		{"java/util/concurrent/Future.get()Ljava/lang/Object;", 0, true},
 		{"java/util/concurrent/Future.get(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", 2, true},

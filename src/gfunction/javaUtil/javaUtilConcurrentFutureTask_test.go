@@ -27,7 +27,7 @@ func TestFutureTaskMethodSignatures(t *testing.T) {
 		{"java/util/concurrent/FutureTask.<clinit>()V", 0, false},
 		{"java/util/concurrent/FutureTask.<init>(Ljava/lang/Runnable;Ljava/lang/Object;)V", 2, false},
 		{"java/util/concurrent/FutureTask.<init>(Ljava/util/concurrent/Callable;)V", 1, false},
-		{"java/util/concurrent/FutureTask.cancel(Z)Z", 1, false},
+		{"java/util/concurrent/FutureTask.cancel(Z)Z", 1, true},
 		{"java/util/concurrent/FutureTask.exceptionNow()Ljava/lang/Throwable;", 0, false},
 		{"java/util/concurrent/FutureTask.get()Ljava/lang/Object;", 0, true},
 		{"java/util/concurrent/FutureTask.get(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", 2, true},
