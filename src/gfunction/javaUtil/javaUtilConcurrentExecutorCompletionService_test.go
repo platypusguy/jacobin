@@ -260,7 +260,7 @@ func TestExecutorCompletionServiceShutdownRejectionCancelAndForkJoinPool(t *test
 		time.Sleep(20 * time.Millisecond)
 		interruptThreadObject(th)
 	}()
-	if errBlk, ok := ecsTake([]interface{}{fs, ecsFJP}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.InterruptedException {
-		t.Fatalf("expected InterruptedException on ecs.take(), got %v", errBlk)
-	}
+  if errBlk, ok := ecsTake([]interface{}{fs, ecsFJP}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.InterruptedException {
+    t.Fatalf("expected InterruptedException on ecs.take(), got %v", errBlk)
+  }
 }
