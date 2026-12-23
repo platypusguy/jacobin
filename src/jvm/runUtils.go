@@ -120,8 +120,18 @@ func convertInterfaceToInt64(arg interface{}) int64 {
 	return 0
 }
 
-// pop from the operand stack.
+// fast pop, which is short enough to be inlined by the golang compiler
 func pop(f *frames.Frame) frames.Operand {
+	if f.TOS < 0 || globals.TraceVerbose {
+		return popTrace(f)
+	}
+	v := f.OpStack[f.TOS]
+	f.TOS--
+	return v
+}
+
+// pop from the operand stack with full tracing enabled.
+func popTrace(f *frames.Frame) frames.Operand {
 	var value frames.Operand
 
 	if f.TOS == -1 {
@@ -151,24 +161,6 @@ func pop(f *frames.Frame) frames.Operand {
 				switch value.Cat {
 				case 'L':
 					TraceObject(f, "POP", value.Ref)
-				// case *[]uint8:
-				// 	strPtr := value.(*[]byte)
-				// 	str := string(*strPtr)
-				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-				// 		fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
-				// 	trace.Trace(traceInfo)
-				// case []uint8:
-				// 	bytes := value.([]byte)
-				// 	str := string(bytes)
-				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-				// 		fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
-				// 	trace.Trace(traceInfo)
-				// case []types.JavaByte:
-				// 	bytes := value.([]types.JavaByte)
-				// 	str := object.GoStringFromJavaByteArray(bytes)
-				// 	traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
-				// 		fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
-				// 	trace.Trace(traceInfo)
 				default:
 					traceInfo = fmt.Sprintf("%74s", "POP           TOS:") +
 						fmt.Sprintf("%3d %T %v", f.TOS, value, value)

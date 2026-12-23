@@ -2102,7 +2102,7 @@ func doBastore_index_vs_size(fr *frames.Frame, index, size int64) int {
 // 0x57 POP pop 1 item off op stack
 // 0x58 POP2 per JACOBIN-710, POP2 is used by HotSpot to pop two 32-bit values
 // off the stack (for longs and doubles). However, our longs and doubles are
-// ingle 64-bit pops, so POP2 is implemented as a single pop.
+// single 64-bit pops, so POP2 is implemented as a single pop.
 func doPop(fr *frames.Frame, _ int64) int {
 	if fr.TOS < 0 {
 		errMsg := fmt.Sprintf("stack underflow in POP/POP2 in %s.%s",
