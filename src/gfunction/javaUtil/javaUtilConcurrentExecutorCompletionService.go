@@ -118,7 +118,9 @@ func ecsAddCompletedFuture(completionQueue *object.Object, futObj *object.Object
 	completionQueue.ThMutex.RUnlock()
 	if hasBQ {
 		if q, ok := bqFld.Fvalue.(*blockingQueueState); ok && q != nil {
-			_ = q.putBlocking(futObj, nil)
+			if gerr := q.putBlocking(futObj, nil); gerr != nil {
+				_ = q.offerDirect(futObj)
+			}
 			return
 		}
 	}
