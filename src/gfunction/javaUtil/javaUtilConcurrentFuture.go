@@ -23,7 +23,7 @@ func Load_Util_Concurrent_Future() {
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Future.cancel(Z)Z"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: executorFutureCancel}
+		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: executorFutureCancel}
 
 	ghelpers.MethodSignatures["java/util/concurrent/Future.exceptionNow()Ljava/lang/Throwable;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: executorFutureExceptionNow}
@@ -287,14 +287,15 @@ func awaitExecutorFutureWithTimeout(st *executorFutureState, deadline time.Time,
 }
 
 func executorFutureCancel(params []interface{}) interface{} {
-	if len(params) < 2 {
+	fs, args := fjtExtractFsAndArgs(params)
+	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Future.cancel: insufficient arguments")
 	}
-	self, ok := params[0].(*object.Object)
+	self, ok := args[0].(*object.Object)
 	if !ok || object.IsNull(self) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Future.cancel: null self")
 	}
-	mayInterruptVal, ok := ghelpers.GetInt64Val(params[1])
+	mayInterruptVal, ok := ghelpers.GetInt64Val(args[1])
 	if !ok {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Future.cancel: invalid boolean")
 	}
@@ -330,7 +331,7 @@ func executorFutureCancel(params []interface{}) interface{} {
 			sfTask.pool.removeScheduledTask(sfTask)
 		}
 	}
-	st.triggerOnDone(nil)
+	st.triggerOnDone(fs)
 	return types.JavaBoolTrue
 }
 

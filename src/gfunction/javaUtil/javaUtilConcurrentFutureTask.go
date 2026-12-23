@@ -25,7 +25,7 @@ func Load_Util_Concurrent_FutureTask() {
 		ghelpers.GMeth{ParamSlots: 1, GFunction: futureTaskInitCallable}
 
 	ghelpers.MethodSignatures["java/util/concurrent/FutureTask.cancel(Z)Z"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: executorFutureCancel}
+		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: executorFutureCancel}
 
 	ghelpers.MethodSignatures["java/util/concurrent/FutureTask.exceptionNow()Ljava/lang/Throwable;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: executorFutureExceptionNow}

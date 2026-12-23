@@ -264,3 +264,33 @@ func TestExecutorCompletionServiceShutdownRejectionCancelAndForkJoinPool(t *test
     t.Fatalf("expected InterruptedException on ecs.take(), got %v", errBlk)
   }
 }
+
+func TestExecutorFutureCancelPassesFrameStackToCustomCompletionQueue(t *testing.T) {
+  initECSTestEnv()
+
+  const customQueueClass = "TestCustomCompletionQueue"
+  methodSig := customQueueClass + ".add(Ljava/lang/Object;)Z"
+  var gotFS *list.List
+  ghelpers.MethodSignatures[methodSig] = ghelpers.GMeth{
+    ParamSlots:   1,
+    NeedsContext: true,
+    GFunction: func(params []interface{}) interface{} {
+      gotFS, _ = params[0].(*list.List)
+      return types.JavaBoolTrue
+    },
+  }
+  defer delete(ghelpers.MethodSignatures, methodSig)
+
+  queue := object.MakeEmptyObjectWithClassName(&customQueueClass)
+  fut, futState := makeExecutorFutureObject(esTaskKindRunnable, nil, object.Null, nil)
+  futState.onDone = func(doneFS *list.List) {
+    ecsAddCompletedFuture(queue, fut, doneFS)
+  }
+  fs := list.New()
+  if got := executorFutureCancel([]interface{}{fs, fut, types.JavaBoolTrue}); got != types.JavaBoolTrue {
+    t.Fatalf("expected cancel=true, got %v", got)
+  }
+  if gotFS != fs {
+    t.Fatalf("custom completion queue received frame stack %p, expected %p", gotFS, fs)
+  }
+}

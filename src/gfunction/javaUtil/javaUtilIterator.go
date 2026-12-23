@@ -299,7 +299,9 @@ func iteratorRemove(params []interface{}) interface{} {
 		}
 		target := snap[lastIdx]
 		self.FieldTable[iteratorLastReturnedIndexField] = object.Field{Ftype: types.Int, Fvalue: int64(-1)}
-		bqRemoveObject([]interface{}{colObj, target})
+		if gerr, ok := bqRemoveObject([]interface{}{colObj, target}).(*ghelpers.GErrBlk); ok {
+			return gerr
+		}
 
 	default:
 		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, fmt.Sprintf("iteratorRemove: Unsupported collection type %s", className))

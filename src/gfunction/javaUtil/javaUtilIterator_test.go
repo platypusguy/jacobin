@@ -327,3 +327,24 @@ func TestIterator_HashSet(t *testing.T) {
 		t.Errorf("did not find both elements: foundOne=%v, foundTwo=%v", foundOne, foundTwo)
 	}
 }
+
+func TestIterator_Remove_BlockingQueuePropagatesError(t *testing.T) {
+	initBQTestEnv()
+	queue := makeArrayBlockingQueueTestObj(t, 4, false)
+	element := object.StringObjectFromGoString("element")
+	bqAdd([]interface{}{queue, element})
+
+	iter := NewIterator(queue)
+	if got := iteratorNext([]interface{}{iter}); got != element {
+		t.Fatalf("iteratorNext() = %v, expected %v", got, element)
+	}
+
+	queue.ThMutex.Lock()
+	queue.FieldTable["bqState"] = object.Field{Ftype: types.Ref, Fvalue: "invalid state"}
+	queue.ThMutex.Unlock()
+
+	errBlk, ok := iteratorRemove([]interface{}{iter}).(*ghelpers.GErrBlk)
+	if !ok || errBlk.ExceptionType != excNames.VirtualMachineError {
+		t.Fatalf("expected blocking-queue removal error to be propagated, got %v", errBlk)
+	}
+}
