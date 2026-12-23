@@ -269,6 +269,7 @@ func TestExecutorFutureCancelPassesFrameStackToCustomCompletionQueue(t *testing.
   initECSTestEnv()
 
   const customQueueClass = "TestCustomCompletionQueue"
+  className := customQueueClass
   methodSig := customQueueClass + ".add(Ljava/lang/Object;)Z"
   var gotFS *list.List
   ghelpers.MethodSignatures[methodSig] = ghelpers.GMeth{
@@ -281,7 +282,7 @@ func TestExecutorFutureCancelPassesFrameStackToCustomCompletionQueue(t *testing.
   }
   defer delete(ghelpers.MethodSignatures, methodSig)
 
-  queue := object.MakeEmptyObjectWithClassName(&customQueueClass)
+  queue := object.MakeEmptyObjectWithClassName(&className)
   fut, futState := makeExecutorFutureObject(esTaskKindRunnable, nil, object.Null, nil)
   futState.onDone = func(doneFS *list.List) {
     ecsAddCompletedFuture(queue, fut, doneFS)
