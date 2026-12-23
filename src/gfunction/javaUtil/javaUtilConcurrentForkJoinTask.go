@@ -1428,8 +1428,14 @@ func forkJoinTaskAdaptCallable(params []interface{}) interface{} {
 
 func extractCollectionElements(collObj *object.Object) ([]interface{}, interface{}) {
 	collObj.ThMutex.RLock()
+	bqField, hasBQ := collObj.FieldTable["bqState"]
 	field, exists := collObj.FieldTable["value"]
 	collObj.ThMutex.RUnlock()
+	if hasBQ {
+		if st, ok := bqField.Fvalue.(*blockingQueueState); ok && st != nil {
+			return st.snapshotElements(), nil
+		}
+	}
 	if !exists {
 		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ForkJoin: unsupported or uninitialized Collection")
 	}

@@ -75,6 +75,19 @@ type executorFutureState struct {
 	exception    *object.Object
 	runnerThread *object.Object
 	pool         *executorServiceState
+	onDone       func(fs *list.List)
+	onDoneOnce   sync.Once
+}
+
+func (st *executorFutureState) triggerOnDone(fs *list.List) {
+	st.mu.Lock()
+	fn := st.onDone
+	st.mu.Unlock()
+	if fn != nil {
+		st.onDoneOnce.Do(func() {
+			fn(fs)
+		})
+	}
 }
 
 func newExecutorFutureState(kind int, target *object.Object, presetResult interface{}, pool *executorServiceState) *executorFutureState {
@@ -154,14 +167,19 @@ func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *o
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			var shouldTrigger bool
 			st.mu.Lock()
 			st.runnerThread = nil
 			if st.status == esTaskStatusRunning {
 				st.exception = executorFutureExceptionFromPanic(recovered)
 				st.status = esTaskStatusExceptional
 				close(st.done)
+				shouldTrigger = true
 			}
 			st.mu.Unlock()
+			if shouldTrigger {
+				st.triggerOnDone(fs)
+			}
 		}
 	}()
 
@@ -182,14 +200,19 @@ func executeExecutorFuture(fs *list.List, futObj *object.Object, workerThread *o
 		}
 	}
 
+	var shouldTrigger bool
 	st.mu.Lock()
 	st.runnerThread = nil
 	if st.status == esTaskStatusRunning {
 		st.result = result
 		st.status = esTaskStatusNormal
 		close(st.done)
+		shouldTrigger = true
 	}
 	st.mu.Unlock()
+	if shouldTrigger {
+		st.triggerOnDone(fs)
+	}
 }
 
 func awaitExecutorFuture(st *executorFutureState, currentThread *object.Object) (interrupted bool) {
@@ -307,6 +330,7 @@ func executorFutureCancel(params []interface{}) interface{} {
 			sfTask.pool.removeScheduledTask(sfTask)
 		}
 	}
+	st.triggerOnDone(nil)
 	return types.JavaBoolTrue
 }
 

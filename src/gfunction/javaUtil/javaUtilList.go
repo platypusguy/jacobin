@@ -437,6 +437,11 @@ func listExtractCollectionElements(coll *object.Object, fs *list.List) ([]interf
 		}
 		return out, nil
 	}
+	if field, ok := coll.FieldTable["bqState"]; ok {
+		if st, ok := field.Fvalue.(*blockingQueueState); ok && st != nil {
+			return st.snapshotElements(), nil
+		}
+	}
 	if field, ok := coll.FieldTable["value"]; ok {
 		switch values := field.Fvalue.(type) {
 		case []interface{}:
