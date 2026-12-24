@@ -16,8 +16,17 @@ import (
 
 func loadAllJavaNio() {
 	globals.InitGlobals("test")
+	Load_Nio_Buffer()
+	Load_Nio_ByteBuffer()
+	Load_Nio_ByteOrder()
+	Load_Nio_CharBuffer()
 	Load_Nio_Channels_ServerSocketChannel()
+	Load_Nio_Charset_CharacterCodingException()
 	Load_Nio_Charset_Charset()
+	Load_Nio_Charset_CharsetDecoder()
+	Load_Nio_Charset_CharsetEncoder()
+	Load_Nio_Charset_CoderResult()
+	Load_Nio_Charset_CodingErrorAction()
 	Load_Nio_File_Attribute_BasicFileAttributes()
 	Load_Nio_File_Attribute_FileTime()
 	Load_Nio_File_Files()
@@ -26,6 +35,7 @@ func loadAllJavaNio() {
 	Load_Nio_File_SimpleFileVisitor()
 	Load_Nio_File_Path()
 	Load_Nio_File_Paths()
+	Load_Traps_Java_Nio()
 }
 
 const classPrefix = "java/nio/"

@@ -149,8 +149,17 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaNet.Load_Net_URI()
 
 	// java/nio/*
+	javaNio.Load_Nio_Buffer()
+	javaNio.Load_Nio_ByteBuffer()
+	javaNio.Load_Nio_ByteOrder()
+	javaNio.Load_Nio_CharBuffer()
 	javaNio.Load_Nio_Channels_ServerSocketChannel()
+	javaNio.Load_Nio_Charset_CharacterCodingException()
 	javaNio.Load_Nio_Charset_Charset()
+	javaNio.Load_Nio_Charset_CharsetDecoder()
+	javaNio.Load_Nio_Charset_CharsetEncoder()
+	javaNio.Load_Nio_Charset_CoderResult()
+	javaNio.Load_Nio_Charset_CodingErrorAction()
 	javaNio.Load_Nio_File_Attribute_BasicFileAttributes()
 	javaNio.Load_Nio_File_Attribute_FileTime()
 	javaNio.Load_Nio_File_Files()
@@ -159,6 +168,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaNio.Load_Nio_File_SimpleFileVisitor()
 	javaNio.Load_Nio_File_Path()
 	javaNio.Load_Nio_File_Paths()
+	javaNio.Load_Traps_Java_Nio()
 
 	// java/security/*
 	javaSecurity.Load_ECFieldAndPoint()
