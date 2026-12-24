@@ -94,11 +94,11 @@ func TestCharsetDecoderAllCharsetsAndErrorActions(t *testing.T) {
 	utf16be := charsetForName([]any{object.StringObjectFromGoString("UTF-16BE")}).(*object.Object)
 	utf16le := charsetForName([]any{object.StringObjectFromGoString("UTF-16LE")}).(*object.Object)
 
-	// Invalid UTF-8 byte sequence: default REPORT throws CharacterCodingException on one-shot decode
+	// Invalid UTF-8 byte sequence: default REPORT throws MalformedInputException on one-shot decode
 	badBytes := []byte{'A', 0xFF, 'B'}
 	decReport := charsetNewDecoder([]any{utf8}).(*object.Object)
-	if errBlk, ok := charsetDecoderDecodeOneShot([]any{decReport, makeByteBufferFromGoBytes(badBytes)}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.CharacterCodingException {
-		t.Fatalf("expected CharacterCodingException for malformed UTF-8 under REPORT, got %#v", errBlk)
+	if errBlk, ok := charsetDecoderDecodeOneShot([]any{decReport, makeByteBufferFromGoBytes(badBytes)}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.MalformedInputException {
+		t.Fatalf("expected MalformedInputException for malformed UTF-8 under REPORT, got %#v", errBlk)
 	}
 
 	// IGNORE skips malformed byte
@@ -167,8 +167,8 @@ func TestCharsetDecoderAllCharsetsAndErrorActions(t *testing.T) {
 
 	// US-ASCII rejects high bit byte under REPORT
 	decAscii := charsetNewDecoder([]any{ascii}).(*object.Object)
-	if errBlk, ok := charsetDecoderDecodeOneShot([]any{decAscii, makeByteBufferFromGoBytes([]byte{0x80})}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.CharacterCodingException {
-		t.Fatalf("expected CharacterCodingException for non-ASCII byte")
+	if errBlk, ok := charsetDecoderDecodeOneShot([]any{decAscii, makeByteBufferFromGoBytes([]byte{0x80})}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.MalformedInputException {
+		t.Fatalf("expected MalformedInputException for non-ASCII byte, got %#v", errBlk)
 	}
 }
 
@@ -202,9 +202,9 @@ func TestCharsetEncoderAllCharsetsAndErrorActions(t *testing.T) {
 		t.Fatalf("ISO-8859-1 canEncode(CharSequence) mismatch")
 	}
 
-	// Unmappable character under REPORT -> CharacterCodingException
-	if errBlk, ok := charsetEncoderEncodeOneShot([]any{encAscii, makeCharBufferFromGoString("AéB")}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.CharacterCodingException {
-		t.Fatalf("expected CharacterCodingException for unmappable char in US-ASCII, got %#v", errBlk)
+	// Unmappable character under REPORT -> UnmappableCharacterException
+	if errBlk, ok := charsetEncoderEncodeOneShot([]any{encAscii, makeCharBufferFromGoString("AéB")}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.UnmappableCharacterException {
+		t.Fatalf("expected UnmappableCharacterException for unmappable char in US-ASCII, got %#v", errBlk)
 	}
 
 	// Unmappable under IGNORE
