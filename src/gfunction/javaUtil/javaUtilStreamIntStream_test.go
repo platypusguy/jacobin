@@ -118,47 +118,51 @@ func TestIntStream_Operations(t *testing.T) {
 	if geb, ok := intStreamOfArray([]any{object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
 		t.Errorf("expected NullPointerException for of(null), got %v", geb)
 	}
-  if geb, ok := intStreamCount([]any{object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
-    t.Errorf("expected NullPointerException for null receiver, got %v", geb)
-  }
+	if geb, ok := intStreamCount([]any{object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Errorf("expected NullPointerException for null receiver, got %v", geb)
+	}
 }
 
 func TestIntStreamMapToObjIsLazy(t *testing.T) {
-  globals.InitGlobals("test")
-  Load_Util_Stream_IntStream()
-  Load_Util_Stream_Stream()
+	globals.InitGlobals("test")
+	Load_Util_Stream_IntStream()
+	Load_Util_Stream_Stream()
 
-  generated := 0
-  source := makeIntStreamFromGenerator(-1, func() (int32, *ghelpers.GErrBlk) {
-    generated++
-    return int32(generated), nil
-  })
+	generated := 0
+	source := makeIntStreamFromGenerator(-1, func() (int32, *ghelpers.GErrBlk) {
+		generated++
+		return int32(generated), nil
+	})
 
-  mapperCalls := 0
-  mapperClass := "test/IntStreamMapToObjMapper"
-  ghelpers.MethodSignatures[mapperClass+".apply(I)Ljava/lang/Object;"] = ghelpers.GMeth{
-    ParamSlots: 1,
-    GFunction: func(params []interface{}) interface{} {
-      mapperCalls++
-      value, _ := ghelpers.GetInt64Val(params[1])
-      return object.MakePrimitiveObject("java/lang/Integer", types.Int, value)
-    },
-  }
-  mapper := object.MakeEmptyObjectWithClassName(&mapperClass)
+	mapperCalls := 0
+	mapperClass := "test/IntStreamMapToObjMapper"
+	methodSignature := mapperClass + ".apply(I)Ljava/lang/Object;"
+	t.Cleanup(func() {
+		delete(ghelpers.MethodSignatures, methodSignature)
+	})
+	ghelpers.MethodSignatures[methodSignature] = ghelpers.GMeth{
+		ParamSlots: 1,
+		GFunction: func(params []interface{}) interface{} {
+			mapperCalls++
+			value, _ := ghelpers.GetInt64Val(params[1])
+			return object.MakePrimitiveObject("java/lang/Integer", types.Int, value)
+		},
+	}
+	mapper := object.MakeEmptyObjectWithClassName(&mapperClass)
 
-  mapped := intStreamMapToObj([]any{source, mapper})
-  if _, ok := mapped.(*object.Object); !ok {
-    t.Fatalf("mapToObj expected a Stream, got %T", mapped)
-  }
-  if generated != 0 || mapperCalls != 0 {
-    t.Fatalf("mapToObj should defer source and mapper work; generated=%d mapperCalls=%d", generated, mapperCalls)
-  }
+	mapped := intStreamMapToObj([]any{source, mapper})
+	if _, ok := mapped.(*object.Object); !ok {
+		t.Fatalf("mapToObj expected a Stream, got %T", mapped)
+	}
+	if generated != 0 || mapperCalls != 0 {
+		t.Fatalf("mapToObj should defer source and mapper work; generated=%d mapperCalls=%d", generated, mapperCalls)
+	}
 
-  limited := streamLimit([]interface{}{mapped, int64(3)}).(*object.Object)
-  if count := streamCount([]any{limited}); count != int64(3) {
-    t.Fatalf("limited mapToObj count expected 3, got %v", count)
-  }
-  if generated != 3 || mapperCalls != 3 {
-    t.Fatalf("limit should consume exactly three mapped values; generated=%d mapperCalls=%d", generated, mapperCalls)
-  }
+	limited := streamLimit([]interface{}{mapped, int64(3)}).(*object.Object)
+	if count := streamCount([]any{limited}); count != int64(3) {
+		t.Fatalf("limited mapToObj count expected 3, got %v", count)
+	}
+	if generated != 3 || mapperCalls != 3 {
+		t.Fatalf("limit should consume exactly three mapped values; generated=%d mapperCalls=%d", generated, mapperCalls)
+	}
 }
