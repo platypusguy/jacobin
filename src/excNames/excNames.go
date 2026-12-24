@@ -230,6 +230,8 @@ const (
 	// Character set exceptions
 	ChangedCharSetException
 	CharacterCodingException
+	MalformedInputException
+	UnmappableCharacterException
 	CharConversionException
 	UnsupportedEncodingException
 	UTFDataFormatException
@@ -494,6 +496,8 @@ var JVMexceptionNamesJacobin = []string{
 	// charset exceptions (but note java.nio.charset.CoderMalfunctionError in the error section above)
 	"javax.swing.text.ChangedCharSetException",  // VERIFIED
 	"java.nio.charset.CharacterCodingException", // VERIFIED
+	"java.nio.charset.MalformedInputException",  // VERIFIED
+	"java.nio.charset.UnmappableCharacterException", // VERIFIED
 	"java.io.CharConversionException",           // VERIFIED
 	"java.io.UnsupportedEncodingException",      // VERIFIED
 	"java.io.UTFDataFormatException",            // VERIFIED
@@ -757,8 +761,10 @@ var JVMexceptionNames = []string{
 	// charset exceptions (but note java.nio.charset.CoderMalfunctionError in the error section above)
 	"javax.swing.text.ChangedCharSetException",  // VERIFIED
 	"java.nio.charset.CharacterCodingException", // VERIFIED
+	"java.nio.charset.MalformedInputException",  // VERIFIED
+	"java.nio.charset.UnmappableCharacterException", // VERIFIED
 	"java.io.CharConversionException",           // VERIFIED
-	"java.io.UnsupportedEncodingException",      // VERIFIED
+  "java.io.UnsupportedEncodingException",      // VERIFIED
 	"java.io.UTFDataFormatException",            // VERIFIED
 
 	// Java and JCA Security exceptions
@@ -768,14 +774,14 @@ var JVMexceptionNames = []string{
 	"java.security.InvalidAlgorithmParameterException",
 	"javax.crypto.ShortBufferException",
 	"javax.crypto.IllegalBlockSizeException",
-	"javax.crypto.BadPaddingException",
+  "javax.crypto.BadPaddingException",
 	"javax.crypto.NoSuchPaddingException",
 
-	// Zip exceptions
+  // Zip exceptions
 	"java.util.zip.ZipException",
 
 	// IO exceptions
-	"java.io.EOFException",
+  "java.io.EOFException",
 	"java.io.InterruptedIOException",
 
 	// Networking exceptions
@@ -783,7 +789,7 @@ var JVMexceptionNames = []string{
 	"java.net.BindException",
 	"java.net.ConnectException",
 	"java.net.NoRouteToHostException",
-	"java.net.SocketTimeoutException",
+  "java.net.SocketTimeoutException",
 	"java.net.UnknownHostException",
 
 	// KeyStore, Certificate, and SSL/TLS exceptions
@@ -796,6 +802,6 @@ var JVMexceptionNames = []string{
 	"java.security.cert.CertificateNotYetValidException",
 	"java.security.cert.CertificateParsingException",
 	"javax.net.ssl.SSLException",
-	"javax.net.ssl.SSLHandshakeException",
-	"javax.net.ssl.SSLPeerUnverifiedException",
+  "javax.net.ssl.SSLHandshakeException",
+  "javax.net.ssl.SSLPeerUnverifiedException",
 }

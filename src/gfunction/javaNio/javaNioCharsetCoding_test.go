@@ -53,13 +53,16 @@ func TestCodingErrorActionAndCoderResultAndExceptions(t *testing.T) {
 	if got := object.GoStringFromStringObject(coderResultToString([]any{mf}).(*object.Object)); got != "MALFORMED[2]" {
 		t.Fatalf("expected MALFORMED[2], got %q", got)
 	}
-	if errBlk, ok := coderResultThrowException([]any{mf}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.CharacterCodingException {
-		t.Fatalf("expected CharacterCodingException from MALFORMED.throwException(), got %#v", errBlk)
+	if errBlk, ok := coderResultThrowException([]any{mf}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.MalformedInputException {
+		t.Fatalf("expected MalformedInputException from MALFORMED.throwException(), got %#v", errBlk)
 	}
 
 	um := coderResultUnmappableForLength([]any{int64(1)}).(*object.Object)
 	if coderResultIsUnmappable([]any{um}) != types.JavaBoolTrue || coderResultLength([]any{um}).(int64) != 1 {
 		t.Fatalf("UNMAPPABLE[1] mismatch")
+	}
+	if errBlk, ok := coderResultThrowException([]any{um}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.UnmappableCharacterException {
+		t.Fatalf("expected UnmappableCharacterException from UNMAPPABLE.throwException(), got %#v", errBlk)
 	}
 	if errBlk, ok := coderResultMalformedForLength([]any{int64(0)}).(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalArgumentException {
 		t.Fatalf("expected IllegalArgumentException for length <= 0")

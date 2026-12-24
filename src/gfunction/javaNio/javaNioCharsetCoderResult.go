@@ -244,9 +244,9 @@ func coderResultThrowException(params []any) any {
 	case crTypeOverflow:
 		return ghelpers.GetGErrBlk(excNames.BufferOverflowException, "CoderResult.throwException: OVERFLOW")
 	case crTypeMalformed:
-		return ghelpers.GetGErrBlk(excNames.CharacterCodingException, fmt.Sprintf("Malformed input length = %d", l))
+		return ghelpers.GetGErrBlk(excNames.MalformedInputException, fmt.Sprintf("Malformed input length = %d", l))
 	case crTypeUnmappable:
-		return ghelpers.GetGErrBlk(excNames.CharacterCodingException, fmt.Sprintf("Unmappable character length = %d", l))
+		return ghelpers.GetGErrBlk(excNames.UnmappableCharacterException, fmt.Sprintf("Unmappable character length = %d", l))
 	default:
 		return ghelpers.GetGErrBlk(excNames.CharacterCodingException, "CoderResult.throwException: coding error")
 	}
