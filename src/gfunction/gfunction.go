@@ -328,6 +328,7 @@ func MTableLoadGFunctions(MTable *classloader.MT) {
 	javaUtil.Load_Util_Objects()
 	javaUtil.Load_Util_Optional()
 	javaUtil.Load_Util_Random()
+	javaUtil.Load_Util_Random_RandomGeneratorFactory()
 	javaUtil.Load_Util_Regex_MatchResult()
 	javaUtil.Load_Util_Regex_Matcher()
 	javaUtil.Load_Util_Regex_Pattern()
