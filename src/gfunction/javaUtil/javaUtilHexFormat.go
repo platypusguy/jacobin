@@ -458,9 +458,9 @@ func hfHashCode(params []interface{}) interface{} {
 	suffix := hfGetFieldString(obj, "suffix")
 
 	var result int32 = 1
-	result = 31*result + hfJavaStringHash(delim)
 	result = 31*result + hfJavaStringHash(prefix)
 	result = 31*result + hfJavaStringHash(suffix)
+	result = 31*result + hfJavaStringHash(delim)
 
 	var boolHash int32 = 1237
 	if hfIsUpperCaseBool(obj) {
