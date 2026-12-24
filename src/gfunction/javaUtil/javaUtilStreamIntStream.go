@@ -605,25 +605,23 @@ func intStreamMapToObj(params []any) any {
 	if !ok || mapper == nil || object.IsNull(mapper) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "IntStream.mapToObj: mapper is null")
 	}
-	vals, errBlk := intStreamDrain(src)
-	if errBlk != nil {
-		return errBlk
-	}
-	out := make([]any, len(vals))
-	for i, v := range vals {
+	return makeLazyStreamObject(func() (any, bool, *ghelpers.GErrBlk) {
+		v, ok, errBlk := src.next()
+		if errBlk != nil || !ok {
+			return nil, false, errBlk
+		}
 		res, invoked := invokeFunctionalInterface(fs, mapper, "apply", "(I)Ljava/lang/Object;", int64(v))
 		if !invoked {
-			return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "IntStream.mapToObj: IntFunction.apply not found")
+			return nil, false, ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "IntStream.mapToObj: IntFunction.apply not found")
 		}
 		if eb, isErr := res.(*ghelpers.GErrBlk); isErr {
-			return eb
+			return nil, false, eb
 		}
 		if res == nil {
 			res = object.Null
 		}
-		out[i] = res
-	}
-	return makeStreamObject(out, src.parallel)
+		return res, true, nil
+	}, src.parallel)
 }
 
 func intStreamPeek(params []any) any {
