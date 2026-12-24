@@ -360,6 +360,7 @@ func streamUnordered(params []interface{}) interface{} {
 	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
+	}
 	return streamObj
 }
 
@@ -367,6 +368,7 @@ func streamClose(params []interface{}) interface{} {
 	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
+	}
 	streamObj.ThMutex.Lock()
 	streamObj.FieldTable[fieldStreamClosed] = object.Field{Ftype: types.Int, Fvalue: types.JavaBoolTrue}
 	streamObj.ThMutex.Unlock()
