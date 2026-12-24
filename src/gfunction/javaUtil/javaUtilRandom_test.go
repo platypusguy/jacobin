@@ -308,3 +308,147 @@ func TestRandom_Next(t *testing.T) {
 		t.Errorf("expected IllegalStateException for uninitialized Random, got %v", res)
 	}
 }
+
+func TestRandom_Streams_Ints_Longs_Doubles(t *testing.T) {
+	globals.InitGlobals("test")
+	Load_Util_Random()
+	Load_Util_Stream_IntStream()
+	Load_Util_Stream_LongStream()
+	Load_Util_Stream_DoubleStream()
+	Load_Util_Stream_Stream()
+
+	r := newRandomObj()
+	_ = randomInitLong([]any{r, int64(13579)})
+
+	// ints() unlimited + limit + toArray
+	isUnlim := ghelpers.MethodSignatures["java/util/Random.ints()Ljava/util/stream/IntStream;"].GFunction([]any{r}).(*object.Object)
+	isLim := intStreamLimit([]any{isUnlim, int64(10)}).(*object.Object)
+	iArr := intStreamToArray([]any{isLim}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	if len(iArr) != 10 {
+		t.Fatalf("ints().limit(10) expected 10 elements, got %d", len(iArr))
+	}
+
+	// ints(J) finite
+	isSize := ghelpers.MethodSignatures["java/util/Random.ints(J)Ljava/util/stream/IntStream;"].GFunction([]any{r, int64(7)}).(*object.Object)
+	if cnt := intStreamCount([]any{isSize}).(int64); cnt != 7 {
+		t.Fatalf("ints(7).count() expected 7, got %d", cnt)
+	}
+
+	// ints(II) unlimited range + limit
+	isRng := ghelpers.MethodSignatures["java/util/Random.ints(II)Ljava/util/stream/IntStream;"].GFunction([]any{r, int64(-5), int64(5)}).(*object.Object)
+	isRngArr := intStreamToArray([]any{intStreamLimit([]any{isRng, int64(25)})}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	if len(isRngArr) != 25 {
+		t.Fatalf("ints(-5,5).limit(25) length expected 25, got %d", len(isRngArr))
+	}
+	for _, v := range isRngArr {
+		if v < -5 || v >= 5 {
+			t.Fatalf("ints(-5,5) out of range: %d", v)
+		}
+	}
+
+	// ints(JII) finite range
+	isSizeRng := ghelpers.MethodSignatures["java/util/Random.ints(JII)Ljava/util/stream/IntStream;"].GFunction([]any{r, int64(15), int64(10), int64(20)}).(*object.Object)
+	isSizeRngArr := intStreamToArray([]any{isSizeRng}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	if len(isSizeRngArr) != 15 {
+		t.Fatalf("ints(15,10,20) length expected 15, got %d", len(isSizeRngArr))
+	}
+	for _, v := range isSizeRngArr {
+		if v < 10 || v >= 20 {
+			t.Fatalf("ints(15,10,20) out of range: %d", v)
+		}
+	}
+
+	// longs() unlimited + limit
+	lsUnlim := ghelpers.MethodSignatures["java/util/Random.longs()Ljava/util/stream/LongStream;"].GFunction([]any{r}).(*object.Object)
+	lArr := longStreamToArray([]any{longStreamLimit([]any{lsUnlim, int64(8)})}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	if len(lArr) != 8 {
+		t.Fatalf("longs().limit(8) length expected 8, got %d", len(lArr))
+	}
+
+	// longs(J) finite
+	lsSize := ghelpers.MethodSignatures["java/util/Random.longs(J)Ljava/util/stream/LongStream;"].GFunction([]any{r, int64(6)}).(*object.Object)
+	if cnt := longStreamCount([]any{lsSize}).(int64); cnt != 6 {
+		t.Fatalf("longs(6).count() expected 6, got %d", cnt)
+	}
+
+	// longs(JJ) unlimited range + limit
+	lsRng := ghelpers.MethodSignatures["java/util/Random.longs(JJ)Ljava/util/stream/LongStream;"].GFunction([]any{r, int64(100), int64(200)}).(*object.Object)
+	lsRngArr := longStreamToArray([]any{longStreamLimit([]any{lsRng, int64(20)})}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	for _, v := range lsRngArr {
+		if v < 100 || v >= 200 {
+			t.Fatalf("longs(100,200) out of range: %d", v)
+		}
+	}
+
+	// longs(JJJ) finite range
+	lsSizeRng := ghelpers.MethodSignatures["java/util/Random.longs(JJJ)Ljava/util/stream/LongStream;"].GFunction([]any{r, int64(12), int64(-50), int64(50)}).(*object.Object)
+	lsSizeRngArr := longStreamToArray([]any{lsSizeRng}).(*object.Object).FieldTable["value"].Fvalue.([]int64)
+	if len(lsSizeRngArr) != 12 {
+		t.Fatalf("longs(12,-50,50) length expected 12, got %d", len(lsSizeRngArr))
+	}
+	for _, v := range lsSizeRngArr {
+		if v < -50 || v >= 50 {
+			t.Fatalf("longs(12,-50,50) out of range: %d", v)
+		}
+	}
+
+	// doubles() unlimited + limit
+	dsUnlim := ghelpers.MethodSignatures["java/util/Random.doubles()Ljava/util/stream/DoubleStream;"].GFunction([]any{r}).(*object.Object)
+	dArr := doubleStreamToArray([]any{doubleStreamLimit([]any{dsUnlim, int64(9)})}).(*object.Object).FieldTable["value"].Fvalue.([]float64)
+	if len(dArr) != 9 {
+		t.Fatalf("doubles().limit(9) length expected 9, got %d", len(dArr))
+	}
+	for _, v := range dArr {
+		if !(v >= 0.0 && v < 1.0) {
+			t.Fatalf("doubles() out of [0,1): %v", v)
+		}
+	}
+
+	// doubles(J) finite
+	dsSize := ghelpers.MethodSignatures["java/util/Random.doubles(J)Ljava/util/stream/DoubleStream;"].GFunction([]any{r, int64(5)}).(*object.Object)
+	if cnt := doubleStreamCount([]any{dsSize}).(int64); cnt != 5 {
+		t.Fatalf("doubles(5).count() expected 5, got %d", cnt)
+	}
+
+	// doubles(DD) unlimited range + limit
+	dsRng := ghelpers.MethodSignatures["java/util/Random.doubles(DD)Ljava/util/stream/DoubleStream;"].GFunction([]any{r, -2.5, 3.5}).(*object.Object)
+	dsRngArr := doubleStreamToArray([]any{doubleStreamLimit([]any{dsRng, int64(20)})}).(*object.Object).FieldTable["value"].Fvalue.([]float64)
+	for _, v := range dsRngArr {
+		if !(v >= -2.5 && v < 3.5) {
+			t.Fatalf("doubles(-2.5,3.5) out of range: %v", v)
+		}
+	}
+
+	// doubles(JDD) finite range
+	dsSizeRng := ghelpers.MethodSignatures["java/util/Random.doubles(JDD)Ljava/util/stream/DoubleStream;"].GFunction([]any{r, int64(11), 1.0, 2.0}).(*object.Object)
+	dsSizeRngArr := doubleStreamToArray([]any{dsSizeRng}).(*object.Object).FieldTable["value"].Fvalue.([]float64)
+	if len(dsSizeRngArr) != 11 {
+		t.Fatalf("doubles(11,1.0,2.0) length expected 11, got %d", len(dsSizeRngArr))
+	}
+	for _, v := range dsSizeRngArr {
+		if !(v >= 1.0 && v < 2.0) {
+			t.Fatalf("doubles(11,1.0,2.0) out of range: %v", v)
+		}
+	}
+
+	// Validation errors
+	for _, bad := range []any{
+		rgIntsSize([]any{r, int64(-1)}),
+		rgIntsRange([]any{r, int64(5), int64(5)}),
+		rgIntsSizeRange([]any{r, int64(-1), int64(0), int64(10)}),
+		rgIntsSizeRange([]any{r, int64(5), int64(10), int64(5)}),
+		rgLongsSize([]any{r, int64(-1)}),
+		rgLongsRange([]any{r, int64(5), int64(5)}),
+		rgLongsSizeRange([]any{r, int64(-1), int64(0), int64(10)}),
+		rgLongsSizeRange([]any{r, int64(5), int64(10), int64(5)}),
+		rgDoublesSize([]any{r, int64(-1)}),
+		rgDoublesRange([]any{r, 5.0, 5.0}),
+		rgDoublesRange([]any{r, math.NaN(), 5.0}),
+		rgDoublesSizeRange([]any{r, int64(-1), 0.0, 1.0}),
+		rgDoublesSizeRange([]any{r, int64(5), 2.0, 1.0}),
+	} {
+		if geb, ok := bad.(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalArgumentException {
+			t.Errorf("expected IllegalArgumentException, got %v", bad)
+		}
+	}
+}

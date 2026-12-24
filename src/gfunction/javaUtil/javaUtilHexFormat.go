@@ -1,21 +1,21 @@
 /*
  * Jacobin VM - A Java virtual machine
- * Copyright (c) 2024 by the Jacobin authors. Consult jacobin.org.
+ * Copyright (c) 2024-2026 by the Jacobin authors. Consult jacobin.org.
  * Licensed under Mozilla Public License 2.0 (MPL 2.0) All rights reserved.
  */
 
 package javaUtil
 
 import (
+	"container/list"
 	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/object"
 	"jacobin/src/statics"
 	"jacobin/src/types"
+	"strings"
 )
-
-// Implementation of some of the functions in in Java/lang/Class.
 
 func Load_Util_HexFormat() {
 
@@ -37,6 +37,20 @@ func Load_Util_HexFormat() {
 			GFunction:  hfEquals,
 		}
 
+	ghelpers.MethodSignatures["java/util/HexFormat.formatHex(Ljava/lang/Appendable;[B)Ljava/lang/Appendable;"] =
+		ghelpers.GMeth{
+			ParamSlots:   2,
+			NeedsContext: true,
+			GFunction:    hfFormatHexAppendable,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.formatHex(Ljava/lang/Appendable;[BII)Ljava/lang/Appendable;"] =
+		ghelpers.GMeth{
+			ParamSlots:   4,
+			NeedsContext: true,
+			GFunction:    hfFormatHexAppendable,
+		}
+
 	ghelpers.MethodSignatures["java/util/HexFormat.formatHex([B)Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
@@ -49,40 +63,52 @@ func Load_Util_HexFormat() {
 			GFunction:  hfFormatHexFromBytes,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
 	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigit(I)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
 			GFunction:  hfFromHexDigit,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;II)V"] =
-		ghelpers.GMeth{
-			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;)V"] =
+	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfFromHexDigits,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;II)V"] =
+	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;II)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfFromHexDigitsRange,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;)J"] =
+		ghelpers.GMeth{
+			ParamSlots: 1,
+			GFunction:  hfFromHexDigitsToLong,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;II)J"] =
+		ghelpers.GMeth{
+			ParamSlots: 3,
+			GFunction:  hfFromHexDigitsToLongRange,
 		}
 
 	ghelpers.MethodSignatures["java/util/HexFormat.hashCode()I"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  hfHashCode,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.isHexDigit(I)Z"] =
+		ghelpers.GMeth{
+			ParamSlots: 1,
+			GFunction:  hfIsHexDigit,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.isUpperCase()Z"] =
+		ghelpers.GMeth{
+			ParamSlots: 0,
+			GFunction:  hfIsUpperCase,
 		}
 
 	ghelpers.MethodSignatures["java/util/HexFormat.of()Ljava/util/HexFormat;"] =
@@ -97,12 +123,6 @@ func Load_Util_HexFormat() {
 			GFunction:  hfOfDelimiter,
 		}
 
-	ghelpers.MethodSignatures["java/util/HexFormat.parseHex([CII)[B"] =
-		ghelpers.GMeth{
-			ParamSlots: 3,
-			GFunction:  hfParseHexChars,
-		}
-
 	ghelpers.MethodSignatures["java/util/HexFormat.parseHex(Ljava/lang/CharSequence;)[B"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
@@ -113,6 +133,12 @@ func Load_Util_HexFormat() {
 		ghelpers.GMeth{
 			ParamSlots: 3,
 			GFunction:  hfParseHexCharSequenceRange,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.parseHex([CII)[B"] =
+		ghelpers.GMeth{
+			ParamSlots: 3,
+			GFunction:  hfParseHexChars,
 		}
 
 	ghelpers.MethodSignatures["java/util/HexFormat.prefix()Ljava/lang/String;"] =
@@ -155,6 +181,13 @@ func Load_Util_HexFormat() {
 		ghelpers.GMeth{
 			ParamSlots: 2,
 			GFunction:  hfLongToHexDigits,
+		}
+
+	ghelpers.MethodSignatures["java/util/HexFormat.toHexDigits(Ljava/lang/Appendable;B)Ljava/lang/Appendable;"] =
+		ghelpers.GMeth{
+			ParamSlots:   2,
+			NeedsContext: true,
+			GFunction:    hfToHexDigitsAppendable,
 		}
 
 	ghelpers.MethodSignatures["java/util/HexFormat.toHexDigits(S)Ljava/lang/String;"] =
@@ -210,29 +243,21 @@ func Load_Util_HexFormat() {
 			ParamSlots: 0,
 			GFunction:  hfWithUpperCase,
 		}
-
-	ghelpers.MethodSignatures["java/util/HexFormat.isUpperCase()Z"] =
-		ghelpers.GMeth{
-			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	ghelpers.MethodSignatures["java/util/HexFormat.formatHex(Ljava/lang/StringBuilder;[B)Ljava/lang/StringBuilder;"] =
-		ghelpers.GMeth{
-			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
-	ghelpers.MethodSignatures["java/util/HexFormat.formatHex(Ljava/lang/StringBuilder;[BII)Ljava/lang/StringBuilder;"] =
-		ghelpers.GMeth{
-			ParamSlots: 4,
-			GFunction:  ghelpers.TrapFunction,
-		}
-
 }
 
+var (
+	hfUppercaseDigits = []types.JavaByte{
+		'0', '1', '2', '3', '4', '5', '6', '7',
+		'8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+	}
+	hfLowercaseDigits = []types.JavaByte{
+		'0', '1', '2', '3', '4', '5', '6', '7',
+		'8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+	}
+)
+
 // <clinit> for class HexFormat
-func hexFormatClinit(params []interface{}) interface{} {
+func hexFormatClinit([]interface{}) interface{} {
 	DIGITS := []types.JavaByte{
 		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
@@ -251,419 +276,804 @@ func hexFormatClinit(params []interface{}) interface{} {
 		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 	}
-	sDigits := statics.Static{Type: types.JavaByteArray, Value: DIGITS}
-	statics.AddStatic("java/util/HexFormat.DIGITS", sDigits)
+	statics.AddStatic("java/util/HexFormat.DIGITS", statics.Static{Type: types.JavaByteArray, Value: DIGITS})
+	statics.AddStatic("java/util/HexFormat.UPPERCASE_DIGITS", statics.Static{Type: types.JavaByteArray, Value: hfUppercaseDigits})
+	statics.AddStatic("java/util/HexFormat.LOWERCASE_DIGITS", statics.Static{Type: types.JavaByteArray, Value: hfLowercaseDigits})
 
-	UPPERCASE_DIGITS := []types.JavaByte{
-		'0', '1', '2', '3', '4', '5', '6', '7',
-		'8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-	}
-	sUppercaseDigits := statics.Static{Type: types.JavaByteArray, Value: UPPERCASE_DIGITS}
-	statics.AddStatic("java/util/HexFormat.UPPERCASE_DIGITS", sUppercaseDigits)
-
-	LOWERCASE_DIGITS := []types.JavaByte{
-		'0', '1', '2', '3', '4', '5', '6', '7',
-		'8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-	}
-	sLowercaseDigits := statics.Static{Type: types.JavaByteArray, Value: LOWERCASE_DIGITS}
-	statics.AddStatic("java/util/HexFormat.LOWERCASE_DIGITS", sLowercaseDigits)
-
-	obj := mkHexFormatObject([]types.JavaByte{}, []types.JavaByte{}, []types.JavaByte{}, LOWERCASE_DIGITS)
-	sHexFormat := statics.Static{Type: "Ljava/util/HexFormat;", Value: obj}
-	statics.AddStatic("java/util/HexFormat.HEX_FORMAT", sHexFormat)
-
-	sEmptyBytes := statics.Static{Type: types.JavaByteArray, Value: []types.JavaByte{}}
-	statics.AddStatic("java/util/HexFormat.EMPTY_BYTES", sEmptyBytes)
-
-	sJavaLangAccess := statics.Static{Type: types.Int, Value: 42}
-	statics.AddStatic("java/util/HexFormat.jla", sJavaLangAccess)
+	obj := mkHexFormatObject([]types.JavaByte{}, []types.JavaByte{}, []types.JavaByte{}, hfLowercaseDigits)
+	statics.AddStatic("java/util/HexFormat.HEX_FORMAT", statics.Static{Type: "Ljava/util/HexFormat;", Value: obj})
+	statics.AddStatic("java/util/HexFormat.EMPTY_BYTES", statics.Static{Type: types.JavaByteArray, Value: []types.JavaByte{}})
+	statics.AddStatic("java/util/HexFormat.jla", statics.Static{Type: types.Int, Value: 42})
 
 	return nil
 }
 
 // Make a new HexFormat object and return the object struct to caller.
 func mkHexFormatObject(delimiter, prefix, suffix, digits []types.JavaByte) *object.Object {
-	var fld object.Field
 	className := "java/util/HexFormat"
 	obj := object.MakeEmptyObjectWithClassName(&className)
 
-	fld = object.Field{Ftype: types.JavaByteArray, Fvalue: delimiter}
-	obj.FieldTable["delimiter"] = fld
-
-	fld = object.Field{Ftype: types.JavaByteArray, Fvalue: prefix}
-	obj.FieldTable["prefix"] = fld
-
-	fld = object.Field{Ftype: types.JavaByteArray, Fvalue: suffix}
-	obj.FieldTable["suffix"] = fld
-
-	fld = object.Field{Ftype: types.JavaByteArray, Fvalue: digits}
-	obj.FieldTable["digits"] = fld
+	obj.FieldTable["delimiter"] = object.Field{Ftype: types.JavaByteArray, Fvalue: delimiter}
+	obj.FieldTable["prefix"] = object.Field{Ftype: types.JavaByteArray, Fvalue: prefix}
+	obj.FieldTable["suffix"] = object.Field{Ftype: types.JavaByteArray, Fvalue: suffix}
+	obj.FieldTable["digits"] = object.Field{Ftype: types.JavaByteArray, Fvalue: digits}
 
 	return obj
 }
 
+func hfEnsureTemplate() *object.Object {
+	if v := statics.GetStaticValue("java/util/HexFormat", "HEX_FORMAT"); v != nil {
+		if obj, ok := v.(*object.Object); ok && obj != nil && !object.IsNull(obj) {
+			return obj
+		}
+	}
+	hexFormatClinit(nil)
+	return statics.GetStaticValue("java/util/HexFormat", "HEX_FORMAT").(*object.Object)
+}
+
+func hfGetReceiver(params []interface{}, methodName string) (*object.Object, *ghelpers.GErrBlk) {
+	if len(params) < 1 || params[0] == nil {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, methodName+": HexFormat receiver is null")
+	}
+	obj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(obj) {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, methodName+": HexFormat receiver is null")
+	}
+	return obj, nil
+}
+
+func hfGetDigits(obj *object.Object) []types.JavaByte {
+	fld, ok := obj.FieldTable["digits"]
+	if !ok || fld.Fvalue == nil {
+		return hfLowercaseDigits
+	}
+	switch v := fld.Fvalue.(type) {
+	case []types.JavaByte:
+		if len(v) >= 16 {
+			return v
+		}
+	case []byte:
+		if len(v) >= 16 {
+			return object.JavaByteArrayFromGoByteArray(v)
+		}
+	}
+	return hfLowercaseDigits
+}
+
+func hfIsUpperCaseBool(obj *object.Object) bool {
+	digits := hfGetDigits(obj)
+	return digits[15] == 'F'
+}
+
+func hfExtractStringBytes(param interface{}, paramName string) ([]types.JavaByte, *ghelpers.GErrBlk) {
+	if param == nil {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, paramName)
+	}
+	strObj, ok := param.(*object.Object)
+	if !ok || object.IsNull(strObj) {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, paramName)
+	}
+	fld, ok := strObj.FieldTable["value"]
+	if !ok || fld.Fvalue == nil {
+		return []types.JavaByte{}, nil
+	}
+	switch v := fld.Fvalue.(type) {
+	case []types.JavaByte:
+		return v, nil
+	case []byte:
+		return object.JavaByteArrayFromGoByteArray(v), nil
+	default:
+		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("%s: expected String, got value type %T", paramName, fld.Fvalue))
+	}
+}
+
+func hfExtractByteArray(param interface{}, methodName string) ([]byte, *ghelpers.GErrBlk) {
+	if param == nil {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, methodName+": bytes is null")
+	}
+	arrObj, ok := param.(*object.Object)
+	if !ok || object.IsNull(arrObj) {
+		return nil, ghelpers.GetGErrBlk(excNames.NullPointerException, methodName+": bytes is null")
+	}
+	fld, ok := arrObj.FieldTable["value"]
+	if !ok {
+		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, methodName+": byte array missing value field")
+	}
+	switch v := fld.Fvalue.(type) {
+	case []types.JavaByte:
+		return object.GoByteArrayFromJavaByteArray(v), nil
+	case []byte:
+		return v, nil
+	default:
+		return nil, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("%s: Expected []types.JavaByte, observed %s", methodName, fld.Ftype))
+	}
+}
+
+func hfJavaStringHash(s string) int32 {
+	var h int32
+	for _, r := range s {
+		h = 31*h + int32(r)
+	}
+	return h
+}
+
 func hfToString(params []interface{}) interface{} {
-	var delimiter, prefix, suffix, digits []types.JavaByte
-
-	obj := params[0].(*object.Object)
-	switch obj.FieldTable["delimiter"].Fvalue.(type) {
-	case []types.JavaByte:
-		delimiter = obj.FieldTable["delimiter"].Fvalue.([]types.JavaByte)
-	case []byte:
-		delimiter =
-			object.JavaByteArrayFromGoByteArray(obj.FieldTable["delimiter"].Fvalue.([]byte))
+	obj, errBlk := hfGetReceiver(params, "hfToString")
+	if errBlk != nil {
+		return errBlk
 	}
-
-	switch obj.FieldTable["prefix"].Fvalue.(type) {
-	case []types.JavaByte:
-
-		prefix = obj.FieldTable["prefix"].Fvalue.([]types.JavaByte)
-	case []byte:
-		prefix = object.JavaByteArrayFromGoByteArray(obj.FieldTable["prefix"].Fvalue.([]byte))
-	}
-
-	switch obj.FieldTable["suffix"].Fvalue.(type) {
-	case []types.JavaByte:
-		suffix = obj.FieldTable["suffix"].Fvalue.([]types.JavaByte)
-	case []byte:
-		suffix =
-			object.JavaByteArrayFromGoByteArray(obj.FieldTable["suffix"].Fvalue.([]byte))
-	}
-
-	switch obj.FieldTable["digits"].Fvalue.(type) {
-	case []types.JavaByte:
-		digits =
-			obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-	case []byte:
-		digits =
-			object.JavaByteArrayFromGoByteArray(obj.FieldTable["digits"].Fvalue.([]byte))
-	}
-
-	uppercase := (digits[15] == 'F')
 	str := fmt.Sprintf("uppercase: %v, delimiter: \"%s\", prefix: \"%s\", suffix: \"%s\"",
-		uppercase, object.GoStringFromJavaByteArray(delimiter),
-		object.GoStringFromJavaByteArray(prefix),
-		object.GoStringFromJavaByteArray(suffix))
+		hfIsUpperCaseBool(obj),
+		hfGetFieldString(obj, "delimiter"),
+		hfGetFieldString(obj, "prefix"),
+		hfGetFieldString(obj, "suffix"))
 	return object.StringObjectFromGoString(str)
 }
 
 func hfDelimiter(params []interface{}) interface{} {
-	obj := params[0].(*object.Object)
-	return object.StringObjectFromJavaByteArray(obj.FieldTable["delimiter"].Fvalue.([]types.JavaByte))
+	obj, errBlk := hfGetReceiver(params, "hfDelimiter")
+	if errBlk != nil {
+		return errBlk
+	}
+	return object.StringObjectFromGoString(hfGetFieldString(obj, "delimiter"))
 }
 
 func hfPrefix(params []interface{}) interface{} {
-	obj := params[0].(*object.Object)
-	return object.StringObjectFromJavaByteArray(obj.FieldTable["prefix"].Fvalue.([]types.JavaByte))
+	obj, errBlk := hfGetReceiver(params, "hfPrefix")
+	if errBlk != nil {
+		return errBlk
+	}
+	return object.StringObjectFromGoString(hfGetFieldString(obj, "prefix"))
 }
 
 func hfSuffix(params []interface{}) interface{} {
-	obj := params[0].(*object.Object)
-	return object.StringObjectFromJavaByteArray(obj.FieldTable["suffix"].Fvalue.([]types.JavaByte))
+	obj, errBlk := hfGetReceiver(params, "hfSuffix")
+	if errBlk != nil {
+		return errBlk
+	}
+	return object.StringObjectFromGoString(hfGetFieldString(obj, "suffix"))
+}
+
+// "java/util/HexFormat.isUpperCase()Z"
+func hfIsUpperCase(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfIsUpperCase")
+	if errBlk != nil {
+		return errBlk
+	}
+	if hfIsUpperCaseBool(obj) {
+		return types.JavaBoolTrue
+	}
+	return types.JavaBoolFalse
+}
+
+// "java/util/HexFormat.hashCode()I"
+// Matches OpenJDK: 31 * Objects.hash(delimiter, prefix, suffix) + Boolean.hashCode(isUpperCase)
+func hfHashCode(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfHashCode")
+	if errBlk != nil {
+		return errBlk
+	}
+	delim := hfGetFieldString(obj, "delimiter")
+	prefix := hfGetFieldString(obj, "prefix")
+	suffix := hfGetFieldString(obj, "suffix")
+
+	var result int32 = 1
+	result = 31*result + hfJavaStringHash(delim)
+	result = 31*result + hfJavaStringHash(prefix)
+	result = 31*result + hfJavaStringHash(suffix)
+
+	var boolHash int32 = 1237
+	if hfIsUpperCaseBool(obj) {
+		boolHash = 1231
+	}
+	result = 31*result + boolHash
+	return int64(result)
+}
+
+// "java/util/HexFormat.isHexDigit(I)Z"
+func hfIsHexDigit(params []interface{}) interface{} {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfIsHexDigit: missing character parameter")
+	}
+	arg, ok := params[0].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfIsHexDigit: expected int, got %T", params[0]))
+	}
+	ch := int32(arg)
+	if (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f') {
+		return types.JavaBoolTrue
+	}
+	return types.JavaBoolFalse
 }
 
 func hfByteToHexDigits(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfByteToHexDigits")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfByteToHexDigits: missing value")
+	}
+	input, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfByteToHexDigits: expected int64, got %T", params[1]))
+	}
 	var str string
-	obj := params[0].(*object.Object)
-	primitive := params[1]
-	input := primitive.(int64) % 256
-	switch primitive.(type) {
-	case int64:
-		digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-		if digits[15] == 'F' { // uppercase
-			str = fmt.Sprintf("%02X", uint64(input))
-		} else { // lowercase
-			str = fmt.Sprintf("%02x", uint64(input))
-		}
-	default:
-		return ghelpers.TrapFunction(params)
+	if hfIsUpperCaseBool(obj) {
+		str = fmt.Sprintf("%02X", uint8(input))
+	} else {
+		str = fmt.Sprintf("%02x", uint8(input))
 	}
 	return object.StringObjectFromGoString(str)
 }
 
 func hfCharToHexDigits(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfCharToHexDigits")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfCharToHexDigits: missing value")
+	}
+	input, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfCharToHexDigits: expected int64, got %T", params[1]))
+	}
 	var str string
-	obj := params[0].(*object.Object)
-	primitive := params[1]
-	input := primitive.(int64) % 256
-	switch primitive.(type) {
-	case int64:
-		digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-		if digits[15] == 'F' { // uppercase
-			str = fmt.Sprintf("%04X", uint64(input))
-		} else { // lowercase
-			str = fmt.Sprintf("%04x", uint64(input))
-		}
-	default:
-		return ghelpers.TrapFunction(params)
+	if hfIsUpperCaseBool(obj) {
+		str = fmt.Sprintf("%04X", uint16(input))
+	} else {
+		str = fmt.Sprintf("%04x", uint16(input))
 	}
 	return object.StringObjectFromGoString(str)
 }
 
 func hfIntToHexDigits(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfIntToHexDigits")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfIntToHexDigits: missing value")
+	}
+	input, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfIntToHexDigits: expected int64, got %T", params[1]))
+	}
 	var str string
-	obj := params[0].(*object.Object)
-	primitive := params[1]
-	input := primitive.(int64)
-	switch primitive.(type) {
-	case int64:
-		digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-		if digits[15] == 'F' { // uppercase
-			str = fmt.Sprintf("%08X", uint32(input))
-		} else { // lowercase
-			str = fmt.Sprintf("%08x", uint32(input))
-		}
-	default:
-		return ghelpers.TrapFunction(params)
+	if hfIsUpperCaseBool(obj) {
+		str = fmt.Sprintf("%08X", uint32(input))
+	} else {
+		str = fmt.Sprintf("%08x", uint32(input))
 	}
 	return object.StringObjectFromGoString(str)
 }
 
 func hfLongToHexDigits(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfLongToHexDigits")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfLongToHexDigits: missing value")
+	}
+	input, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfLongToHexDigits: expected int64, got %T", params[1]))
+	}
 	var str string
-	obj := params[0].(*object.Object)
-	primitive := params[1]
-	input := primitive.(int64)
-	switch primitive.(type) {
-	case int64:
-		digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-		if digits[15] == 'F' { // uppercase
-			str = fmt.Sprintf("%016X", uint64(input))
-		} else { // lowercase
-			str = fmt.Sprintf("%016x", uint64(input))
+	if hfIsUpperCaseBool(obj) {
+		str = fmt.Sprintf("%016X", uint64(input))
+	} else {
+		str = fmt.Sprintf("%016x", uint64(input))
+	}
+	if len(params) > 2 {
+		digits64, ok := params[2].(int64)
+		if !ok {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfLongToHexDigits: digits must be int, got %T", params[2]))
 		}
-		if len(params) > 2 {
-			outlen := int(params[2].(int64))
-			str = str[len(str)-outlen:]
+		outlen := int(int32(digits64))
+		if outlen < 0 || outlen > 16 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("number of digits: %d", outlen))
 		}
-	default:
-		return ghelpers.TrapFunction(params)
+		str = str[len(str)-outlen:]
 	}
 	return object.StringObjectFromGoString(str)
 }
 
 func hfShortToHexDigits(params []interface{}) interface{} {
+	obj, errBlk := hfGetReceiver(params, "hfShortToHexDigits")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfShortToHexDigits: missing value")
+	}
+	input, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfShortToHexDigits: expected int64, got %T", params[1]))
+	}
 	var str string
-	obj := params[0].(*object.Object)
-	primitive := params[1]
-	input := primitive.(int64)
-	switch primitive.(type) {
-	case int64:
-		digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-		if digits[15] == 'F' { // uppercase
-			str = fmt.Sprintf("%04X", uint64(input))
-		} else { // lowercase
-			str = fmt.Sprintf("%04x", uint64(input))
-		}
-	default:
-		return ghelpers.TrapFunction(params)
+	if hfIsUpperCaseBool(obj) {
+		str = fmt.Sprintf("%04X", uint16(input))
+	} else {
+		str = fmt.Sprintf("%04x", uint16(input))
 	}
 	return object.StringObjectFromGoString(str)
+}
+
+func hfFormatBytesToString(this *object.Object, byteArray []byte, fromIndex, toIndex int) string {
+	if fromIndex == toIndex {
+		return ""
+	}
+	upper := hfIsUpperCaseBool(this)
+	delimiter := hfGetFieldString(this, "delimiter")
+	prefix := hfGetFieldString(this, "prefix")
+	suffix := hfGetFieldString(this, "suffix")
+
+	var sb strings.Builder
+	for ix := fromIndex; ix < toIndex; ix++ {
+		if ix > fromIndex {
+			sb.WriteString(delimiter)
+		}
+		sb.WriteString(prefix)
+		if upper {
+			fmt.Fprintf(&sb, "%02X", byteArray[ix])
+		} else {
+			fmt.Fprintf(&sb, "%02x", byteArray[ix])
+		}
+		sb.WriteString(suffix)
+	}
+	return sb.String()
+}
+
+func hfAppendToAppendable(fs *list.List, outObj *object.Object, text string, methodName string) *ghelpers.GErrBlk {
+	className := object.GoStringFromStringPoolIndex(outObj.KlassName)
+	if className == "java/lang/StringBuilder" || className == "java/lang/StringBuffer" {
+		var existing []types.JavaByte
+		if fld, ok := outObj.FieldTable["value"]; ok && fld.Fvalue != nil {
+			switch v := fld.Fvalue.(type) {
+			case []types.JavaByte:
+				existing = v
+			case []byte:
+				existing = object.JavaByteArrayFromGoByteArray(v)
+			}
+		}
+		if countFld, ok := outObj.FieldTable["count"]; ok {
+			if c, ok := countFld.Fvalue.(int64); ok && c >= 0 && int(c) <= len(existing) {
+				existing = existing[:c]
+			}
+		}
+		addBytes := object.JavaByteArrayFromGoString(text)
+		combined := make([]types.JavaByte, len(existing)+len(addBytes))
+		copy(combined, existing)
+		copy(combined[len(existing):], addBytes)
+		newCount := int64(len(combined))
+		outObj.FieldTable["value"] = object.Field{Ftype: types.JavaByteArray, Fvalue: combined}
+		outObj.FieldTable["count"] = object.Field{Ftype: types.Int, Fvalue: newCount}
+		if capFld, ok := outObj.FieldTable["capacity"]; ok {
+			if capVal, ok := capFld.Fvalue.(int64); ok && newCount > capVal {
+				outObj.FieldTable["capacity"] = object.Field{Ftype: types.Int, Fvalue: newCount + 16}
+			}
+		}
+		return nil
+	}
+
+	strObj := object.StringObjectFromGoString(text)
+	res, invoked := invokeFunctionalInterface(fs, outObj, "append", "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;", strObj)
+	if !invoked {
+		return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, methodName+": Appendable.append(CharSequence) not found on "+className)
+	}
+	if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+		return errBlk
+	}
+	return nil
 }
 
 // Format a hex string from a byte slice.
-// if the fromIndex and toIndex are given in params, use their values.
+// If fromIndex and toIndex are given in params, use their values.
 func hfFormatHexFromBytes(params []interface{}) interface{} {
-	str := ""
-	this := params[0].(*object.Object)
-	digits := this.FieldTable["digits"].Fvalue.([]types.JavaByte)
-	delimiter :=
-		object.GoStringFromJavaByteArray(this.FieldTable["delimiter"].Fvalue.([]types.JavaByte))
-	prefix :=
-		object.GoStringFromJavaByteArray(this.FieldTable["prefix"].Fvalue.([]types.JavaByte))
-	suffix :=
-		object.GoStringFromJavaByteArray(this.FieldTable["suffix"].Fvalue.([]types.JavaByte))
-	fld := params[1].(*object.Object).FieldTable["value"]
-	var byteArray []byte
-	switch fld.Fvalue.(type) {
-	case []types.JavaByte:
-		byteArray = object.GoByteArrayFromJavaByteArray(fld.Fvalue.([]types.JavaByte))
-	default:
-		errMsg := fmt.Sprintf("hfFormatHexFromBytes: Expected []types.JavaByte, observed %s", fld.Ftype)
-		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	this, errBlk := hfGetReceiver(params, "hfFormatHexFromBytes")
+	if errBlk != nil {
+		return errBlk
 	}
-	var fromIndex int
-	var toIndex int
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfFormatHexFromBytes: bytes is null")
+	}
+	byteArray, errBlk := hfExtractByteArray(params[1], "hfFormatHexFromBytes")
+	if errBlk != nil {
+		return errBlk
+	}
+	fromIndex := 0
+	toIndex := len(byteArray)
 	if len(params) > 2 {
-		fromIndex = int(params[2].(int64))
-		if fromIndex < 0 || fromIndex > len(byteArray) {
-			errMsg := fmt.Sprintf("hfFormatHexFromBytes: from index out of range: %d", fromIndex)
+		if len(params) < 4 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFormatHexFromBytes: missing index parameters")
+		}
+		f64, ok1 := params[2].(int64)
+		t64, ok2 := params[3].(int64)
+		if !ok1 || !ok2 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFormatHexFromBytes: invalid index parameters")
+		}
+		fromIndex = int(int32(f64))
+		toIndex = int(int32(t64))
+		if fromIndex < 0 || fromIndex > toIndex || toIndex > len(byteArray) {
+			errMsg := fmt.Sprintf("hfFormatHexFromBytes: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(byteArray))
 			return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
 		}
-		toIndex = int(params[3].(int64))
-		if toIndex < 0 || toIndex > len(byteArray) {
-			errMsg := fmt.Sprintf("hfFormatHexFromBytes: to index out of range: %d", fromIndex)
+	}
+	return object.StringObjectFromGoString(hfFormatBytesToString(this, byteArray, fromIndex, toIndex))
+}
+
+// "java/util/HexFormat.formatHex(Ljava/lang/Appendable;[B)Ljava/lang/Appendable;"
+// "java/util/HexFormat.formatHex(Ljava/lang/Appendable;[BII)Ljava/lang/Appendable;"
+func hfFormatHexAppendable(params []interface{}) interface{} {
+	fs, args := fjtExtractFsAndArgs(params)
+	this, errBlk := hfGetReceiver(args, "hfFormatHexAppendable")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(args) < 2 || args[1] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "out")
+	}
+	outObj, ok := args[1].(*object.Object)
+	if !ok || object.IsNull(outObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "out")
+	}
+	if len(args) < 3 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "bytes")
+	}
+	byteArray, errBlk := hfExtractByteArray(args[2], "hfFormatHexAppendable")
+	if errBlk != nil {
+		return errBlk
+	}
+
+	fromIndex := 0
+	toIndex := len(byteArray)
+	if len(args) > 3 {
+		if len(args) < 5 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFormatHexAppendable: missing index parameters")
+		}
+		f64, ok1 := args[3].(int64)
+		t64, ok2 := args[4].(int64)
+		if !ok1 || !ok2 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFormatHexAppendable: invalid index parameters")
+		}
+		fromIndex = int(int32(f64))
+		toIndex = int(int32(t64))
+		if fromIndex < 0 || fromIndex > toIndex || toIndex > len(byteArray) {
+			errMsg := fmt.Sprintf("hfFormatHexAppendable: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(byteArray))
 			return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
 		}
-		if toIndex <= fromIndex {
-			// According to the API, we are supposed to throw an exception:
-			// "IndexOutOfBoundsException - if the array range is out of bounds"
-			// But, Hotspot doesn't throw an exception in this case; it returns an empty String.
-			//errMsg := fmt.Sprintf("hfFormatHexFromBytes: to index <= from index: %d", fromIndex)
-			//return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
-			return object.StringObjectFromGoString("")
+	}
+
+	formatted := hfFormatBytesToString(this, byteArray, fromIndex, toIndex)
+	if formatted != "" {
+		if errBlk := hfAppendToAppendable(fs, outObj, formatted, "hfFormatHexAppendable"); errBlk != nil {
+			return errBlk
 		}
+	}
+	return outObj
+}
+
+// "java/util/HexFormat.toHexDigits(Ljava/lang/Appendable;B)Ljava/lang/Appendable;"
+func hfToHexDigitsAppendable(params []interface{}) interface{} {
+	fs, args := fjtExtractFsAndArgs(params)
+	this, errBlk := hfGetReceiver(args, "hfToHexDigitsAppendable")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(args) < 2 || args[1] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "out")
+	}
+	outObj, ok := args[1].(*object.Object)
+	if !ok || object.IsNull(outObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "out")
+	}
+	if len(args) < 3 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfToHexDigitsAppendable: missing byte value")
+	}
+	val, ok := args[2].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfToHexDigitsAppendable: expected byte, got %T", args[2]))
+	}
+	var text string
+	if hfIsUpperCaseBool(this) {
+		text = fmt.Sprintf("%02X", uint8(val))
 	} else {
-		fromIndex = 0
-		toIndex = len(byteArray)
+		text = fmt.Sprintf("%02x", uint8(val))
 	}
-	for ix := fromIndex; ix < toIndex; ix++ {
-		if digits[15] == 'F' { // uppercase
-			str += fmt.Sprintf("%s%02X%s%s", prefix, byteArray[ix], suffix, delimiter)
-		} else { // lowercase
-			str += fmt.Sprintf("%s%02x%s%s", prefix, byteArray[ix], suffix, delimiter)
-		}
+	if errBlk := hfAppendToAppendable(fs, outObj, text, "hfToHexDigitsAppendable"); errBlk != nil {
+		return errBlk
 	}
-	str = str[:len(str)-len(delimiter)]
-	return object.StringObjectFromGoString(str)
+	return outObj
 }
 
 func hfFromHexDigit(params []interface{}) interface{} {
-	arg := params[0].(int64)
-	if arg < 58 && arg > 47 { // range: '0' to '9'
-		return arg - 48 // arg - '0'
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFromHexDigit: missing character parameter")
 	}
-	if arg < 71 && arg > 64 { // range: 'A' to 'F'
-		return arg - 55 // arg + 10 - 'A'
+	arg, ok := params[0].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfFromHexDigit: expected int, got %T", params[0]))
 	}
-	if arg < 103 && arg > 96 { // range: 'a' to 'f'
-		return arg - 87 // arg + 10 - 'a'
+	ch := int32(arg)
+	if ch >= '0' && ch <= '9' {
+		return int64(ch - '0')
 	}
-	errMsg := fmt.Sprintf("hfFromHexDigit: Out of range: %d", arg)
+	if ch >= 'A' && ch <= 'F' {
+		return int64(ch - 'A' + 10)
+	}
+	if ch >= 'a' && ch <= 'f' {
+		return int64(ch - 'a' + 10)
+	}
+	errMsg := fmt.Sprintf("hfFromHexDigit: Out of range: %d", ch)
 	return ghelpers.GetGErrBlk(excNames.NumberFormatException, errMsg)
-
 }
 
-func hfOf(params []interface{}) interface{} {
-	template := statics.GetStaticValue("java/util/HexFormat", "HEX_FORMAT").(*object.Object)
-	obj := object.CloneObject(template)
-	return obj
+func hfParseHexDigitsUint64(runes []rune, maxDigits int) (uint64, *ghelpers.GErrBlk) {
+	if len(runes) > maxDigits {
+		errMsg := fmt.Sprintf("string length greater than %d: %d", maxDigits, len(runes))
+		return 0, ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+	var value uint64
+	for _, r := range runes {
+		d, ok := hfHexDigitValue(r)
+		if !ok {
+			errMsg := fmt.Sprintf("not a hexadecimal digit: %q = %d", r, r)
+			return 0, ghelpers.GetGErrBlk(excNames.NumberFormatException, errMsg)
+		}
+		value = (value << 4) | uint64(d)
+	}
+	return value, nil
+}
+
+// "java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;)I"
+func hfFromHexDigits(params []interface{}) interface{} {
+	if len(params) < 1 || params[0] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	csObj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	val, errBlk := hfParseHexDigitsUint64(runes, 8)
+	if errBlk != nil {
+		return errBlk
+	}
+	return int64(int32(val))
+}
+
+// "java/util/HexFormat.fromHexDigits(Ljava/lang/CharSequence;II)I"
+func hfFromHexDigitsRange(params []interface{}) interface{} {
+	if len(params) < 1 || params[0] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	csObj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	if len(params) < 3 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFromHexDigitsRange: missing index parameters")
+	}
+	from64, ok1 := params[1].(int64)
+	to64, ok2 := params[2].(int64)
+	if !ok1 || !ok2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFromHexDigitsRange: invalid index parameters")
+	}
+	fromIndex := int(int32(from64))
+	toIndex := int(int32(to64))
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > len(runes) {
+		errMsg := fmt.Sprintf("Range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(runes))
+		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+	}
+	val, errBlk := hfParseHexDigitsUint64(runes[fromIndex:toIndex], 8)
+	if errBlk != nil {
+		return errBlk
+	}
+	return int64(int32(val))
+}
+
+// "java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;)J"
+func hfFromHexDigitsToLong(params []interface{}) interface{} {
+	if len(params) < 1 || params[0] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	csObj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	val, errBlk := hfParseHexDigitsUint64(runes, 16)
+	if errBlk != nil {
+		return errBlk
+	}
+	return int64(val)
+}
+
+// "java/util/HexFormat.fromHexDigitsToLong(Ljava/lang/CharSequence;II)J"
+func hfFromHexDigitsToLongRange(params []interface{}) interface{} {
+	if len(params) < 1 || params[0] == nil {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	csObj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(csObj) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "string is null")
+	}
+	if len(params) < 3 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFromHexDigitsToLongRange: missing index parameters")
+	}
+	from64, ok1 := params[1].(int64)
+	to64, ok2 := params[2].(int64)
+	if !ok1 || !ok2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfFromHexDigitsToLongRange: invalid index parameters")
+	}
+	fromIndex := int(int32(from64))
+	toIndex := int(int32(to64))
+	runes := []rune(hfCharSequenceToGoString(csObj))
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > len(runes) {
+		errMsg := fmt.Sprintf("Range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(runes))
+		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+	}
+	val, errBlk := hfParseHexDigitsUint64(runes[fromIndex:toIndex], 16)
+	if errBlk != nil {
+		return errBlk
+	}
+	return int64(val)
+}
+
+func hfOf([]interface{}) interface{} {
+	return object.CloneObject(hfEnsureTemplate())
 }
 
 func hfOfDelimiter(params []interface{}) interface{} {
-	delimiter := params[0].(*object.Object).FieldTable["value"].Fvalue.([]types.JavaByte)
-	template := statics.GetStaticValue("java/util/HexFormat", "HEX_FORMAT").(*object.Object)
-	obj := object.CloneObject(template)
-	fld := obj.FieldTable["delimiter"]
-	fld.Fvalue = delimiter
-	obj.FieldTable["delimiter"] = fld
-
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "delimiter")
+	}
+	delimiter, errBlk := hfExtractStringBytes(params[0], "delimiter")
+	if errBlk != nil {
+		return errBlk
+	}
+	obj := object.CloneObject(hfEnsureTemplate())
+	obj.FieldTable["delimiter"] = object.Field{Ftype: types.JavaByteArray, Fvalue: delimiter}
 	return obj
 }
 
 func hfWithPrefix(params []interface{}) interface{} {
-	obj1 := params[0].(*object.Object)
-	prefix := params[1].(*object.Object).FieldTable["value"].Fvalue.([]types.JavaByte)
+	obj1, errBlk := hfGetReceiver(params, "hfWithPrefix")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "prefix")
+	}
+	prefix, errBlk := hfExtractStringBytes(params[1], "prefix")
+	if errBlk != nil {
+		return errBlk
+	}
 	obj2 := object.CloneObject(obj1)
-	fld := obj2.FieldTable["prefix"]
-	fld.Fvalue = prefix
-	obj2.FieldTable["prefix"] = fld
+	obj2.FieldTable["prefix"] = object.Field{Ftype: types.JavaByteArray, Fvalue: prefix}
 	return obj2
 }
 
 func hfWithSuffix(params []interface{}) interface{} {
-	obj1 := params[0].(*object.Object)
-	suffix := params[1].(*object.Object).FieldTable["value"].Fvalue.([]types.JavaByte)
+	obj1, errBlk := hfGetReceiver(params, "hfWithSuffix")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "suffix")
+	}
+	suffix, errBlk := hfExtractStringBytes(params[1], "suffix")
+	if errBlk != nil {
+		return errBlk
+	}
 	obj2 := object.CloneObject(obj1)
-	fld := obj2.FieldTable["suffix"]
-	fld.Fvalue = suffix
-	obj2.FieldTable["suffix"] = fld
+	obj2.FieldTable["suffix"] = object.Field{Ftype: types.JavaByteArray, Fvalue: suffix}
 	return obj2
 }
 
 func hfWithDelimiter(params []interface{}) interface{} {
-	obj1 := params[0].(*object.Object)
-	delimiter := params[1].(*object.Object).FieldTable["value"].Fvalue.([]types.JavaByte)
+	obj1, errBlk := hfGetReceiver(params, "hfWithDelimiter")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "delimiter")
+	}
+	delimiter, errBlk := hfExtractStringBytes(params[1], "delimiter")
+	if errBlk != nil {
+		return errBlk
+	}
 	obj2 := object.CloneObject(obj1)
-	fld := obj2.FieldTable["delimiter"]
-	fld.Fvalue = delimiter
-	obj2.FieldTable["delimiter"] = fld
+	obj2.FieldTable["delimiter"] = object.Field{Ftype: types.JavaByteArray, Fvalue: delimiter}
 	return obj2
 }
 
 func hfWithUpperCase(params []interface{}) interface{} {
-	obj1 := params[0].(*object.Object)
+	obj1, errBlk := hfGetReceiver(params, "hfWithUpperCase")
+	if errBlk != nil {
+		return errBlk
+	}
 	obj2 := object.CloneObject(obj1)
-	fld := obj2.FieldTable["digits"]
-	digits := statics.GetStaticValue("java/util/HexFormat", "UPPERCASE_DIGITS").([]types.JavaByte)
-	fld.Fvalue = digits
-	obj2.FieldTable["digits"] = fld
+	obj2.FieldTable["digits"] = object.Field{Ftype: types.JavaByteArray, Fvalue: hfUppercaseDigits}
 	return obj2
 }
 
 func hfWithLowerCase(params []interface{}) interface{} {
-	obj1 := params[0].(*object.Object)
+	obj1, errBlk := hfGetReceiver(params, "hfWithLowerCase")
+	if errBlk != nil {
+		return errBlk
+	}
 	obj2 := object.CloneObject(obj1)
-	fld := obj2.FieldTable["digits"]
-	digits := statics.GetStaticValue("java/util/HexFormat", "LOWERCASE_DIGITS").([]types.JavaByte)
-	fld.Fvalue = digits
-	obj2.FieldTable["digits"] = fld
+	obj2.FieldTable["digits"] = object.Field{Ftype: types.JavaByteArray, Fvalue: hfLowercaseDigits}
 	return obj2
 }
 
 func hfToHighHexDigit(params []interface{}) interface{} {
-	obj := params[0].(*object.Object)
-	digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-	arg := params[1].(int64) % 256
-	return int64(digits[arg>>4])
+	obj, errBlk := hfGetReceiver(params, "hfToHighHexDigit")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfToHighHexDigit: missing value")
+	}
+	arg, ok := params[1].(int64)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfToHighHexDigit: expected int, got %T", params[1]))
+	}
+	digits := hfGetDigits(obj)
+	return int64(digits[(uint64(arg)>>4)&0x0f])
 }
 
 func hfToLowHexDigit(params []interface{}) interface{} {
-	obj := params[0].(*object.Object)
-	digits := obj.FieldTable["digits"].Fvalue.([]types.JavaByte)
-	arg := params[1].(int64) % 256
-	return int64(digits[arg&0x0f])
-}
-
-// Helper function for hfEquals.
-func hfEqualsHelper(this, that *object.Object, fieldName string) bool {
-	f1, ok := this.FieldTable[fieldName].Fvalue.([]types.JavaByte)
+	obj, errBlk := hfGetReceiver(params, "hfToLowHexDigit")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfToLowHexDigit: missing value")
+	}
+	arg, ok := params[1].(int64)
 	if !ok {
-		return false
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfToLowHexDigit: expected int, got %T", params[1]))
 	}
-	f2, ok := that.FieldTable[fieldName].Fvalue.([]types.JavaByte)
-	if !ok {
-		return false
-	}
-	if len(f1) != len(f2) {
-		return false
-	}
-
-	if object.GoStringFromJavaByteArray(f1) != object.GoStringFromJavaByteArray(f2) {
-		return false
-	}
-
-	return true
+	digits := hfGetDigits(obj)
+	return int64(digits[uint64(arg)&0x0f])
 }
 
 // Returns true if the other object is a HexFormat and the parameters uppercase, delimiter, prefix, and suffix are equal;
 // otherwise false.
 func hfEquals(params []interface{}) interface{} {
-
-	this := params[0].(*object.Object)
-	that := params[1].(*object.Object)
+	this, errBlk := hfGetReceiver(params, "hfEquals")
+	if errBlk != nil {
+		return errBlk
+	}
+	if len(params) < 2 || params[1] == nil {
+		return types.JavaBoolFalse
+	}
+	that, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(that) {
+		return types.JavaBoolFalse
+	}
 	if that.KlassName != this.KlassName {
 		return types.JavaBoolFalse
 	}
-	ok := hfEqualsHelper(this, that, "digits")
-	if !ok {
+	if hfIsUpperCaseBool(this) != hfIsUpperCaseBool(that) {
 		return types.JavaBoolFalse
 	}
-	ok = hfEqualsHelper(this, that, "prefix")
-	if !ok {
+	if hfGetFieldString(this, "prefix") != hfGetFieldString(that, "prefix") {
 		return types.JavaBoolFalse
 	}
-	ok = hfEqualsHelper(this, that, "suffix")
-	if !ok {
+	if hfGetFieldString(this, "suffix") != hfGetFieldString(that, "suffix") {
 		return types.JavaBoolFalse
 	}
-	ok = hfEqualsHelper(this, that, "delimiter")
-	if !ok {
+	if hfGetFieldString(this, "delimiter") != hfGetFieldString(that, "delimiter") {
 		return types.JavaBoolFalse
 	}
-
 	return types.JavaBoolTrue
-
 }
 
 // Helper to extract a string field (delimiter, prefix, suffix) from a HexFormat object.
@@ -800,11 +1210,11 @@ func hfParseHexRunes(this *object.Object, runes []rune) interface{} {
 
 // java/util/HexFormat.parseHex(Ljava/lang/CharSequence;)[B
 func hfParseHexCharSequence(params []interface{}) interface{} {
-	this, ok := params[0].(*object.Object)
-	if !ok || object.IsNull(this) {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequence: HexFormat object is null")
+	this, errBlk := hfGetReceiver(params, "hfParseHexCharSequence")
+	if errBlk != nil {
+		return errBlk
 	}
-	if params[1] == nil {
+	if len(params) < 2 || params[1] == nil {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequence: string is null")
 	}
 	csObj, ok := params[1].(*object.Object)
@@ -818,26 +1228,31 @@ func hfParseHexCharSequence(params []interface{}) interface{} {
 
 // java/util/HexFormat.parseHex(Ljava/lang/CharSequence;II)[B
 func hfParseHexCharSequenceRange(params []interface{}) interface{} {
-	this, ok := params[0].(*object.Object)
-	if !ok || object.IsNull(this) {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: HexFormat object is null")
+	this, errBlk := hfGetReceiver(params, "hfParseHexCharSequenceRange")
+	if errBlk != nil {
+		return errBlk
 	}
-	if params[1] == nil {
+	if len(params) < 2 || params[1] == nil {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: string is null")
 	}
 	csObj, ok := params[1].(*object.Object)
 	if !ok || object.IsNull(csObj) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexCharSequenceRange: string is null")
 	}
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexCharSequenceRange: missing index parameters")
+	}
 
-	fromIndex, ok1 := params[2].(int64)
-	toIndex, ok2 := params[3].(int64)
+	from64, ok1 := params[2].(int64)
+	to64, ok2 := params[3].(int64)
 	if !ok1 || !ok2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexCharSequenceRange: invalid index parameters")
 	}
+	fromIndex := int(int32(from64))
+	toIndex := int(int32(to64))
 
 	runes := []rune(hfCharSequenceToGoString(csObj))
-	if fromIndex < 0 || fromIndex > toIndex || toIndex > int64(len(runes)) {
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > len(runes) {
 		errMsg := fmt.Sprintf("hfParseHexCharSequenceRange: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(runes))
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
 	}
@@ -847,11 +1262,11 @@ func hfParseHexCharSequenceRange(params []interface{}) interface{} {
 
 // java/util/HexFormat.parseHex([CII)[B
 func hfParseHexChars(params []interface{}) interface{} {
-	this, ok := params[0].(*object.Object)
-	if !ok || object.IsNull(this) {
-		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexChars: HexFormat object is null")
+	this, errBlk := hfGetReceiver(params, "hfParseHexChars")
+	if errBlk != nil {
+		return errBlk
 	}
-	if params[1] == nil {
+	if len(params) < 2 || params[1] == nil {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "hfParseHexChars: char array is null")
 	}
 	charArrObj, ok := params[1].(*object.Object)
@@ -867,22 +1282,27 @@ func hfParseHexChars(params []interface{}) interface{} {
 	if !ok {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("hfParseHexChars: expected []int64, observed %T", fld.Fvalue))
 	}
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexChars: missing index parameters")
+	}
 
-	fromIndex, ok1 := params[2].(int64)
-	toIndex, ok2 := params[3].(int64)
+	from64, ok1 := params[2].(int64)
+	to64, ok2 := params[3].(int64)
 	if !ok1 || !ok2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "hfParseHexChars: invalid index parameters")
 	}
+	fromIndex := int(int32(from64))
+	toIndex := int(int32(to64))
 
-	if fromIndex < 0 || fromIndex > toIndex || toIndex > int64(len(charSlice)) {
+	if fromIndex < 0 || fromIndex > toIndex || toIndex > len(charSlice) {
 		errMsg := fmt.Sprintf("hfParseHexChars: range [%d, %d) out of bounds for length %d", fromIndex, toIndex, len(charSlice))
 		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
 	}
 
-	subLen := int(toIndex - fromIndex)
+	subLen := toIndex - fromIndex
 	runes := make([]rune, subLen)
 	for i := 0; i < subLen; i++ {
-		runes[i] = rune(charSlice[int(fromIndex)+i])
+		runes[i] = rune(charSlice[fromIndex+i])
 	}
 
 	return hfParseHexRunes(this, runes)

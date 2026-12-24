@@ -21,29 +21,8 @@ import (
 	"sync"
 )
 
-const (
-	classNameBaseStream = "java/util/stream/BaseStream"
-	fieldStreamParallel = "streamParallel"
-	fieldStreamClosed   = "streamClosed"
-)
-
-// Load_Util_Stream_Stream registers java.util.stream.Stream and BaseStream G-functions.
+// Load_Util_Stream_Stream registers java.util.stream.Stream G-functions.
 func Load_Util_Stream_Stream() {
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.<clinit>()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.isParallel()Z"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamIsParallel}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.sequential()Ljava/util/stream/BaseStream;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamSequential}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.parallel()Ljava/util/stream/BaseStream;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamParallel}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.unordered()Ljava/util/stream/BaseStream;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamUnordered}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.close()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamClose}
-	ghelpers.MethodSignatures["java/util/stream/BaseStream.iterator()Ljava/util/Iterator;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamIterator}
-
 	ghelpers.MethodSignatures["java/util/stream/Stream.<clinit>()V"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.ClinitGeneric}
 
@@ -75,7 +54,9 @@ func Load_Util_Stream_Stream() {
 	ghelpers.MethodSignatures["java/util/stream/Stream.unordered()Ljava/util/stream/Stream;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: streamUnordered}
 	ghelpers.MethodSignatures["java/util/stream/Stream.close()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: streamClose}
+		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: baseStreamClose}
+	ghelpers.MethodSignatures["java/util/stream/Stream.onClose(Ljava/lang/Runnable;)Ljava/util/stream/BaseStream;"] =
+		ghelpers.GMeth{ParamSlots: 1, GFunction: baseStreamOnClose}
 	ghelpers.MethodSignatures["java/util/stream/Stream.iterator()Ljava/util/Iterator;"] =
 		ghelpers.GMeth{ParamSlots: 0, GFunction: streamIterator}
 

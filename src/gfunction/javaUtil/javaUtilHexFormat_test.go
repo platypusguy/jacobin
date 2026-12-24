@@ -118,19 +118,22 @@ func TestHexFormat_FormatHex_FromBytes(t *testing.T) {
 			t.Fatalf("expected IndexOutOfBoundsException, got %d", geb.ExceptionType)
 		}
 	}
-	if err := hfFormatHexFromBytes([]interface{}{hf, arr, int64(2), int64(2)}); err == nil {
-		t.Fatalf("expected error for toIndex <= fromIndex")
-	} else if geb, ok := err.(*ghelpers.GErrBlk); ok {
-		if geb.ExceptionType != excNames.IndexOutOfBoundsException {
-			t.Fatalf("expected IndexOutOfBoundsException, got %d", geb.ExceptionType)
-		}
+	// Empty range [2, 2) returns empty string; inverted range [3, 2) throws IndexOutOfBoundsException
+	emptyRange := hfFormatHexFromBytes([]interface{}{hf, arr, int64(2), int64(2)}).(*object.Object)
+	if got := object.GoStringFromStringObject(emptyRange); got != "" {
+		t.Fatalf("expected empty string for [2, 2), got %q", got)
 	}
+	assertErrTypeHF(t, hfFormatHexFromBytes([]interface{}{hf, arr, int64(3), int64(2)}), excNames.IndexOutOfBoundsException, "fromIndex > toIndex")
 
-	// Empty array with empty delimiter should yield empty string (avoid non-empty delimiter to prevent slice issue)
+	// Empty array with both empty and non-empty delimiter should yield empty string
 	empty := makeByteArrObjHF([]byte{})
 	out3 := hfFormatHexFromBytes([]interface{}{makeHFDefault(t), empty}).(*object.Object)
 	if got := object.GoStringFromStringObject(out3); got != "" {
 		t.Fatalf("expected empty string for empty input, got %q", got)
+	}
+	out4 := hfFormatHexFromBytes([]interface{}{hf, empty}).(*object.Object)
+	if got := object.GoStringFromStringObject(out4); got != "" {
+		t.Fatalf("expected empty string for empty input with non-empty delimiter, got %q", got)
 	}
 }
 
@@ -442,4 +445,136 @@ func TestHexFormat_Load_ParseHexSignatures(t *testing.T) {
 			t.Fatalf("%s: GFunction is nil", tc.sig)
 		}
 	}
+}
+
+func TestHexFormat_FromHexDigits_And_ToLong(t *testing.T) {
+	globals.InitStringPool()
+
+	// fromHexDigits(CharSequence)
+	if v := hfFromHexDigits([]interface{}{makeString("")}).(int64); v != 0 {
+		t.Fatalf("fromHexDigits(\"\") expected 0, got %d", v)
+	}
+	if v := hfFromHexDigits([]interface{}{makeString("00c0ffee")}).(int64); v != 0x00c0ffee {
+		t.Fatalf("fromHexDigits(\"00c0ffee\") mismatch: %x", v)
+	}
+	if v := hfFromHexDigits([]interface{}{makeString("ffffffff")}).(int64); v != -1 {
+		t.Fatalf("fromHexDigits(\"ffffffff\") expected -1, got %d", v)
+	}
+	if v := hfFromHexDigits([]interface{}{makeStringBuilderHF("7f", 4)}).(int64); v != 0x7f {
+		t.Fatalf("fromHexDigits(StringBuilder) expected 0x7f, got %x", v)
+	}
+
+	// fromHexDigits(CharSequence, fromIndex, toIndex)
+	if v := hfFromHexDigitsRange([]interface{}{makeString("xxDEADxx"), int64(2), int64(6)}).(int64); v != 0xdead {
+		t.Fatalf("fromHexDigitsRange expected 0xdead, got %x", v)
+	}
+	if v := hfFromHexDigitsRange([]interface{}{makeString("abcd"), int64(2), int64(2)}).(int64); v != 0 {
+		t.Fatalf("fromHexDigitsRange empty expected 0, got %d", v)
+	}
+
+	// fromHexDigitsToLong(CharSequence)
+	if v := hfFromHexDigitsToLong([]interface{}{makeString("")}).(int64); v != 0 {
+		t.Fatalf("fromHexDigitsToLong(\"\") expected 0, got %d", v)
+	}
+	if v := hfFromHexDigitsToLong([]interface{}{makeString("ffffffffffffffff")}).(int64); v != -1 {
+		t.Fatalf("fromHexDigitsToLong(\"ffffffffffffffff\") expected -1, got %d", v)
+	}
+	if v := hfFromHexDigitsToLong([]interface{}{makeString("0123456789abcdef")}).(int64); v != 0x0123456789abcdef {
+		t.Fatalf("fromHexDigitsToLong mismatch: %x", v)
+	}
+
+	// fromHexDigitsToLong(CharSequence, fromIndex, toIndex)
+	if v := hfFromHexDigitsToLongRange([]interface{}{makeString("--1234567890ABCDEF--"), int64(2), int64(18)}).(int64); v != 0x1234567890abcdef {
+		t.Fatalf("fromHexDigitsToLongRange mismatch: %x", v)
+	}
+
+	// Errors
+	assertErrTypeHF(t, hfFromHexDigits([]interface{}{object.Null}), excNames.NullPointerException, "fromHexDigits null")
+	assertErrTypeHF(t, hfFromHexDigits([]interface{}{makeString("123456789")}), excNames.IllegalArgumentException, "fromHexDigits > 8 digits")
+	assertErrTypeHF(t, hfFromHexDigits([]interface{}{makeString("0g")}), excNames.NumberFormatException, "fromHexDigits invalid digit")
+	assertErrTypeHF(t, hfFromHexDigitsRange([]interface{}{makeString("abcd"), int64(3), int64(2)}), excNames.IndexOutOfBoundsException, "fromHexDigitsRange bad bounds")
+	assertErrTypeHF(t, hfFromHexDigitsToLong([]interface{}{object.Null}), excNames.NullPointerException, "fromHexDigitsToLong null")
+	assertErrTypeHF(t, hfFromHexDigitsToLong([]interface{}{makeString("12345678901234567")}), excNames.IllegalArgumentException, "fromHexDigitsToLong > 16 digits")
+	assertErrTypeHF(t, hfFromHexDigitsToLong([]interface{}{makeString("zz")}), excNames.NumberFormatException, "fromHexDigitsToLong invalid digit")
+	assertErrTypeHF(t, hfFromHexDigitsToLongRange([]interface{}{makeString("abcd"), int64(-1), int64(2)}), excNames.IndexOutOfBoundsException, "fromHexDigitsToLongRange bad bounds")
+}
+
+func TestHexFormat_IsUpperCase_IsHexDigit_HashCode_And_Appendable(t *testing.T) {
+	globals.InitStringPool()
+
+	hf := makeHFDefault(t)
+	assertJavaBoolHF(t, hfIsUpperCase([]interface{}{hf}), types.JavaBoolFalse, "default isUpperCase")
+	if h := hfHashCode([]interface{}{hf}).(int64); h != 924758 {
+		t.Fatalf("default hashCode expected 924758, got %d", h)
+	}
+
+	hfCustom := hfOfDelimiter([]interface{}{makeString(":")}).(*object.Object)
+	hfCustom = hfWithPrefix([]interface{}{hfCustom, makeString("0x")}).(*object.Object)
+	hfCustom = hfWithSuffix([]interface{}{hfCustom, makeString("h")}).(*object.Object)
+	hfCustom = hfWithUpperCase([]interface{}{hfCustom}).(*object.Object)
+	assertJavaBoolHF(t, hfIsUpperCase([]interface{}{hfCustom}), types.JavaBoolTrue, "custom isUpperCase")
+	if h := hfHashCode([]interface{}{hfCustom}).(int64); h != 4201142 {
+		t.Fatalf("custom hashCode expected 4201142, got %d", h)
+	}
+
+	// isHexDigit
+	for _, ch := range []rune{'0', '9', 'a', 'f', 'A', 'F'} {
+		assertJavaBoolHF(t, hfIsHexDigit([]interface{}{int64(ch)}), types.JavaBoolTrue, "valid hex digit")
+	}
+	for _, ch := range []rune{'/', ':', '@', 'G', '`', 'g', -1} {
+		assertJavaBoolHF(t, hfIsHexDigit([]interface{}{int64(ch)}), types.JavaBoolFalse, "invalid hex digit")
+	}
+
+	// formatHex(Appendable, byte[]) and formatHex(Appendable, byte[], from, to)
+	sb := makeStringBuilderHF("start:", 8)
+	res := hfFormatHexAppendable([]interface{}{hfCustom, sb, makeByteArrObjHF([]byte{0x0a, 0xff})})
+	if res != sb {
+		t.Fatalf("formatHex(Appendable, byte[]) should return out")
+	}
+	if got := hfCharSequenceToGoString(sb); got != "start:0x0Ah:0xFFh" {
+		t.Fatalf("formatHex(Appendable) mismatch: got %q", got)
+	}
+
+	sbRange := makeStringBuilderHF("", 4)
+	resRange := hfFormatHexAppendable([]interface{}{hfCustom, sbRange, makeByteArrObjHF([]byte{0x01, 0x0a, 0xff, 0x02}), int64(1), int64(3)})
+	if resRange != sbRange {
+		t.Fatalf("formatHex(Appendable, byte[], from, to) should return out")
+	}
+	if got := hfCharSequenceToGoString(sbRange); got != "0x0Ah:0xFFh" {
+		t.Fatalf("formatHex(Appendable, range) mismatch: got %q", got)
+	}
+
+	// toHexDigits(Appendable, byte)
+	sb2 := makeStringBuilderHF("", 4)
+	if res2 := hfToHexDigitsAppendable([]interface{}{hfCustom, sb2, int64(-1)}); res2 != sb2 {
+		t.Fatalf("toHexDigits(Appendable, byte) should return out")
+	}
+	if got := hfCharSequenceToGoString(sb2); got != "FF" {
+		t.Fatalf("toHexDigits(Appendable, -1) expected \"FF\", got %q", got)
+	}
+
+	// Bug-fix regressions: negative byte/short/int, full 16-bit char, negative high/low digit, out-of-range long digits, equals(null)
+	if s := object.GoStringFromStringObject(hfByteToHexDigits([]interface{}{hfCustom, int64(-1)}).(*object.Object)); s != "FF" {
+		t.Fatalf("toHexDigits(byte -1) expected \"FF\", got %q", s)
+	}
+	if s := object.GoStringFromStringObject(hfCharToHexDigits([]interface{}{hfCustom, int64(0x1234)}).(*object.Object)); s != "1234" {
+		t.Fatalf("toHexDigits(char 0x1234) expected \"1234\", got %q", s)
+	}
+	if s := object.GoStringFromStringObject(hfShortToHexDigits([]interface{}{hfCustom, int64(-1)}).(*object.Object)); s != "FFFF" {
+		t.Fatalf("toHexDigits(short -1) expected \"FFFF\", got %q", s)
+	}
+	if rune(hfToHighHexDigit([]interface{}{hfCustom, int64(-1)}).(int64)) != 'F' {
+		t.Fatalf("toHighHexDigit(-1) expected 'F'")
+	}
+	if rune(hfToLowHexDigit([]interface{}{hfCustom, int64(-1)}).(int64)) != 'F' {
+		t.Fatalf("toLowHexDigit(-1) expected 'F'")
+	}
+	assertErrTypeHF(t, hfLongToHexDigits([]interface{}{hfCustom, int64(1), int64(17)}), excNames.IllegalArgumentException, "long digits > 16")
+	assertErrTypeHF(t, hfLongToHexDigits([]interface{}{hfCustom, int64(1), int64(-1)}), excNames.IllegalArgumentException, "long digits < 0")
+	assertJavaBoolHF(t, hfEquals([]interface{}{hf, object.Null}), types.JavaBoolFalse, "equals(null)")
+	assertJavaBoolHF(t, hfEquals([]interface{}{hf, nil}), types.JavaBoolFalse, "equals(nil)")
+	assertErrTypeHF(t, hfOfDelimiter([]interface{}{object.Null}), excNames.NullPointerException, "ofDelimiter(null)")
+	assertErrTypeHF(t, hfWithPrefix([]interface{}{hf, object.Null}), excNames.NullPointerException, "withPrefix(null)")
+	assertErrTypeHF(t, hfFormatHexAppendable([]interface{}{hf, object.Null, makeByteArrObjHF([]byte{1})}), excNames.NullPointerException, "formatHex null out")
+	assertErrTypeHF(t, hfFormatHexAppendable([]interface{}{hf, sb, object.Null}), excNames.NullPointerException, "formatHex null bytes")
 }

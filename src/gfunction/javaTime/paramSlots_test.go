@@ -60,6 +60,7 @@ func loadAllJavaTime() {
 	Load_Time_ZoneId()
 	Load_Time_ZoneRegion()
 	Load_Time_Instant()
+	Load_Time_InstantSource()
 	Load_Time_OffsetDateTime()
 	Load_Time_ZonedDateTime()
 	Load_Time_Clock()
