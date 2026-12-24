@@ -208,9 +208,19 @@ func peek(f *frames.Frame) frames.Operand {
 	return f.OpStack[f.TOS]
 }
 
-// push onto the operand stack
-// func push(f *frames.Frame, x interface{}) {
+// fast push, short enough to be inlined by the Go compiler
+// TODO: we don't check for stack overflow, which will eventually be done in codeCheck.go
 func push(f *frames.Frame, value frames.Operand) {
+	if globals.TraceVerbose {
+		pushTrace(f, value)
+		return
+	}
+	f.TOS++
+	f.OpStack[f.TOS] = value
+}
+
+// push onto the operand stack with tracing and stack checking
+func pushTrace(f *frames.Frame, value frames.Operand) {
 	// if globals.TraceVerbose {
 	if f.TOS == len(f.OpStack)-1 {
 		errMsg := fmt.Sprintf("in %s.%s%s, exceeded op stack size of %d",
