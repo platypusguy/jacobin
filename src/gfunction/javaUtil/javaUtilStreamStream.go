@@ -122,6 +122,16 @@ func Load_Util_Stream_Stream() {
 		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: streamMax}
 }
 
+type streamSource struct {
+	next func() (interface{}, bool, *ghelpers.GErrBlk)
+}
+
+func makeLazyStreamObject(next func() (interface{}, bool, *ghelpers.GErrBlk), parallel bool) *object.Object {
+	streamObj := makeStreamObject(nil, parallel)
+	streamObj.FieldTable[fieldStreamElements] = object.Field{Ftype: types.Ref, Fvalue: &streamSource{next: next}}
+	return streamObj
+}
+
 func makeStreamObject(elems []interface{}, parallel bool) *object.Object {
 	cls := classNameStream
 	streamObj := object.MakeEmptyObjectWithClassName(&cls)
@@ -146,13 +156,12 @@ func makeStreamObject(elems []interface{}, parallel bool) *object.Object {
 	return streamObj
 }
 
-func getStreamElements(param interface{}) (*object.Object, []interface{}, bool, *ghelpers.GErrBlk) {
+func getStreamMetadata(param interface{}) (*object.Object, bool, *ghelpers.GErrBlk) {
 	streamObj, ok := param.(*object.Object)
 	if !ok || streamObj == nil || object.IsNull(streamObj) {
-		return nil, nil, false, ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream receiver is null")
+		return nil, false, ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream receiver is null")
 	}
 	streamObj.ThMutex.RLock()
-	elemFld, hasElems := streamObj.FieldTable[fieldStreamElements]
 	parFld, hasPar := streamObj.FieldTable[fieldStreamParallel]
 	streamObj.ThMutex.RUnlock()
 
@@ -162,11 +171,35 @@ func getStreamElements(param interface{}) (*object.Object, []interface{}, bool, 
 			parallel = true
 		}
 	}
+	return streamObj, parallel, nil
+}
+
+func getStreamElements(param interface{}) (*object.Object, []interface{}, bool, *ghelpers.GErrBlk) {
+	streamObj, parallel, gerr := getStreamMetadata(param)
+	if gerr != nil {
+		return nil, nil, false, gerr
+	}
+	streamObj.ThMutex.RLock()
+	elemFld, hasElems := streamObj.FieldTable[fieldStreamElements]
+	streamObj.ThMutex.RUnlock()
 
 	if !hasElems || elemFld.Fvalue == nil {
 		return streamObj, nil, parallel, nil
 	}
 	switch s := elemFld.Fvalue.(type) {
+	case *streamSource:
+		var elems []interface{}
+		for {
+			elem, ok, errBlk := s.next()
+			if errBlk != nil {
+				return streamObj, nil, parallel, errBlk
+			}
+			if !ok {
+				break
+			}
+			elems = append(elems, elem)
+		}
+		return streamObj, elems, parallel, nil
 	case []interface{}:
 		return streamObj, s, parallel, nil
 	case []*object.Object:
@@ -291,7 +324,7 @@ func streamConcat(params []interface{}) interface{} {
 // ---------- BaseStream methods ----------
 
 func streamIsParallel(params []interface{}) interface{} {
-	_, _, parallel, gerr := getStreamElements(params[0])
+	_, parallel, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
 	}
@@ -302,7 +335,7 @@ func streamIsParallel(params []interface{}) interface{} {
 }
 
 func streamSequential(params []interface{}) interface{} {
-	streamObj, _, _, gerr := getStreamElements(params[0])
+	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
 	}
@@ -313,7 +346,7 @@ func streamSequential(params []interface{}) interface{} {
 }
 
 func streamParallel(params []interface{}) interface{} {
-	streamObj, _, _, gerr := getStreamElements(params[0])
+	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
 	}
@@ -324,18 +357,16 @@ func streamParallel(params []interface{}) interface{} {
 }
 
 func streamUnordered(params []interface{}) interface{} {
-	streamObj, _, _, gerr := getStreamElements(params[0])
+	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
-	}
 	return streamObj
 }
 
 func streamClose(params []interface{}) interface{} {
-	streamObj, _, _, gerr := getStreamElements(params[0])
+	streamObj, _, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
-	}
 	streamObj.ThMutex.Lock()
 	streamObj.FieldTable[fieldStreamClosed] = object.Field{Ftype: types.Int, Fvalue: types.JavaBoolTrue}
 	streamObj.ThMutex.Unlock()
@@ -668,13 +699,33 @@ func streamLimit(params []interface{}) interface{} {
 	if len(params) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Stream.limit: insufficient arguments")
 	}
-	_, elems, parallel, gerr := getStreamElements(params[0])
+	streamObj, parallel, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
 	}
 	maxSize, ok := ghelpers.GetInt64Val(params[1])
 	if !ok || maxSize < 0 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Stream.limit: negative maxSize")
+	}
+	streamObj.ThMutex.RLock()
+	field := streamObj.FieldTable[fieldStreamElements]
+	streamObj.ThMutex.RUnlock()
+	if src, isLazy := field.Fvalue.(*streamSource); isLazy {
+		remaining := maxSize
+		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			if remaining == 0 {
+				return nil, false, nil
+			}
+			elem, ok, errBlk := src.next()
+			if ok {
+				remaining--
+			}
+			return elem, ok, errBlk
+		}, parallel)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	if int64(len(elems)) <= maxSize {
 		return makeStreamObject(elems, parallel)
@@ -686,13 +737,33 @@ func streamSkip(params []interface{}) interface{} {
 	if len(params) < 2 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Stream.skip: insufficient arguments")
 	}
-	_, elems, parallel, gerr := getStreamElements(params[0])
+	streamObj, parallel, gerr := getStreamMetadata(params[0])
 	if gerr != nil {
 		return gerr
 	}
 	n, ok := ghelpers.GetInt64Val(params[1])
 	if !ok || n < 0 {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "Stream.skip: negative n")
+	}
+	streamObj.ThMutex.RLock()
+	field := streamObj.FieldTable[fieldStreamElements]
+	streamObj.ThMutex.RUnlock()
+	if src, isLazy := field.Fvalue.(*streamSource); isLazy {
+		remaining := n
+		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			for remaining > 0 {
+				_, ok, errBlk := src.next()
+				if errBlk != nil || !ok {
+					return nil, false, errBlk
+				}
+				remaining--
+			}
+			return src.next()
+		}, parallel)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	if n >= int64(len(elems)) {
 		return makeStreamObject(nil, parallel)
