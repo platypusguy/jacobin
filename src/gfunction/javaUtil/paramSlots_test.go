@@ -68,6 +68,7 @@ func loadAllJavaUtil() {
 	Load_Util_Objects()
 	Load_Util_Optional()
 	Load_Util_Random()
+	Load_Util_Random_RandomGeneratorFactory()
 	Load_Util_Regex_MatchResult()
 	Load_Util_Regex_Matcher()
 	Load_Util_Regex_Pattern()

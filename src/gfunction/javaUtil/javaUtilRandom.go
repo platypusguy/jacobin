@@ -107,7 +107,7 @@ func Load_Util_Random() {
 	ghelpers.MethodSignatures["java/util/Random.next(I)I"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  randomNext,
 		}
 
 	ghelpers.MethodSignatures["java/util/Random.nextBoolean()Z"] =
@@ -199,8 +199,8 @@ func GetStructFromRandomObject(objPtr *object.Object) Random {
 
 // "java/util/Random.<init>()V"
 // NewRandom creates a new Random instance initialized with the current time as seed.
-// chatGPT generated: func NewRandom() *Random
-func randomInitVoid(params []interface{}) interface{} {
+// ChatGPT generated: func NewRandom() *Random
+func randomInitVoid(params []any) any {
 	source := rand.NewSource(time.Now().UnixNano())
 	randStruct := Random{
 		rand:                 rand.New(source),
@@ -214,7 +214,7 @@ func randomInitVoid(params []interface{}) interface{} {
 
 // "java/util/Random.<init>(J)V"
 // Same as randomInitVoid except a seed is supplied.
-func randomInitLong(params []interface{}) interface{} {
+func randomInitLong(params []any) any {
 	seed := params[1].(int64)
 	source := rand.NewSource(seed)
 	randStruct := Random{
@@ -229,7 +229,7 @@ func randomInitLong(params []interface{}) interface{} {
 
 // randomSetSeed sets the seed of the random number generator.
 // ChatGPT: func (r *Random) SetSeed(seed int64)
-func randomSetSeed(params []interface{}) interface{} {
+func randomSetSeed(params []any) any {
 	global := globals.GetGlobalRef()
 	global.RandomLock.Lock() // <-------------------
 	obj := params[0].(*object.Object)
@@ -242,8 +242,54 @@ func randomSetSeed(params []interface{}) interface{} {
 	return nil
 }
 
+// "java/util/Random.next(I)I"
+// randomNext generates the next pseudorandom number with the specified number of low-order bits.
+func randomNext(params []any) any {
+	if len(params) < 1 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "randomNext: missing receiver")
+	}
+	obj, ok := params[0].(*object.Object)
+	if !ok || object.IsNull(obj) {
+		errMsg := fmt.Sprintf("randomNext: invalid or null receiver: %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, errMsg)
+	}
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "randomNext: missing bits parameter")
+	}
+	bits64, ok := params[1].(int64)
+	if !ok {
+		errMsg := fmt.Sprintf("randomNext: bits parameter must be an int, observed: %T", params[1])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	global := globals.GetGlobalRef()
+	global.RandomLock.Lock()
+	defer global.RandomLock.Unlock()
+
+	fld, ok := obj.FieldTable["value"]
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalStateException, "randomNext: Random object is not initialized")
+	}
+	r, ok := fld.Fvalue.(Random)
+	if !ok || r.rand == nil {
+		return ghelpers.GetGErrBlk(excNames.IllegalStateException, "randomNext: Random internal state is invalid")
+	}
+
+	bits := int32(bits64)
+	if bits <= 0 {
+		return int64(0)
+	}
+	if bits > 32 {
+		bits = 32
+	}
+
+	val := r.rand.Uint32()
+	result := val >> uint(32-bits)
+	return int64(int32(result))
+}
+
 // randomNextInt returns the next pseudorandom, uniformly distributed int31 value as an int64.
-func randomNextInt(params []interface{}) interface{} {
+func randomNextInt(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	output := int64(r.rand.Int31())
@@ -251,7 +297,7 @@ func randomNextInt(params []interface{}) interface{} {
 }
 
 // randomNextLong returns the next pseudorandom, uniformly distributed int63 value as an int64.
-func randomNextLong(params []interface{}) interface{} {
+func randomNextLong(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	output := r.rand.Int63()
@@ -260,7 +306,7 @@ func randomNextLong(params []interface{}) interface{} {
 
 // randomNextIntBound returns a pseudorandom, uniformly distributed int value between 0 (inclusive) and bound (exclusive).
 // ChatGPT: func (r *Random) NextIntBound(bound int) int, error {
-func randomNextIntBound(params []interface{}) interface{} {
+func randomNextIntBound(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	bound := params[1].(int64)
@@ -274,18 +320,17 @@ func randomNextIntBound(params []interface{}) interface{} {
 
 // randomNextBoolean returns the next pseudorandom, uniformly distributed boolean value.
 // ChatGPT: func (r *Random) NextBoolean() bool
-func randomNextBoolean(params []interface{}) interface{} {
+func randomNextBoolean(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	if r.rand.Int63n(2) == 0 {
-		return int64(1)
-	} else {
-		return int64(0)
+		return types.JavaBoolTrue
 	}
+	return types.JavaBoolFalse
 }
 
 // Given an array of bytes, fill each element with a random number between 0 and 255.
-func randomNextBytes(params []interface{}) interface{} {
+func randomNextBytes(params []any) any {
 	robj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(robj)
 	bobj := params[1].(*object.Object)
@@ -299,7 +344,7 @@ func randomNextBytes(params []interface{}) interface{} {
 
 // randomNextFloat returns the next pseudorandom, uniformly distributed float64 value between 0.0 (inclusive) and 1.0 (exclusive).
 // ChatGPT: func (r *Random) NextFloat32() float32
-func randomNextFloat(params []interface{}) interface{} {
+func randomNextFloat(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	return r.rand.Float64()
@@ -307,7 +352,7 @@ func randomNextFloat(params []interface{}) interface{} {
 
 // randomNextDouble is identical to randomNextFloat.
 // ChatGPT: func (r *Random) NextFloat64() float64
-func randomNextDouble(params []interface{}) interface{} {
+func randomNextDouble(params []any) any {
 	obj := params[0].(*object.Object)
 	r := GetStructFromRandomObject(obj)
 	return r.rand.Float64()
@@ -315,7 +360,7 @@ func randomNextDouble(params []interface{}) interface{} {
 
 // NextGaussian returns the next pseudorandom, Gaussian ("normally") distributed float64 value with mean 0.0 and standard deviation 1.0.
 // ChatGPT: func (r *Random) NextGaussian() float64
-func randomNextGaussian(params []interface{}) interface{} {
+func randomNextGaussian(params []any) any {
 	global := globals.GetGlobalRef()
 	global.RandomLock.Lock() // <-------------------
 	obj := params[0].(*object.Object)
