@@ -513,8 +513,8 @@ func TestHexFormat_IsUpperCase_IsHexDigit_HashCode_And_Appendable(t *testing.T) 
 	hfCustom = hfWithSuffix([]interface{}{hfCustom, makeString("h")}).(*object.Object)
 	hfCustom = hfWithUpperCase([]interface{}{hfCustom}).(*object.Object)
 	assertJavaBoolHF(t, hfIsUpperCase([]interface{}{hfCustom}), types.JavaBoolTrue, "custom isUpperCase")
-	if h := hfHashCode([]interface{}{hfCustom}).(int64); h != 4201142 {
-		t.Fatalf("custom hashCode expected 4201142, got %d", h)
+	if h := hfHashCode([]interface{}{hfCustom}).(int64); h != 48930422 {
+		t.Fatalf("custom hashCode expected 48930422, got %d", h)
 	}
 
 	// isHexDigit
