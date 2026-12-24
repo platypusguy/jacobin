@@ -174,6 +174,14 @@ func getStreamMetadata(param interface{}) (*object.Object, bool, *ghelpers.GErrB
 	return streamObj, parallel, nil
 }
 
+func getLazyStreamSource(streamObj *object.Object) *streamSource {
+	streamObj.ThMutex.RLock()
+	field := streamObj.FieldTable[fieldStreamElements]
+	streamObj.ThMutex.RUnlock()
+	src, _ := field.Fvalue.(*streamSource)
+	return src
+}
+
 func getStreamElements(param interface{}) (*object.Object, []interface{}, bool, *ghelpers.GErrBlk) {
 	streamObj, parallel, gerr := getStreamMetadata(param)
 	if gerr != nil {
@@ -434,13 +442,37 @@ func streamFilter(params []interface{}) interface{} {
 	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.filter: null argument")
 	}
-	_, elems, parallel, gerr := getStreamElements(args[0])
+	streamObj, parallel, gerr := getStreamMetadata(args[0])
 	if gerr != nil {
 		return gerr
 	}
 	pred, ok := args[1].(*object.Object)
 	if !ok || pred == nil || object.IsNull(pred) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.filter: predicate is null")
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			for {
+				elem, ok, errBlk := src.next()
+				if errBlk != nil || !ok {
+					return nil, false, errBlk
+				}
+				res, invoked := invokeFunctionalInterface(fs, pred, "test", "(Ljava/lang/Object;)Z", elem)
+				if !invoked {
+					return nil, false, ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "Stream.filter: Predicate.test not found")
+				}
+				if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+					return nil, false, errBlk
+				}
+				if b, ok := ghelpers.GetInt64Val(res); ok && b != types.JavaBoolFalse {
+					return elem, true, nil
+				}
+			}
+		}, parallel)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	var out []interface{}
 	for _, e := range elems {
@@ -463,13 +495,36 @@ func streamMap(params []interface{}) interface{} {
 	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.map: null argument")
 	}
-	_, elems, parallel, gerr := getStreamElements(args[0])
+	streamObj, parallel, gerr := getStreamMetadata(args[0])
 	if gerr != nil {
 		return gerr
 	}
 	mapper, ok := args[1].(*object.Object)
 	if !ok || mapper == nil || object.IsNull(mapper) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.map: mapper is null")
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			elem, ok, errBlk := src.next()
+			if errBlk != nil || !ok {
+				return nil, false, errBlk
+			}
+			res, invoked := invokeFunctionalInterface(fs, mapper, "apply", "(Ljava/lang/Object;)Ljava/lang/Object;", elem)
+			if !invoked {
+				return nil, false, ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "Stream.map: Function.apply not found")
+			}
+			if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+				return nil, false, errBlk
+			}
+			if res == nil {
+				res = object.Null
+			}
+			return res, true, nil
+		}, parallel)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	out := make([]interface{}, len(elems))
 	if parallel && len(elems) > 1 && fs != nil {
@@ -677,13 +732,33 @@ func streamPeek(params []interface{}) interface{} {
 	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.peek: null argument")
 	}
-	_, elems, parallel, gerr := getStreamElements(args[0])
+	streamObj, parallel, gerr := getStreamMetadata(args[0])
 	if gerr != nil {
 		return gerr
 	}
 	action, ok := args[1].(*object.Object)
 	if !ok || action == nil || object.IsNull(action) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.peek: action is null")
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			elem, ok, errBlk := src.next()
+			if errBlk != nil || !ok {
+				return nil, false, errBlk
+			}
+			res, invoked := invokeFunctionalInterface(fs, action, "accept", "(Ljava/lang/Object;)V", elem)
+			if !invoked {
+				return nil, false, ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "Stream.peek: Consumer.accept not found")
+			}
+			if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+				return nil, false, errBlk
+			}
+			return elem, true, nil
+		}, parallel)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	for _, e := range elems {
 		res, invoked := invokeFunctionalInterface(fs, action, "accept", "(Ljava/lang/Object;)V", e)
@@ -752,15 +827,34 @@ func streamSkip(params []interface{}) interface{} {
 	streamObj.ThMutex.RUnlock()
 	if src, isLazy := field.Fvalue.(*streamSource); isLazy {
 		remaining := n
+		done := false
+		var sticky *ghelpers.GErrBlk
 		return makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+			if sticky != nil {
+				return nil, false, sticky
+			}
+			if done {
+				return nil, false, nil
+			}
 			for remaining > 0 {
 				_, ok, errBlk := src.next()
-				if errBlk != nil || !ok {
+				if errBlk != nil {
+					sticky = errBlk
 					return nil, false, errBlk
+				}
+				if !ok {
+					done = true
+					return nil, false, nil
 				}
 				remaining--
 			}
-			return src.next()
+			elem, ok, errBlk := src.next()
+			if errBlk != nil {
+				sticky = errBlk
+			} else if !ok {
+				done = true
+			}
+			return elem, ok, errBlk
 		}, parallel)
 	}
 	_, elems, _, gerr := getStreamElements(streamObj)
@@ -1022,13 +1116,38 @@ func streamAnyMatch(params []interface{}) interface{} {
 	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.anyMatch: null argument")
 	}
-	_, elems, _, gerr := getStreamElements(args[0])
+	streamObj, _, gerr := getStreamMetadata(args[0])
 	if gerr != nil {
 		return gerr
 	}
 	pred, ok := args[1].(*object.Object)
 	if !ok || pred == nil || object.IsNull(pred) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.anyMatch: predicate is null")
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		for {
+			elem, ok, errBlk := src.next()
+			if errBlk != nil {
+				return errBlk
+			}
+			if !ok {
+				return types.JavaBoolFalse
+			}
+			res, invoked := invokeFunctionalInterface(fs, pred, "test", "(Ljava/lang/Object;)Z", elem)
+			if !invoked {
+				return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "Stream.anyMatch: Predicate.test not found")
+			}
+			if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+				return errBlk
+			}
+			if b, ok := ghelpers.GetInt64Val(res); ok && b != types.JavaBoolFalse {
+				return types.JavaBoolTrue
+			}
+		}
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	for _, e := range elems {
 		res, invoked := invokeFunctionalInterface(fs, pred, "test", "(Ljava/lang/Object;)Z", e)
@@ -1050,13 +1169,38 @@ func streamAllMatch(params []interface{}) interface{} {
 	if len(args) < 2 {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.allMatch: null argument")
 	}
-	_, elems, _, gerr := getStreamElements(args[0])
+	streamObj, _, gerr := getStreamMetadata(args[0])
 	if gerr != nil {
 		return gerr
 	}
 	pred, ok := args[1].(*object.Object)
 	if !ok || pred == nil || object.IsNull(pred) {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.allMatch: predicate is null")
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		for {
+			elem, ok, errBlk := src.next()
+			if errBlk != nil {
+				return errBlk
+			}
+			if !ok {
+				return types.JavaBoolTrue
+			}
+			res, invoked := invokeFunctionalInterface(fs, pred, "test", "(Ljava/lang/Object;)Z", elem)
+			if !invoked {
+				return ghelpers.GetGErrBlk(excNames.UnsupportedOperationException, "Stream.allMatch: Predicate.test not found")
+			}
+			if errBlk, isErr := res.(*ghelpers.GErrBlk); isErr {
+				return errBlk
+			}
+			if b, ok := ghelpers.GetInt64Val(res); !ok || b == types.JavaBoolFalse {
+				return types.JavaBoolFalse
+			}
+		}
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
+	if gerr != nil {
+		return gerr
 	}
 	for _, e := range elems {
 		res, invoked := invokeFunctionalInterface(fs, pred, "test", "(Ljava/lang/Object;)Z", e)
@@ -1085,7 +1229,27 @@ func streamNoneMatch(params []interface{}) interface{} {
 }
 
 func streamFindFirst(params []interface{}) interface{} {
-	_, elems, _, gerr := getStreamElements(params[0])
+	if len(params) == 0 {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.findFirst: null stream")
+	}
+	streamObj, _, gerr := getStreamMetadata(params[0])
+	if gerr != nil {
+		return gerr
+	}
+	if src := getLazyStreamSource(streamObj); src != nil {
+		elem, ok, errBlk := src.next()
+		if errBlk != nil {
+			return errBlk
+		}
+		if !ok {
+			return optionalEmpty(nil)
+		}
+		if elem == nil || object.IsNull(elem) {
+			return ghelpers.GetGErrBlk(excNames.NullPointerException, "Stream.findFirst: element is null")
+		}
+		return object.MakePrimitiveObject(types.ClassNameOptional, types.Ref, elem)
+	}
+	_, elems, _, gerr := getStreamElements(streamObj)
 	if gerr != nil {
 		return gerr
 	}
