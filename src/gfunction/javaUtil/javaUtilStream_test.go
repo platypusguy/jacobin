@@ -269,7 +269,7 @@ func TestLazyStreamMapFindFirstShortCircuits(t *testing.T) {
   }
   first := streamFindFirst([]interface{}{mapped})
   firstOptional, ok := first.(*object.Object)
-  if !ok || firstOptional.FieldTable["isPresent"].Fvalue != types.JavaBoolTrue || firstOptional.FieldTable["value"].Fvalue != values[0] {
+  if !ok || optionalIsPresent([]interface{}{firstOptional}) != types.JavaBoolTrue || optionalGet([]interface{}{firstOptional}) != values[0] {
     t.Fatalf("findFirst returned unexpected result: %v", first)
   }
   if sourceCalls != 1 || mapperCalls != 1 {
