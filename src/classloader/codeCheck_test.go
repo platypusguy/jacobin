@@ -3063,3 +3063,168 @@ func TestCollectJumps_InvalidTargetsAndMalformedCode(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckIadd_JumpTargetGuard(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.TraceInst = false
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	t.Run("NoJumps_FusesToXIADD", func(t *testing.T) {
+		code := []byte{opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != 0xF0 || code[1] != 0x00 || code[2] != 0x01 || code[3] != opcodes.IRETURN {
+			t.Errorf("expected XIADD fusion [F0 00 01 AC], got % X", code)
+		}
+	})
+
+	t.Run("JumpTargetsOutsideSequence_FusesToXIADD", func(t *testing.T) {
+		// 0: ICONST_0
+		// 1..3: IFEQ +7 -> PC 8 (IRETURN, outside the sequence at PC 5..7)
+		// 4: NOP
+		// 5: ILOAD_2
+		// 6: ILOAD_3
+		// 7: IADD
+		// 8: IRETURN
+		code := []byte{
+			opcodes.ICONST_0,
+			opcodes.IFEQ, 0x00, 0x07,
+			opcodes.NOP,
+			opcodes.ILOAD_2,
+			opcodes.ILOAD_3,
+			opcodes.IADD,
+			opcodes.IRETURN,
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[5] != 0xF0 || code[6] != 0x02 || code[7] != 0x03 {
+			t.Errorf("expected XIADD fusion at PC 5..7, got % X", code[5:8])
+		}
+	})
+
+	t.Run("ForwardJumpTargets", func(t *testing.T) {
+		// Sequence ILOAD_0 (PC 4), ILOAD_1 (PC 5), IADD (PC 6)
+		cases := []struct {
+			name   string
+			offset byte // relative to PC 1 (IFEQ)
+		}{
+			{"FirstLoad_PC4", 3},  // 1 + 3 = 4 (ILOAD_0)
+			{"SecondLoad_PC5", 4}, // 1 + 4 = 5 (ILOAD_1)
+			{"IADD_PC6", 5},       // 1 + 5 = 6 (IADD)
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := []byte{
+					opcodes.ICONST_0,             // 0
+					opcodes.IFEQ, 0x00, tc.offset, // 1..3
+					opcodes.ILOAD_0,              // 4
+					opcodes.ILOAD_1,              // 5
+					opcodes.IADD,                 // 6
+					opcodes.IRETURN,              // 7
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[4] != opcodes.ILOAD_0 || code[5] != opcodes.ILOAD_1 || code[6] != opcodes.IADD {
+					t.Errorf("%s: expected no XIADD fusion, got % X", tc.name, code[4:7])
+				}
+			})
+		}
+	})
+
+	t.Run("BackwardJumpTargets", func(t *testing.T) {
+		// 0: ILOAD_0
+		// 1: ILOAD_1
+		// 2: IADD
+		// 3..5: IFNE back to 0 (-3), 1 (-2), or 2 (-1)
+		// 6: IRETURN
+		cases := []struct {
+			name   string
+			offset int16
+		}{
+			{"FirstLoad_PC0", -3},
+			{"SecondLoad_PC1", -2},
+			{"IADD_PC2", -1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				u := uint16(tc.offset)
+				code := []byte{
+					opcodes.ILOAD_0,                        // 0
+					opcodes.ILOAD_1,                        // 1
+					opcodes.IADD,                           // 2
+					opcodes.IFNE, byte(u >> 8), byte(u),    // 3..5
+					opcodes.IRETURN,                        // 6
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[0] != opcodes.ILOAD_0 || code[1] != opcodes.ILOAD_1 || code[2] != opcodes.IADD {
+					t.Errorf("%s: expected no XIADD fusion on backward jump target, got % X", tc.name, code[0:3])
+				}
+			})
+		}
+	})
+
+	t.Run("TableswitchTargetBlocksFusion", func(t *testing.T) {
+		// PC 0: ICONST_1
+		// PC 1: TABLESWITCH (2 padding bytes -> aligned at PC 4)
+		// PC 4..7:   default = +26 -> PC 27 (IRETURN)
+		// PC 8..11:  low = 1
+		// PC 12..15: high = 1
+		// PC 16..19: case 1 = +20 -> PC 21 (ILOAD_1)
+		// PC 20:     ILOAD_0
+		// PC 21:     ILOAD_1
+		// PC 22:     IADD
+		// PC 23:     IRETURN
+		code := []byte{
+			opcodes.ICONST_1,    // 0
+			opcodes.TABLESWITCH, // 1
+			0, 0,                // 2..3 padding
+			0, 0, 0, 22, // 4..7 default -> 23 (IRETURN)
+			0, 0, 0, 1, // 8..11 low=1
+			0, 0, 0, 1, // 12..15 high=1
+			0, 0, 0, 20, // 16..19 case 1 -> 21 (ILOAD_1)
+			opcodes.ILOAD_0, // 20
+			opcodes.ILOAD_1, // 21
+			opcodes.IADD,    // 22
+			opcodes.IRETURN, // 23
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[20] != opcodes.ILOAD_0 || code[21] != opcodes.ILOAD_1 || code[22] != opcodes.IADD {
+			t.Errorf("expected no XIADD fusion when TABLESWITCH targets ILOAD_1, got % X", code[20:23])
+		}
+	})
+
+	t.Run("OperandByteNotConfusedForLoadAndEarlyPCNoPanic", func(t *testing.T) {
+		// BIPUSH 26 has operand byte 0x1A (same numeric value as ILOAD_0)
+		code := []byte{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.BIPUSH || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ILOAD_1 || code[3] != opcodes.IADD {
+			t.Errorf("BIPUSH operand byte should not trigger XIADD fusion, got % X", code)
+		}
+
+		// IADD at PC 0 and PC 1 must not panic
+		for _, shortCode := range [][]byte{{opcodes.IADD}, {opcodes.ILOAD_0, opcodes.IADD}} {
+			c := append([]byte(nil), shortCode...)
+			if err := CheckCodeValidity(&c, cp, 5, 4, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed on % X: %v", shortCode, err)
+			}
+		}
+	})
+}

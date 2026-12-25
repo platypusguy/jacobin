@@ -32,6 +32,11 @@ import (
 // single bytecode instruction.
 //
 
+type prevInst struct {
+	opcode byte
+	pc     int // PC of the instruction, or -1 if none yet
+}
+
 type methData struct {
 	PC           int
 	CP           *CPool
@@ -42,8 +47,10 @@ type methData struct {
 	MaxStack     int
 	MaxLocals    int
 	wideInEffect bool
-	Prev1Inst    byte // allows us to view the preceding opcode if we need it for analysis
-	Prev2Inst    byte // two instructions ago
+	Prev1Inst    prevInst    // preceding instruction (opcode and PC)
+	Prev2Inst    prevInst    // instruction two steps ago (opcode and PC)
+	Jumps        []JumpEntry // all jumps in the method, populated by CollectJumps
+	jumpTargets  []bool      // jumpTargets[pc] is true if pc is the target of any jump
 }
 
 type BytecodeFunc func(*methData) int
@@ -359,6 +366,23 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 		meth.TOS = 1000 // arbitrary value, will be eliminated when all bytecodes are checked
 	}
 	meth.wideInEffect = false
+	meth.Prev1Inst = prevInst{pc: -1}
+	meth.Prev2Inst = prevInst{pc: -1}
+
+	// When bytecode fusion is enabled, scan jumps once up front so optimization
+	// passes (such as checkIadd -> XIADD) know every jump target PC—including
+	// targets of backward jumps occurring later in the method. If CollectJumps
+	// reports malformed bytecode, leave jumpTargets nil (disabling fusion) and
+	// let the main CheckTable loop emit the standard VerifyError diagnostic.
+	if !globals.TraceInst && globals.Xiadd {
+		if jumps, err := CollectJumps(code); err == nil {
+			meth.Jumps = jumps
+			meth.jumpTargets = make([]bool, len(code))
+			for _, j := range jumps {
+				meth.jumpTargets[j.TargetPC] = true
+			}
+		}
+	}
 
 	if globals.TraceCodeCheck {
 		_, _ = fmt.Fprintf(os.Stderr, "\nCode check for method: %s\n", methName)
@@ -387,7 +411,7 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 		}
 
 		meth.Prev2Inst = meth.Prev1Inst
-		meth.Prev1Inst = opcode
+		meth.Prev1Inst = prevInst{opcode: opcode, pc: meth.PC}
 		meth.PC += ret
 	}
 	return nil
@@ -523,7 +547,7 @@ func checkDup1(meth *methData) int {
 // take up 1 stack entry, so we need to check whether the operation is on a double or long. If
 // it is, then we convert DUP2 to DUP, which duplicates only the top stack entry.
 func checkDup2(meth *methData) int {
-	if bytecodePushes32BitValue(meth.Prev1Inst) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst.pc >= 0 && bytecodePushes32BitValue(meth.Prev1Inst.opcode) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2 // if so, we can safely use DUP2
 	}
 
@@ -540,11 +564,11 @@ dup2:
 
 // checkDup2x1 converts DUP2_X1 to DUP_X1 when it detects that the bytecode is handling a 64-bit value.
 func checkDup2x1(meth *methData) int {
-	if bytecodePushes32BitValue(meth.Prev1Inst) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst.pc >= 0 && bytecodePushes32BitValue(meth.Prev1Inst.opcode) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x1 // if so, we can safely use DUP2
 	}
 
-	if bytecodeIsForLongOrDouble(meth.Prev1Inst) { // check if the preceding bytecode is for a long or double
+	if meth.Prev1Inst.pc >= 0 && bytecodeIsForLongOrDouble(meth.Prev1Inst.opcode) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5A // change DUP2_X1 to DUP_X1
 		meth.TOS += 1
 		return 1
@@ -562,11 +586,11 @@ dup2x1:
 
 // DUP2_X2: *NOTE* checkDup2x2 converts DUP2_X2 to DUP_X2 when it detects that the bytecode is handling a 64-bit value.
 func checkDup2x2(meth *methData) int {
-	if bytecodePushes32BitValue(meth.Prev1Inst) { // check if the previous bytecode is a 32-bit load bytecode
+	if meth.Prev1Inst.pc >= 0 && bytecodePushes32BitValue(meth.Prev1Inst.opcode) { // check if the previous bytecode is a 32-bit load bytecode
 		goto dup2x2 // if so, we can safely use DUP2
 	}
 
-	if bytecodeIsForLongOrDouble(meth.Prev1Inst) { // check if the preceding bytecode is for a long or double
+	if meth.Prev1Inst.pc >= 0 && bytecodeIsForLongOrDouble(meth.Prev1Inst.opcode) { // check if the preceding bytecode is for a long or double
 		meth.Code[meth.PC] = 0x5B // change DUP2_X2 to DUP_X2
 		meth.TOS += 1
 		return 1
@@ -683,79 +707,30 @@ func checkIadd(meth *methData) int {
 		return 1
 	}
 
+	// Do not rewrite into XIADD if there aren't two preceding instructions,
+	// if jump analysis could not complete, or if either preceding instruction
+	// or the IADD instruction itself is the target of a jump.
+	prev1 := meth.Prev1Inst
+	prev2 := meth.Prev2Inst
+	if prev1.pc < 0 || prev2.pc < 0 || meth.jumpTargets == nil ||
+		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
+		meth.jumpTargets[meth.PC] {
+		meth.TOS -= 1
+		return 1
+	}
+
 	// Here, we test to see whether the two previous instructions were ILOAD_*s.
 	// If they were, then we rewrite as follows: XIADD bytecode followed by two
 	// one-byte values indicating which locals to add. So XIADD, 0, 2 would indicate
 	// that locals[0] and locals[2] should be added.
 	// We do not yet handle the ILOAD instruction when it's outside of the 0-3 range,
 	// but we should add it shortly as part of JACOBIN-1023
-	prev1inst := meth.Code[meth.PC-1]
-	if prev1inst >= byte(26) && prev1inst <= byte(29) { // was it ILOAD_0 - ILOAD_3
-		prev2inst := meth.Code[meth.PC-2]
-		if prev2inst >= byte(26) && prev2inst <= byte(29) { // we have two ILOAD_*s
-			switch prev2inst {
-			case byte(26): // ILOAD_0
-				switch prev1inst {
-				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x00 // locals[0] +
-					meth.Code[meth.PC] = 0x01   // locals[1]
-				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x00 // locals[0] +
-					meth.Code[meth.PC] = 0x02   // locals[2]
-				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x00 // locals[0] +
-					meth.Code[meth.PC] = 0x03   // locals[3]
-				}
-			case byte(27): // ILOAD_1
-				switch prev1inst {
-				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x01 // locals[1] +
-					meth.Code[meth.PC] = 0x00   // locals[0]
-				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x01 // locals[1] +
-					meth.Code[meth.PC] = 0x02   // locals[2]
-				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x01 // locals[1] +
-					meth.Code[meth.PC] = 0x03   // locals[3]
-				}
-			case byte(28): // ILOAD_2
-				switch prev1inst {
-				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x02 // locals[2] +
-					meth.Code[meth.PC] = 0x00   // locals[0]
-				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x02 // locals[2] +
-					meth.Code[meth.PC] = 0x01   // locals[1]
-				case byte(29): // ILOAD_3
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x02 // locals[2] +
-					meth.Code[meth.PC] = 0x03   // locals[3]
-				}
-			case byte(29): // ILOAD_3
-				switch prev1inst {
-				case byte(26): // ILOAD_0
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x03 // locals[3] +
-					meth.Code[meth.PC] = 0x00   // locals[0]
-				case byte(27): // ILOAD_1
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x03 // locals[3] +
-					meth.Code[meth.PC] = 0x01   // locals[1]
-				case byte(28): // ILOAD_2
-					meth.Code[meth.PC-2] = 0xF0 // XIADD instruction
-					meth.Code[meth.PC-1] = 0x03 // locals[3] +
-					meth.Code[meth.PC] = 0x02   // locals[2]
-				}
-			}
-		}
+	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
+		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 &&
+		prev1.opcode != prev2.opcode {
+		meth.Code[prev2.pc] = opcodes.XIADD                  // XIADD instruction
+		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
+		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
 	}
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 sum, hence net of -1
@@ -802,6 +777,8 @@ func checkIload(meth *methData) int {
 
 	if meth.wideInEffect {
 		meth.wideInEffect = false
+		meth.Prev1Inst = prevInst{pc: -1}
+		meth.Prev2Inst = prevInst{pc: -1}
 		return 3
 	}
 	return 2

@@ -212,6 +212,9 @@ const SWAP = 0x5F
 const TABLESWITCH = 0xAA
 const WIDE = 0xC4
 
+// Jacobin-specific opcodes
+const XIADD = 0xE0
+
 var BytecodeNames = []string{
 	"NOP",             // 0x00
 	"ACONST_NULL",     // 0x01
