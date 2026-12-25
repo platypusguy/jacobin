@@ -2853,16 +2853,16 @@ func TestCollectJumps_EmptyAndNoJumps(t *testing.T) {
 
 	// Mix of 1, 2, 3, 4, 5-byte instructions, WIDE ILOAD (4B), WIDE IINC (6B), and 0xE0 XIADD (3B).
 	code := []byte{
-		opcodes.ICONST_0,                          // 0 (1B)
-		opcodes.BIPUSH, 42,                        // 1 (2B)
-		opcodes.SIPUSH, 0x01, 0x02,                // 3 (3B)
-		opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02,  // 6 (4B)
-		opcodes.INVOKEINTERFACE, 0, 1, 1, 0,       // 10 (5B)
-		opcodes.INVOKEDYNAMIC, 0, 2, 0, 0,         // 15 (5B)
-		opcodes.WIDE, opcodes.ILOAD, 0x01, 0x00,   // 20 (4B)
-		opcodes.WIDE, opcodes.IINC, 0, 1, 0, 5,    // 24 (6B)
-		0xE0, 1, 2,                                // 30 (3B XIADD)
-		opcodes.RETURN,                            // 33 (1B)
+		opcodes.ICONST_0,   // 0 (1B)
+		opcodes.BIPUSH, 42, // 1 (2B)
+		opcodes.SIPUSH, 0x01, 0x02, // 3 (3B)
+		opcodes.MULTIANEWARRAY, 0x00, 0x01, 0x02, // 6 (4B)
+		opcodes.INVOKEINTERFACE, 0, 1, 1, 0, // 10 (5B)
+		opcodes.INVOKEDYNAMIC, 0, 2, 0, 0, // 15 (5B)
+		opcodes.WIDE, opcodes.ILOAD, 0x01, 0x00, // 20 (4B)
+		opcodes.WIDE, opcodes.IINC, 0, 1, 0, 5, // 24 (6B)
+		0xE0, 1, 2, // 30 (3B XIADD)
+		opcodes.RETURN, // 33 (1B)
 	}
 	jumps, err = CollectJumps(code)
 	if err != nil || len(jumps) != 0 {
@@ -2883,15 +2883,15 @@ func TestCollectJumps_BranchesAndWideJumps(t *testing.T) {
 	// 22: RETURN
 	// 23: JSR_W -23         -> target 0 (ICONST_0)
 	code := []byte{
-		opcodes.ICONST_0,                   // 0
-		opcodes.IFEQ, 0x00, 0x0B,           // 1..3  (+11 -> 12)
-		opcodes.IF_ICMPGT, 0x00, 0x08,      // 4..6  (+8  -> 12)
-		opcodes.GOTO_W, 0, 0, 0, 5,         // 7..11 (+5  -> 12)
-		opcodes.NOP,                        // 12
-		opcodes.IFNULL, 0xFF, 0xF3,         // 13..15 (-13 -> 0)
-		opcodes.IFNONNULL, 0x00, 0x06,      // 16..18 (+6  -> 22)
-		opcodes.JSR, 0x00, 0x03,            // 19..21 (+3  -> 22)
-		opcodes.RETURN,                     // 22
+		opcodes.ICONST_0,         // 0
+		opcodes.IFEQ, 0x00, 0x0B, // 1..3  (+11 -> 12)
+		opcodes.IF_ICMPGT, 0x00, 0x08, // 4..6  (+8  -> 12)
+		opcodes.GOTO_W, 0, 0, 0, 5, // 7..11 (+5  -> 12)
+		opcodes.NOP,                // 12
+		opcodes.IFNULL, 0xFF, 0xF3, // 13..15 (-13 -> 0)
+		opcodes.IFNONNULL, 0x00, 0x06, // 16..18 (+6  -> 22)
+		opcodes.JSR, 0x00, 0x03, // 19..21 (+3  -> 22)
+		opcodes.RETURN,                        // 22
 		opcodes.JSR_W, 0xFF, 0xFF, 0xFF, 0xE9, // 23..27 (-23 -> 0)
 	}
 
@@ -3083,8 +3083,8 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 			t.Fatalf("CheckCodeValidity failed: %v", err)
 		}
-		if code[0] != 0xF0 || code[1] != 0x00 || code[2] != 0x01 || code[3] != opcodes.IRETURN {
-			t.Errorf("expected XIADD fusion [F0 00 01 AC], got % X", code)
+		if code[0] != opcodes.XIADD || code[1] != 0x00 || code[2] != 0x01 || code[3] != opcodes.IRETURN {
+			t.Errorf("expected XIADD fusion [E0 00 01 AC], got % X", code)
 		}
 	})
 
@@ -3108,7 +3108,7 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 			t.Fatalf("CheckCodeValidity failed: %v", err)
 		}
-		if code[5] != 0xF0 || code[6] != 0x02 || code[7] != 0x03 {
+		if code[5] != opcodes.XIADD || code[6] != 0x02 || code[7] != 0x03 {
 			t.Errorf("expected XIADD fusion at PC 5..7, got % X", code[5:8])
 		}
 	})
@@ -3126,12 +3126,12 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				code := []byte{
-					opcodes.ICONST_0,             // 0
+					opcodes.ICONST_0,              // 0
 					opcodes.IFEQ, 0x00, tc.offset, // 1..3
-					opcodes.ILOAD_0,              // 4
-					opcodes.ILOAD_1,              // 5
-					opcodes.IADD,                 // 6
-					opcodes.IRETURN,              // 7
+					opcodes.ILOAD_0, // 4
+					opcodes.ILOAD_1, // 5
+					opcodes.IADD,    // 6
+					opcodes.IRETURN, // 7
 				}
 				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 					t.Fatalf("CheckCodeValidity failed: %v", err)
@@ -3161,11 +3161,11 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				u := uint16(tc.offset)
 				code := []byte{
-					opcodes.ILOAD_0,                        // 0
-					opcodes.ILOAD_1,                        // 1
-					opcodes.IADD,                           // 2
-					opcodes.IFNE, byte(u >> 8), byte(u),    // 3..5
-					opcodes.IRETURN,                        // 6
+					opcodes.ILOAD_0,                     // 0
+					opcodes.ILOAD_1,                     // 1
+					opcodes.IADD,                        // 2
+					opcodes.IFNE, byte(u >> 8), byte(u), // 3..5
+					opcodes.IRETURN, // 6
 				}
 				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 					t.Fatalf("CheckCodeValidity failed: %v", err)
