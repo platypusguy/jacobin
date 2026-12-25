@@ -211,12 +211,13 @@ func registerInnerClockSignatures(kName string) {
 }
 
 // Clock representation:
-// clockType: 0 = SystemClock, 1 = FixedClock, 2 = OffsetClock, 3 = TickClock
+// clockType: 0 = SystemClock, 1 = FixedClock, 2 = OffsetClock, 3 = TickClock, 4 = SourceClock
 const (
 	clockTypeSystem = 0
 	clockTypeFixed  = 1
 	clockTypeOffset = 2
 	clockTypeTick   = 3
+	clockTypeSource = 4
 )
 
 func createSystemClock(zoneObj *object.Object) *object.Object {
@@ -267,6 +268,8 @@ func getClockType(obj *object.Object) int {
 		return clockTypeOffset
 	case classNameTickClockVal:
 		return clockTypeTick
+	case classNameSourceClockVal:
+		return clockTypeSource
 	default:
 		return clockTypeSystem
 	}
@@ -394,7 +397,7 @@ func clockGetZone(params []any) any {
 	self := params[0].(*object.Object)
 	cType := getClockType(self)
 	switch cType {
-	case clockTypeSystem, clockTypeFixed:
+	case clockTypeSystem, clockTypeFixed, clockTypeSource:
 		if zFld, ok := self.FieldTable["zone"]; ok && zFld.Fvalue != nil {
 			return zFld.Fvalue.(*object.Object)
 		}
@@ -448,6 +451,9 @@ func clockWithZone(params []any) any {
 			return err
 		}
 		return createTickClock(newBaseRes.(*object.Object), tickNanos)
+	case clockTypeSource:
+		baseSource := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		return createSourceClock(baseSource, zone)
 	default:
 		return createSystemClock(zone)
 	}
@@ -499,6 +505,9 @@ func clockMillis(params []any) any {
 		sec := getInstantEpochSecondVal(inst)
 		nano := getInstantNanoVal(inst)
 		return sec*1000 + nano/1000000
+	case clockTypeSource:
+		baseSource := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		return instantSourceMillis([]any{baseSource})
 	default:
 		return time.Now().UnixMilli()
 	}
@@ -556,6 +565,9 @@ func clockInstant(params []any) any {
 		sec := getInstantEpochSecondVal(baseInst)
 		adjNano := nanos - adjust
 		return createInstant(sec, adjNano)
+	case clockTypeSource:
+		baseSource := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		return instantSourceInstant([]any{baseSource})
 	default:
 		now := time.Now().UTC()
 		return createInstant(now.Unix(), int64(now.Nanosecond()))
@@ -606,6 +618,21 @@ func clockEquals(params []any) any {
 		baseEq := clockEquals([]any{b1, b2}) == types.JavaBoolTrue
 		tickEq := self.FieldTable["tickNanos"].Fvalue.(int64) == other.FieldTable["tickNanos"].Fvalue.(int64)
 		return types.ConvertGoBoolToJavaBool(baseEq && tickEq)
+	case clockTypeSource:
+		b1 := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		b2 := other.FieldTable["baseSource"].Fvalue.(*object.Object)
+		z1 := self.FieldTable["zone"].Fvalue.(*object.Object)
+		z2 := other.FieldTable["zone"].Fvalue.(*object.Object)
+		var baseEq bool
+		switch {
+		case b1 == b2:
+			baseEq = true
+		case isSystemInstantSourceObject(b1) && isSystemInstantSourceObject(b2):
+			baseEq = true
+		case isClockObject(b1) && isClockObject(b2):
+			baseEq = clockEquals([]any{b1, b2}) == types.JavaBoolTrue
+		}
+		return types.ConvertGoBoolToJavaBool(baseEq && zoneEquals(z1, z2))
 	default:
 		return types.JavaBoolFalse
 	}
@@ -635,6 +662,16 @@ func clockHashCode(params []any) any {
 		tn := self.FieldTable["tickNanos"].Fvalue.(int64)
 		bHash := clockHashCode([]any{b}).(int64)
 		return bHash ^ (tn ^ (tn >> 32))
+	case clockTypeSource:
+		b := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		z := self.FieldTable["zone"].Fvalue.(*object.Object)
+		var bHash int64
+		if isSystemInstantSourceObject(b) {
+			bHash = systemInstantSourceHashCode([]any{b}).(int64)
+		} else if isClockObject(b) {
+			bHash = clockHashCode([]any{b}).(int64)
+		}
+		return bHash ^ zoneHashCodeVal(z)
 	default:
 		return int64(0)
 	}
@@ -665,6 +702,18 @@ func clockToString(params []any) any {
 		durObj := createDuration(tn/1000000000, int32(tn%1000000000))
 		bStr := object.GoStringFromStringObject(clockToString([]any{b}).(*object.Object))
 		return object.StringObjectFromGoString("TickClock[" + bStr + "," + getDurationString(durObj) + "]")
+	case clockTypeSource:
+		b := self.FieldTable["baseSource"].Fvalue.(*object.Object)
+		z := self.FieldTable["zone"].Fvalue.(*object.Object)
+		var bStr string
+		if isSystemInstantSourceObject(b) {
+			bStr = "SystemInstantSource"
+		} else if isClockObject(b) {
+			bStr = object.GoStringFromStringObject(clockToString([]any{b}).(*object.Object))
+		} else {
+			bStr = object.GoStringFromStringPoolIndex(b.KlassName)
+		}
+		return object.StringObjectFromGoString("SourceClock[" + bStr + "," + getZoneString(z) + "]")
 	default:
 		return object.StringObjectFromGoString("Clock[]")
 	}

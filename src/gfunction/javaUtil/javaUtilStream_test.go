@@ -228,8 +228,94 @@ func TestStream_ParallelCollectToMapAndJoining(t *testing.T) {
 		object.StringObjectFromGoString("dup"),
 	}).(*object.Object)
 	dupStream := collectionStream([]interface{}{fs, dupList}).(*object.Object)
-	dupRes := streamCollectCollector([]interface{}{fs, dupStream, collector})
-	if errBlk, ok := dupRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalStateException || !strings.Contains(errBlk.ErrMsg, "Duplicate key") {
-		t.Fatalf("expected IllegalStateException for duplicate key, got %v", dupRes)
-	}
+  dupRes := streamCollectCollector([]interface{}{fs, dupStream, collector})
+  if errBlk, ok := dupRes.(*ghelpers.GErrBlk); !ok || errBlk.ExceptionType != excNames.IllegalStateException || !strings.Contains(errBlk.ErrMsg, "Duplicate key") {
+    t.Fatalf("expected IllegalStateException for duplicate key, got %v", dupRes)
+  }
+}
+
+func TestLazyStreamMapFindFirstShortCircuits(t *testing.T) {
+  initStreamTestEnv()
+
+  values := []interface{}{
+    object.StringObjectFromGoString("first"),
+    object.StringObjectFromGoString("second"),
+    object.StringObjectFromGoString("third"),
+  }
+  sourceCalls := 0
+  source := makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+    if sourceCalls == len(values) {
+      return nil, false, nil
+    }
+    elem := values[sourceCalls]
+    sourceCalls++
+    return elem, true, nil
+  }, false)
+
+  mapperClass := "test/LazyStreamMapMapper"
+  mapperCalls := 0
+  ghelpers.MethodSignatures[mapperClass+".apply(Ljava/lang/Object;)Ljava/lang/Object;"] = ghelpers.GMeth{
+    ParamSlots: 1,
+    GFunction: func(params []interface{}) interface{} {
+      mapperCalls++
+      return params[1]
+    },
+  }
+  defer delete(ghelpers.MethodSignatures, mapperClass+".apply(Ljava/lang/Object;)Ljava/lang/Object;")
+
+  mapped := streamMap([]interface{}{source, object.MakeEmptyObjectWithClassName(&mapperClass)})
+  if _, ok := mapped.(*object.Object); !ok {
+    t.Fatalf("Stream.map should return a Stream, got %T", mapped)
+  }
+  first := streamFindFirst([]interface{}{mapped})
+  firstOptional, ok := first.(*object.Object)
+  if !ok || optionalIsPresent([]interface{}{firstOptional}) != types.JavaBoolTrue || optionalGet([]interface{}{firstOptional}) != values[0] {
+    t.Fatalf("findFirst returned unexpected result: %v", first)
+  }
+  if sourceCalls != 1 || mapperCalls != 1 {
+    t.Fatalf("findFirst should consume/map only one element; sourceCalls=%d mapperCalls=%d", sourceCalls, mapperCalls)
+  }
+}
+
+func TestLazyStreamSkipMemoizesEndAndError(t *testing.T) {
+  exhaustedCalls := 0
+  exhaustedSource := makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+    exhaustedCalls++
+    if exhaustedCalls == 1 {
+      return "value", true, nil
+    }
+    return nil, false, nil
+  }, false)
+  exhaustedSkip := streamSkip([]interface{}{exhaustedSource, int64(2)}).(*object.Object)
+  exhausted := getLazyStreamSource(exhaustedSkip)
+  if _, ok, errBlk := exhausted.next(); errBlk != nil || ok {
+    t.Fatalf("skip over exhausted source should end cleanly, ok=%v err=%v", ok, errBlk)
+  }
+  if _, ok, errBlk := exhausted.next(); errBlk != nil || ok {
+    t.Fatalf("subsequent next after exhaustion should stay complete, ok=%v err=%v", ok, errBlk)
+  }
+  if exhaustedCalls != 2 {
+    t.Fatalf("exhausted source was polled again: calls=%d, want 2", exhaustedCalls)
+  }
+
+  failure := ghelpers.GetGErrBlk(excNames.IllegalStateException, "source failed")
+  failedCalls := 0
+  failedSource := makeLazyStreamObject(func() (interface{}, bool, *ghelpers.GErrBlk) {
+    failedCalls++
+    if failedCalls == 1 {
+      return "skipped", true, nil
+    }
+    return nil, false, failure
+  }, false)
+  failedSkip := streamSkip([]interface{}{failedSource, int64(1)}).(*object.Object)
+  failed := getLazyStreamSource(failedSkip)
+  if _, _, errBlk := failed.next(); errBlk != failure {
+    t.Fatalf("skip should propagate source error, got %v", errBlk)
+  }
+  if _, _, errBlk := failed.next(); errBlk != failure {
+    t.Fatalf("later next should return the sticky source error, got %v", errBlk)
+  }
+  if failedCalls != 2 {
+    t.Fatalf("failed source was polled again: calls=%d, want 2", failedCalls)
+  }
 }
