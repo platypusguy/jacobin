@@ -237,5 +237,5 @@ var Names = [228]string{
 	"XIADD",           // OxEO Jacobin-specific instructions generated for bytecode fusion
 	"XISUB",           // OxE1
 	"XIMUL",           // OxE2
-	"XIDIV",           // OxE3
+	"INVALID",         // OxE3
 }

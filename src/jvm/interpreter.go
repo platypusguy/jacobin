@@ -272,7 +272,7 @@ var DispatchTable = [256]BytecodeFunc{
 	invalidBytecode,   // 0xDE
 	invalidBytecode,   // 0xDF
 	doXiadd,           // 0xE0 // XIADD Jacobin-optimization
-	invalidBytecode,   // 0xE1
+	doXisub,           // 0xE1 // XISUB Jacobin-optimization
 	invalidBytecode,   // 0xE2
 	invalidBytecode,   // 0xE3
 	invalidBytecode,   // 0xE4
@@ -1198,9 +1198,15 @@ func interpret(fs *list.List) {
 			ret = doWarninvalid(fr, 0)
 
 		// ---- Jacobin custom superinstructions ----
-		case 0xE0: // XIADD
+		case opcodes.XIADD: // 0xE0 XIADD
 			tos++
 			opStack[tos].Int = locals[meth[pc+1]].Int + locals[meth[pc+2]].Int
+			opStack[tos].Cat = frames.OpInt
+			pc += 3
+			continue
+		case opcodes.XISUB: // 0xE1 XISUB
+			tos++
+			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) - int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
 			continue
@@ -4440,6 +4446,20 @@ func doXiadd(fr *frames.Frame, _ int64) int {
 
 	if globals.TraceStats {
 		globals.XiaddFrequency += 1
+	}
+	return 3 // two locals[] one-byte indexes, + next bytecode
+}
+
+// 0xE1 XISUB Jacobin-optimization of ISUB instruction
+func doXisub(fr *frames.Frame, _ int64) int {
+	fr.TOS += 1
+	fr.OpStack[fr.TOS].Int = int64(
+		int32(fr.Locals[fr.Meth[fr.PC+1]].Int) -
+			int32(fr.Locals[fr.Meth[fr.PC+2]].Int))
+	fr.OpStack[fr.TOS].Cat = frames.OpInt
+
+	if globals.TraceStats {
+		globals.XisubFrequency += 1
 	}
 	return 3 // two locals[] one-byte indexes, + next bytecode
 }

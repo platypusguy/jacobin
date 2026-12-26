@@ -114,8 +114,9 @@ func LoadOptionsTable(Global *globals.Globals) {
 	cachedMethods := globals.Option{Supported: true, Set: false, ArgStyle: 0, Action: disableCachedMethods}
 	Global.Options["-cacheMethods"] = cachedMethods
 
-	xiadd := globals.Option{Supported: true, Set: false, ArgStyle: 0, Action: enableXiadd}
-	Global.Options["-xiadd"] = xiadd
+	// xiadd and similar bytecode fusing is enabled by default
+	// xiadd := globals.Option{Supported: true, Set: false, ArgStyle: 0, Action: enableXiadd}
+	// Global.Options["-xiadd"] = xiadd
 
 	traceInstruction := globals.Option{Supported: true, Set: false, ArgStyle: 10, Action: enableTrace}
 	Global.Options["-trace"] = traceInstruction
@@ -149,11 +150,12 @@ func disableCachedMethods(pos int, name string, gl *globals.Globals) (int, error
 	return pos, nil
 }
 
-func enableXiadd(pos int, name string, gl *globals.Globals) (int, error) {
-	globals.Xiadd = true
-	setOptionToSeen("-xiadd", gl)
-	return pos, nil
-}
+// func enableXiadd(pos int, name string, gl *globals.Globals) (int, error) {
+// 	globals.Xiadd = true
+// 	globals.Xisub = true
+// 	setOptionToSeen("-xiadd", gl)
+// 	return pos, nil
+// }
 
 // extracts the classpath from the command line, and break it into it components
 func getClasspath(pos int, param string, gl *globals.Globals) (int, error) {

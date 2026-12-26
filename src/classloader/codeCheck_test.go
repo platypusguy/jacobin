@@ -3228,3 +3228,234 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckIsub_AllPaths(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.TraceInst = false
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	t.Run("All16LocalPairsFuseWithCorrectOperandOrder", func(t *testing.T) {
+		loads := []byte{opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ILOAD_2, opcodes.ILOAD_3}
+		for i, first := range loads {
+			for j, second := range loads {
+				code := []byte{first, second, opcodes.ISUB, opcodes.IRETURN}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("pair (%d,%d) failed: %v", i, j, err)
+				}
+				if code[0] != opcodes.XISUB || code[1] != byte(i) || code[2] != byte(j) || code[3] != opcodes.IRETURN {
+					t.Errorf("pair (%d,%d): expected [%02X %02X %02X AC], got % X",
+						i, j, opcodes.XISUB, i, j, code)
+				}
+			}
+		}
+	})
+
+	t.Run("DisabledByFlags", func(t *testing.T) {
+		// Xiadd == false
+		globals.Xiadd = false
+		globals.TraceInst = false
+		code := []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.ILOAD_2 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ISUB {
+			t.Errorf("expected no fusion when Xiadd=false, got % X", code)
+		}
+
+		// TraceInst == true
+		globals.Xiadd = true
+		globals.TraceInst = true
+		code = []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.ILOAD_2 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ISUB {
+			t.Errorf("expected no fusion when TraceInst=true, got % X", code)
+		}
+
+		globals.TraceInst = false
+	})
+
+	t.Run("StackUnderflowReturnsError", func(t *testing.T) {
+		meth := methData{
+			PC:   0,
+			Code: []byte{opcodes.ISUB},
+			TOS:  0, // < 1 triggers underflow
+		}
+		var ret int
+		errMsg := captureStderr(func() {
+			ret = checkIsub(&meth)
+		})
+		if ret != ERROR_OCCURRED {
+			t.Errorf("expected ERROR_OCCURRED on TOS < 1, got %d", ret)
+		}
+		if !strings.Contains(errMsg, "ISUB at 0: stack underflow") {
+			t.Errorf("expected stack underflow trace, got: %s", errMsg)
+		}
+	})
+
+	t.Run("NilJumpTargetsSkipsFusion", func(t *testing.T) {
+		meth := methData{
+			PC:          2,
+			Code:        []byte{opcodes.ILOAD_1, opcodes.ILOAD_0, opcodes.ISUB},
+			TOS:         2,
+			Prev2Inst:   prevInst{opcode: opcodes.ILOAD_1, pc: 0},
+			Prev1Inst:   prevInst{opcode: opcodes.ILOAD_0, pc: 1},
+			jumpTargets: nil,
+		}
+		if ret := checkIsub(&meth); ret != 1 {
+			t.Fatalf("expected ret=1, got %d", ret)
+		}
+		if meth.TOS != 1 {
+			t.Errorf("expected TOS=1, got %d", meth.TOS)
+		}
+		if meth.Code[0] != opcodes.ILOAD_1 || meth.Code[1] != opcodes.ILOAD_0 || meth.Code[2] != opcodes.ISUB {
+			t.Errorf("expected no fusion when jumpTargets is nil, got % X", meth.Code)
+		}
+	})
+
+	t.Run("JumpTargetsOutsideSequence_FusesToXISUB", func(t *testing.T) {
+		code := []byte{
+			opcodes.ICONST_0,       // 0
+			opcodes.IFEQ, 0x00, 7,  // 1..3 -> PC 8 (IRETURN)
+			opcodes.NOP,            // 4
+			opcodes.ILOAD_3,        // 5
+			opcodes.ILOAD_1,        // 6
+			opcodes.ISUB,           // 7
+			opcodes.IRETURN,        // 8
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[5] != opcodes.XISUB || code[6] != 0x03 || code[7] != 0x01 {
+			t.Errorf("expected XISUB fusion at PC 5..7, got % X", code[5:8])
+		}
+	})
+
+	t.Run("ForwardJumpTargetsBlockFusion", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			offset byte
+		}{
+			{"FirstLoad_PC4", 3},
+			{"SecondLoad_PC5", 4},
+			{"ISUB_PC6", 5},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := []byte{
+					opcodes.ICONST_0,              // 0
+					opcodes.IFEQ, 0x00, tc.offset, // 1..3
+					opcodes.ILOAD_0,               // 4
+					opcodes.ILOAD_1,               // 5
+					opcodes.ISUB,                  // 6
+					opcodes.IRETURN,               // 7
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[4] != opcodes.ILOAD_0 || code[5] != opcodes.ILOAD_1 || code[6] != opcodes.ISUB {
+					t.Errorf("%s: expected no XISUB fusion, got % X", tc.name, code[4:7])
+				}
+			})
+		}
+	})
+
+	t.Run("BackwardJumpTargetsBlockFusion", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			offset int16
+		}{
+			{"FirstLoad_PC0", -3},
+			{"SecondLoad_PC1", -2},
+			{"ISUB_PC2", -1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				u := uint16(tc.offset)
+				code := []byte{
+					opcodes.ILOAD_0,                     // 0
+					opcodes.ILOAD_1,                     // 1
+					opcodes.ISUB,                        // 2
+					opcodes.IFNE, byte(u >> 8), byte(u), // 3..5
+					opcodes.IRETURN,                     // 6
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[0] != opcodes.ILOAD_0 || code[1] != opcodes.ILOAD_1 || code[2] != opcodes.ISUB {
+					t.Errorf("%s: expected no XISUB fusion on backward jump target, got % X", tc.name, code[0:3])
+				}
+			})
+		}
+	})
+
+	t.Run("TableswitchTargetBlocksFusion", func(t *testing.T) {
+		code := []byte{
+			opcodes.ICONST_1,    // 0
+			opcodes.TABLESWITCH, // 1
+			0, 0,                // 2..3 padding
+			0, 0, 0, 22, // 4..7 default -> 23 (IRETURN)
+			0, 0, 0, 1, // 8..11 low=1
+			0, 0, 0, 1, // 12..15 high=1
+			0, 0, 0, 20, // 16..19 case 1 -> 21 (ILOAD_1)
+			opcodes.ILOAD_0, // 20
+			opcodes.ILOAD_1, // 21
+			opcodes.ISUB,    // 22
+			opcodes.IRETURN, // 23
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[20] != opcodes.ILOAD_0 || code[21] != opcodes.ILOAD_1 || code[22] != opcodes.ISUB {
+			t.Errorf("expected no XISUB fusion when TABLESWITCH targets ILOAD_1, got % X", code[20:23])
+		}
+	})
+
+	t.Run("NonMatchingPredecessorsAndEarlyPC", func(t *testing.T) {
+		nonFusing := [][]byte{
+			{opcodes.ISUB},
+			{opcodes.ILOAD_0, opcodes.ISUB},
+			{opcodes.ICONST_1, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.ILOAD_0, opcodes.ICONST_1, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ISUB, opcodes.IRETURN},
+		}
+		for _, orig := range nonFusing {
+			c := append([]byte(nil), orig...)
+			if err := CheckCodeValidity(&c, cp, 5, 4, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed on % X: %v", orig, err)
+			}
+			for i := range orig {
+				if c[i] != orig[i] {
+					t.Errorf("expected % X unchanged, got % X", orig, c)
+					break
+				}
+			}
+		}
+	})
+
+	t.Run("CollectJumpsHandlesXISUB3ByteLength", func(t *testing.T) {
+		// 0..2: XISUB 2 1 (3 bytes)
+		// 3..5: GOTO -3 -> targets PC 0
+		code := []byte{
+			opcodes.XISUB, 2, 1,
+			opcodes.GOTO, 0xFF, 0xFD,
+		}
+		jumps, err := CollectJumps(code)
+		if err != nil {
+			t.Fatalf("CollectJumps failed on XISUB: %v", err)
+		}
+		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 3, TargetPC: 0}) {
+			t.Errorf("unexpected jumps: %+v", jumps)
+		}
+	})
+}
