@@ -1285,7 +1285,6 @@ func doIconst0(fr *frames.Frame, _ int64) int {
 
 // 0x04 push an integer 1
 func doIconst1(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(1))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstInt1
 	return 1
@@ -1293,7 +1292,6 @@ func doIconst1(fr *frames.Frame, _ int64) int {
 
 // 0x05 push an integer 2
 func doIconst2(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(2))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstInt2
 	return 1
@@ -1301,7 +1299,6 @@ func doIconst2(fr *frames.Frame, _ int64) int {
 
 // 0x06 push an integer 3
 func doIconst3(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(3))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstInt3
 	return 1
@@ -1309,7 +1306,6 @@ func doIconst3(fr *frames.Frame, _ int64) int {
 
 // 0x07 push an integer 4
 func doIconst4(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(4))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstInt4
 	return 1
@@ -1317,7 +1313,6 @@ func doIconst4(fr *frames.Frame, _ int64) int {
 
 // 0x08 push an integer 5
 func doIconst5(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(5))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstInt5
 	return 1
@@ -1325,7 +1320,6 @@ func doIconst5(fr *frames.Frame, _ int64) int {
 
 // 0x09 push long 0
 func doLconst0(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(0))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstLong0
 	return 1
@@ -1333,7 +1327,6 @@ func doLconst0(fr *frames.Frame, _ int64) int {
 
 // 0x0A push long 1
 func doLconst1(fr *frames.Frame, _ int64) int {
-	// return pushInt(fr, int64(1))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstLong1
 	return 1
@@ -1341,7 +1334,6 @@ func doLconst1(fr *frames.Frame, _ int64) int {
 
 // 0x0B push float 0
 func doFconst0(fr *frames.Frame, _ int64) int {
-	// return pushFloat(fr, int64(0))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstFloat0
 	return 1
@@ -1349,7 +1341,6 @@ func doFconst0(fr *frames.Frame, _ int64) int {
 
 // 0x0C push float 1
 func doFconst1(fr *frames.Frame, _ int64) int {
-	// return pushFloat(fr, int64(1))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstFloat1
 	return 1
@@ -1357,7 +1348,6 @@ func doFconst1(fr *frames.Frame, _ int64) int {
 
 // OxOD push float 2
 func doFconst2(fr *frames.Frame, _ int64) int {
-	// return pushFloat(fr, int64(2))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstFloat2
 	return 1
@@ -1365,7 +1355,6 @@ func doFconst2(fr *frames.Frame, _ int64) int {
 
 // 0x0E push double 0
 func doDconst0(fr *frames.Frame, _ int64) int {
-	// return pushFloat(fr, int64(0))
 	fr.TOS += 1
 	fr.OpStack[fr.TOS] = frames.OpConstDouble0
 	return 1
@@ -1617,8 +1606,6 @@ func doBaload(fr *frames.Frame, _ int64) int {
 	var byteArray []types.JavaByte
 	var pushValue int64
 
-	// switch ref.(type) {
-	// case *object.Object:
 	bAref = ref
 	if object.IsNull(bAref) {
 		byteArray = make([]types.JavaByte, 0)
@@ -1946,7 +1933,6 @@ func doBastore(fr *frames.Frame, _ int64) int {
 	var size int64
 
 	// Pop off value to be stored.
-	// value := convertInterfaceToByte(pop(fr))
 	value := pop(fr).Int
 
 	// Pop off index.
@@ -2107,8 +2093,6 @@ func doSwap(fr *frames.Frame, _ int64) int {
 
 // 0x60 IADD integer addition, push result
 func doIadd(fr *frames.Frame, _ int64) int {
-	// i2 := pop(fr).Int
-	// i1 := pop(fr).Int
 	fr.OpStack[fr.TOS-1].Int = int64(
 		frames.GetOpInt(fr.OpStack[fr.TOS]) +
 			frames.GetOpInt(fr.OpStack[fr.TOS-1]))
@@ -2271,9 +2255,6 @@ func doFdiv(fr *frames.Frame, _ int64) int {
 
 // 0x6F DDIV double-precision floating-point division
 func doDdiv(fr *frames.Frame, _ int64) int {
-	// val1 := pop(fr).Flt // divisor
-	// val2 := pop(fr).Flt // dividend
-	// push(fr, frames.SetOpDouble(val2/val1))
 	topDouble := fr.OpStack[fr.TOS].Flt
 	fr.TOS -= 1
 	fr.OpStack[fr.TOS].Flt /= topDouble
@@ -2719,8 +2700,6 @@ func doDcmpg(fr *frames.Frame, _ int64) int {
 func doIfeq(fr *frames.Frame, _ int64) int {
 	// bools are treated in the JVM as ints, so convert here if bool;
 	// otherwise, values should be int64's
-	// popValue := pop(fr)
-	//	// value := convertInterfaceToInt64(popValue)
 	if pop(fr).Int == 0 {
 		jumpTo := (int16(fr.Meth[fr.PC+1]) * 256) + int16(fr.Meth[fr.PC+2])
 		return int(jumpTo)
@@ -2733,9 +2712,6 @@ func doIfeq(fr *frames.Frame, _ int64) int {
 func doIfne(fr *frames.Frame, _ int64) int {
 	// bools are treated in the JVM as ints, so convert here if bool;
 	// otherwise, values should be int64's
-	// popValue := pop(fr)
-	// value := convertInterfaceToInt64(popValue)
-	// if value != 0 {
 	if pop(fr).Int != 0 {
 		jumpTo := (int16(fr.Meth[fr.PC+1]) * 256) + int16(fr.Meth[fr.PC+2])
 		return int(jumpTo)
@@ -2748,9 +2724,6 @@ func doIfne(fr *frames.Frame, _ int64) int {
 func doIflt(fr *frames.Frame, _ int64) int {
 	// bools are treated in the JVM as ints, so convert here if bool;
 	// otherwise, values should be int64's
-	// popValue := pop(fr)
-	// value := convertInterfaceToInt64(popValue)
-	// if value < 0 {
 	if pop(fr).Int < 0 {
 		jumpTo := (int16(fr.Meth[fr.PC+1]) * 256) + int16(fr.Meth[fr.PC+2])
 		return int(jumpTo)
@@ -3218,7 +3191,6 @@ func doPutStatic(fr *frames.Frame, _ int64) int {
 	case types.Byte:
 		// Narrow back down to int8 range for storage, even though the
 		// value arrives widened from the uniform 64-bit operand stack.
-		// var value int64
 		v := pop(fr).Int
 		_ = statics.AddStatic(fieldName, statics.Static{
 			Type:  prevLoaded.Type,
