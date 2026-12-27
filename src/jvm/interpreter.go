@@ -1203,12 +1203,22 @@ func interpret(fs *list.List) {
 			opStack[tos].Int = locals[meth[pc+1]].Int + locals[meth[pc+2]].Int
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+
+			if globals.TraceStats {
+				globals.XiaddFrequency.Add(1)
+			}
+
 			continue
 		case opcodes.XISUB: // 0xE1 XISUB
 			tos++
 			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) - int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+
+			if globals.TraceStats {
+				globals.XisubFrequency.Add(1)
+			}
+
 			continue
 
 		// ---- Invalid bytecodes ----
@@ -4445,8 +4455,9 @@ func doXiadd(fr *frames.Frame, _ int64) int {
 	fr.OpStack[fr.TOS].Cat = frames.OpInt
 
 	if globals.TraceStats {
-		globals.XiaddFrequency += 1
+		globals.XiaddFrequency.Add(1)
 	}
+
 	return 3 // two locals[] one-byte indexes, + next bytecode
 }
 
@@ -4459,8 +4470,9 @@ func doXisub(fr *frames.Frame, _ int64) int {
 	fr.OpStack[fr.TOS].Cat = frames.OpInt
 
 	if globals.TraceStats {
-		globals.XisubFrequency += 1
+		globals.XisubFrequency.Add(1)
 	}
+
 	return 3 // two locals[] one-byte indexes, + next bytecode
 }
 

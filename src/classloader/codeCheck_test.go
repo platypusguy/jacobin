@@ -3232,12 +3232,15 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 func TestCheckIsub_AllPaths(t *testing.T) {
 	globals.InitGlobals("test")
 	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
 	savedTrace := globals.TraceInst
 	defer func() {
 		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
 		globals.TraceInst = savedTrace
 	}()
 	globals.Xiadd = true
+	globals.Xisub = true
 	globals.TraceInst = false
 
 	cp := createBasicCP()
@@ -3260,19 +3263,32 @@ func TestCheckIsub_AllPaths(t *testing.T) {
 	})
 
 	t.Run("DisabledByFlags", func(t *testing.T) {
-		// Xiadd == false
-		globals.Xiadd = false
+		// Xisub == false
+		globals.Xiadd = true
+		globals.Xisub = false
 		globals.TraceInst = false
 		code := []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN}
 		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 			t.Fatalf("CheckCodeValidity failed: %v", err)
 		}
 		if code[0] != opcodes.ILOAD_2 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ISUB {
-			t.Errorf("expected no fusion when Xiadd=false, got % X", code)
+			t.Errorf("expected no fusion when Xisub=false, got % X", code)
+		}
+
+		// Xiadd == false, Xisub == true -> XISUB must still run CollectJumps and fuse
+		globals.Xiadd = false
+		globals.Xisub = true
+		code = []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.XISUB || code[1] != 2 || code[2] != 0 {
+			t.Errorf("expected XISUB fusion when Xiadd=false and Xisub=true, got % X", code)
 		}
 
 		// TraceInst == true
 		globals.Xiadd = true
+		globals.Xisub = true
 		globals.TraceInst = true
 		code = []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN}
 		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
@@ -3456,6 +3472,114 @@ func TestCheckIsub_AllPaths(t *testing.T) {
 		}
 		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 3, TargetPC: 0}) {
 			t.Errorf("unexpected jumps: %+v", jumps)
+		}
+	})
+}
+
+func TestPrevInstTracking_AfterFusionWideAndRewrites(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.Xisub = true
+	globals.TraceInst = false
+
+	t.Run("RecordFusedInstSetsPrev1ToFusedOpcodeAndClearsPrev2", func(t *testing.T) {
+		meth := methData{
+			PC:          2,
+			Code:        []byte{opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IADD, opcodes.ISTORE_2},
+			TOS:         2,
+			Prev2Inst:   prevInst{opcode: opcodes.ILOAD_0, pc: 0},
+			Prev1Inst:   prevInst{opcode: opcodes.ILOAD_1, pc: 1},
+			jumpTargets: make([]bool, 4),
+		}
+		if ret := checkIadd(&meth); ret != 1 {
+			t.Fatalf("checkIadd returned %d, want 1", ret)
+		}
+		if !meth.prevUpdated {
+			t.Errorf("expected prevUpdated=true after XIADD fusion")
+		}
+		if meth.Prev1Inst != (prevInst{opcode: opcodes.XIADD, pc: 0}) {
+			t.Errorf("expected Prev1Inst={XIADD, 0}, got %+v", meth.Prev1Inst)
+		}
+		if meth.Prev2Inst.pc != -1 {
+			t.Errorf("expected Prev2Inst cleared (pc=-1), got %+v", meth.Prev2Inst)
+		}
+
+		// Same check for checkIsub -> XISUB
+		methSub := methData{
+			PC:          2,
+			Code:        []byte{opcodes.ILOAD_3, opcodes.ILOAD_2, opcodes.ISUB, opcodes.ISTORE_1},
+			TOS:         2,
+			Prev2Inst:   prevInst{opcode: opcodes.ILOAD_3, pc: 0},
+			Prev1Inst:   prevInst{opcode: opcodes.ILOAD_2, pc: 1},
+			jumpTargets: make([]bool, 4),
+		}
+		if ret := checkIsub(&methSub); ret != 1 {
+			t.Fatalf("checkIsub returned %d, want 1", ret)
+		}
+		if !methSub.prevUpdated {
+			t.Errorf("expected prevUpdated=true after XISUB fusion")
+		}
+		if methSub.Prev1Inst != (prevInst{opcode: opcodes.XISUB, pc: 0}) {
+			t.Errorf("expected Prev1Inst={XISUB, 0}, got %+v", methSub.Prev1Inst)
+		}
+		if methSub.Prev2Inst.pc != -1 {
+			t.Errorf("expected Prev2Inst cleared (pc=-1), got %+v", methSub.Prev2Inst)
+		}
+	})
+
+	t.Run("WideIloadClearsPrevInstsAndPersists", func(t *testing.T) {
+		meth := methData{
+			PC:           1,
+			Code:         []byte{opcodes.WIDE, opcodes.ILOAD, 0x00, 0x01},
+			TOS:          1,
+			StackOps:     make([]byte, 10),
+			wideInEffect: true,
+			Prev1Inst:    prevInst{opcode: opcodes.WIDE, pc: 0},
+			Prev2Inst:    prevInst{opcode: opcodes.NOP, pc: 0},
+		}
+		if ret := checkIload(&meth); ret != 3 {
+			t.Fatalf("checkIload wide returned %d, want 3", ret)
+		}
+		if !meth.prevUpdated || meth.Prev1Inst.pc != -1 || meth.Prev2Inst.pc != -1 {
+			t.Errorf("expected clearPrevInsts after WIDE ILOAD, got prevUpdated=%v Prev1=%+v Prev2=%+v",
+				meth.prevUpdated, meth.Prev1Inst, meth.Prev2Inst)
+		}
+	})
+
+	t.Run("BackToBackFusionsInCheckCodeValidity", func(t *testing.T) {
+		cp := createBasicCP()
+		// (locals[0] + locals[1]) - (locals[2] - locals[3]) -> two adjacent fusions + final ISUB
+		code := []byte{
+			opcodes.ILOAD_0, // 0
+			opcodes.ILOAD_1, // 1
+			opcodes.IADD,    // 2 -> fuses 0..2 into XIADD 0 1
+			opcodes.ILOAD_2, // 3
+			opcodes.ILOAD_3, // 4
+			opcodes.ISUB,    // 5 -> fuses 3..5 into XISUB 2 3
+			opcodes.ISUB,    // 6 -> must NOT fuse with XISUB
+			opcodes.IRETURN, // 7
+		}
+		if err := CheckCodeValidity(&code, cp, 6, 4, AccessFlags{}, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		want := []byte{
+			opcodes.XIADD, 0, 1,
+			opcodes.XISUB, 2, 3,
+			opcodes.ISUB,
+			opcodes.IRETURN,
+		}
+		for i := range want {
+			if code[i] != want[i] {
+				t.Fatalf("code mismatch: got % X, want % X", code, want)
+			}
 		}
 	})
 }

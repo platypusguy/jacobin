@@ -94,7 +94,7 @@ func TestBcLL_LLOAD(t *testing.T) {
 		{"LLOAD_1", opcodes.LLOAD_1, 1, 0x23456789},
 		{"LLOAD_2", opcodes.LLOAD_2, 2, 0x3456789a},
 		{"LLOAD_3", opcodes.LLOAD_3, 3, 0x456789ab},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(tc.op)
 			fr.Locals = make([]frames.Operand, tc.idx+1)
@@ -123,7 +123,7 @@ func TestBcLL_LMUL(t *testing.T) {
 		{"negative negative", -5, -6, 30},
 		{"multiply by zero", 100, 0, 0},
 		{"overflow wrap", math.MaxInt64, 2, -2},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LMUL)
 			push(fr, frames.SetOpLong(tc.a))
@@ -149,7 +149,7 @@ func TestBcLL_LNEG(t *testing.T) {
 		{"negative to positive", -99, 99},
 		{"zero", 0, 0},
 		{"min int64 wrap", math.MinInt64, math.MinInt64},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LNEG)
 			push(fr, frames.SetOpLong(tc.in))
@@ -276,7 +276,7 @@ func TestBcLL_LOR(t *testing.T) {
 		{"simple", 21, 22, 23},
 		{"bit patterns", 0x5555555555555555, -0x5555555555555556, -1},
 		{"zeros", 0, 0, 0},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LOR)
 			push(fr, frames.SetOpLong(tc.a))
@@ -302,7 +302,7 @@ func TestBcLL_LREM(t *testing.T) {
 			{"positive", 74, 6, 2},
 			{"negative dividend", -17, 5, -2},
 			{"negative divisor", 17, -5, 2},
-		}{
+		} {
 			t.Run(tc.name, func(t *testing.T) {
 				fr := llNewFrame(opcodes.LREM)
 				push(fr, frames.SetOpLong(tc.a))
@@ -322,7 +322,7 @@ func TestBcLL_LREM(t *testing.T) {
 	}{
 		{"divide by zero Jacobin", false, "division by zero"},
 		{"divide by zero StrictJDK", true, "/ by zero"},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			globals.InitGlobals("test")
 			globals.GetGlobalRef().StrictJDK = tc.strict
@@ -404,7 +404,7 @@ func TestBcLL_LSHL(t *testing.T) {
 		{"masked shift (67 & 63 = 3)", 22, 67, 176},
 		{"zero shift", 42, 0, 42},
 		{"large shift 62", 1, 62, 1 << 62},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LSHL)
 			push(fr, frames.SetOpLong(tc.val))
@@ -431,7 +431,7 @@ func TestBcLL_LSHR(t *testing.T) {
 		{"negative preserves sign", -16, 2, -4},
 		{"masked shift (66 & 63 = 2)", -16, 66, -4},
 		{"zero shift", -10, 0, -10},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LSHR)
 			push(fr, frames.SetOpLong(tc.val))
@@ -482,7 +482,7 @@ func TestBcLL_LSTORE(t *testing.T) {
 		{"LSTORE_1", opcodes.LSTORE_1, 1, 0x23456789},
 		{"LSTORE_2", opcodes.LSTORE_2, 2, 0x3456789a},
 		{"LSTORE_3", opcodes.LSTORE_3, 3, 0x456789ab},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(tc.op)
 			fr.Locals = make([]frames.Operand, tc.idx+1)
@@ -508,7 +508,7 @@ func TestBcLL_LSUB(t *testing.T) {
 		{"normal", 10, 7, 3},
 		{"negative result", 7, 10, -3},
 		{"overflow wrap", math.MinInt64, 1, math.MaxInt64},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LSUB)
 			push(fr, frames.SetOpLong(tc.a))
@@ -534,7 +534,7 @@ func TestBcLL_LUSHR(t *testing.T) {
 		{"positive", 200, 3, 25},
 		{"negative unsigned shift", -1, 1, math.MaxInt64},
 		{"masked shift (65 & 63 = 1)", -1, 65, math.MaxInt64},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LUSHR)
 			push(fr, frames.SetOpLong(tc.val))
@@ -559,7 +559,7 @@ func TestBcLL_LXOR(t *testing.T) {
 		{"simple", 21, 22, 3},
 		{"bitwise patterns", 0xFF00, 0xFFFF, 0x00FF},
 		{"same value zero", 42, 42, 0},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.LXOR)
 			push(fr, frames.SetOpLong(tc.a))
@@ -908,7 +908,7 @@ func TestBcLL_NEWARRAY(t *testing.T) {
 		{"T_SHORT", object.T_SHORT},
 		{"T_INT", object.T_INT},
 		{"T_LONG", object.T_LONG},
-	}{
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := llNewFrame(opcodes.NEWARRAY)
 			fr.Meth = []byte{opcodes.NEWARRAY, tc.arrayType}
@@ -1032,10 +1032,10 @@ func TestBcLL_PUTFIELD(t *testing.T) {
 
 	t.Run("field types", func(t *testing.T) {
 		for _, tc := range []struct {
-			name     string
-			fldType  string
-			val      frames.Operand
-			wantVal  any
+			name    string
+			fldType string
+			val     frames.Operand
+			wantVal any
 		}{
 			{"Int", types.Int, frames.SetOpInt(26), int64(26)},
 			{"Long", types.Long, frames.SetOpLong(0x1234567890abcdef), int64(0x1234567890abcdef)},
@@ -1043,7 +1043,7 @@ func TestBcLL_PUTFIELD(t *testing.T) {
 			{"Short", types.Short, frames.SetOpShort(32000), int64(32000)},
 			{"Float", types.Float, frames.SetOpFloat(3.14), float64(float32(3.14))},
 			{"Double", types.Double, frames.SetOpDouble(2.71828), 2.71828},
-		}{
+		} {
 			t.Run(tc.name, func(t *testing.T) {
 				fr := llFieldFrame(opcodes.PUTFIELD, "test/ll/PutTarget", "value", tc.fldType)
 				obj := object.MakeEmptyObject()
@@ -1157,11 +1157,11 @@ func TestBcLL_PUTSTATIC(t *testing.T) {
 
 	t.Run("static types", func(t *testing.T) {
 		for _, tc := range []struct {
-			name     string
-			fldName  string
-			fldType  string
-			val      frames.Operand
-			wantVal  any
+			name    string
+			fldName string
+			fldType string
+			val     frames.Operand
+			wantVal any
 		}{
 			{"Bool", "b", types.Bool, frames.SetOpBool(1), int64(1)},
 			{"Int", "i", types.Int, frames.SetOpInt(123), int64(123)},
@@ -1171,7 +1171,7 @@ func TestBcLL_PUTSTATIC(t *testing.T) {
 			{"Byte", "by", types.Byte, frames.SetOpByte(55), int64(55)},
 			{"Float", "f", types.Float, frames.SetOpFloat(2.5), float64(float32(2.5))},
 			{"Double", "d", types.Double, frames.SetOpDouble(3.1415), 3.1415},
-		}{
+		} {
 			t.Run(tc.name, func(t *testing.T) {
 				fieldName := className + "." + tc.fldName
 				_ = statics.AddStatic(fieldName, statics.Static{Type: tc.fldType, Value: int64(0)})
@@ -1587,6 +1587,217 @@ func TestBcLL_TABLESWITCH(t *testing.T) {
 	})
 }
 
+// XISUB
+
+func TestXisub_OpcodeDefinition(t *testing.T) {
+	if opcodes.XISUB != 0xE1 {
+		t.Fatalf("expected opcodes.XISUB == 0xE1, got 0x%02X", opcodes.XISUB)
+	}
+	if int(opcodes.XISUB) >= len(opcodes.BytecodeNames) || opcodes.BytecodeNames[opcodes.XISUB] != "XISUB" {
+		t.Fatalf("expected opcodes.BytecodeNames[0xE1] == \"XISUB\", got %q", opcodes.BytecodeNames[opcodes.XISUB])
+	}
+	if DispatchTable[opcodes.XISUB] == nil {
+		t.Fatalf("expected DispatchTable[opcodes.XISUB] to be initialized")
+	}
+}
+
+func TestXisub_FastSwitchPath(t *testing.T) {
+	globals.InitGlobals("test")
+	savedTrace := globals.TraceInst
+	defer func() { globals.TraceInst = savedTrace }()
+	globals.TraceInst = false
+
+	tests := []struct {
+		name   string
+		locals []int32
+		idx1   byte
+		idx2   byte
+		want   int64
+	}{
+		{"PositiveDiff", []int32{10, 3}, 0, 1, 7},
+		{"NegativeDiffOrderMatters", []int32{10, 3}, 1, 0, -7},
+		{"SameLocalYieldsZero", []int32{0, 42, 0, 0}, 1, 1, 0},
+		{"SubtractNegative", []int32{5, -8}, 0, 1, 13},
+		{"Int32UnderflowWrapsToMaxInt32", []int32{math.MinInt32, 1}, 0, 1, math.MaxInt32},
+		{"Int32OverflowWrapsToMinInt32", []int32{math.MaxInt32, -1}, 0, 1, math.MinInt32},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fr := frames.CreateFrame(4)
+			fr.ClName = "TestXisub"
+			fr.MethName = tc.name
+			fr.Meth = []byte{opcodes.XISUB, tc.idx1, tc.idx2}
+			fr.Locals = make([]frames.Operand, len(tc.locals))
+			for i, v := range tc.locals {
+				fr.Locals[i] = frames.SetOpInt(v)
+			}
+
+			fs := frames.CreateFrameStack()
+			_ = frames.PushFrame(fs, fr)
+			interpret(fs)
+
+			if fr.PC != 3 {
+				t.Errorf("expected PC=3, got %d", fr.PC)
+			}
+			if fr.TOS != 0 {
+				t.Fatalf("expected TOS=0, got %d", fr.TOS)
+			}
+			if fr.OpStack[0].Int != tc.want {
+				t.Errorf("expected %d, got %d", tc.want, fr.OpStack[0].Int)
+			}
+			if fr.OpStack[0].Cat != frames.OpInt {
+				t.Errorf("expected Cat=OpInt (%c), got %c", frames.OpInt, fr.OpStack[0].Cat)
+			}
+		})
+	}
+
+	t.Run("ChainedXisubAndFollowingInstruction", func(t *testing.T) {
+		// (locals[3] - locals[1]) + (locals[2] - locals[0])
+		// = (50 - 15) + (20 - 5) = 35 + 15 = 50
+		fr := frames.CreateFrame(4)
+		fr.ClName = "TestXisub"
+		fr.MethName = "chained"
+		fr.Meth = []byte{
+			opcodes.XISUB, 3, 1,
+			opcodes.XISUB, 2, 0,
+			opcodes.IADD,
+		}
+		fr.Locals = []frames.Operand{
+			frames.SetOpInt(5),
+			frames.SetOpInt(15),
+			frames.SetOpInt(20),
+			frames.SetOpInt(50),
+		}
+
+		fs := frames.CreateFrameStack()
+		_ = frames.PushFrame(fs, fr)
+		interpret(fs)
+
+		if fr.PC != 7 || fr.TOS != 0 || fr.OpStack[0].Int != 50 {
+			t.Fatalf("unexpected state: PC=%d TOS=%d top=%d", fr.PC, fr.TOS, fr.OpStack[0].Int)
+		}
+	})
+}
+
+func TestXisub_TracingAndDispatchTablePath(t *testing.T) {
+	globals.InitGlobals("test")
+	savedTrace := globals.TraceInst
+	savedStats := globals.TraceStats
+	savedFreq := globals.XisubFrequency
+	defer func() {
+		globals.TraceInst = savedTrace
+		globals.TraceStats = savedStats
+		globals.XisubFrequency = savedFreq
+	}()
+
+	// Exercise the TraceInst loop -> EmitTraceData + DispatchTable[XISUB] -> doXisub
+	globals.TraceInst = true
+	globals.TraceStats = true
+	globals.XisubFrequency.Store(0)
+
+	fr := frames.CreateFrame(4)
+	fr.ClName = "TestXisub"
+	fr.MethName = "traced"
+	fr.Meth = []byte{
+		opcodes.XISUB, 0, 1, // 100 - 37 = 63
+		opcodes.XISUB, 2, 3, // MinInt32 - 1 = MaxInt32
+	}
+	fr.Locals = []frames.Operand{
+		frames.SetOpInt(100),
+		frames.SetOpInt(37),
+		frames.SetOpInt(math.MinInt32),
+		frames.SetOpInt(1),
+	}
+
+	fs := frames.CreateFrameStack()
+	_ = frames.PushFrame(fs, fr)
+	interpret(fs)
+
+	if fr.PC != 6 || fr.TOS != 1 {
+		t.Fatalf("expected PC=6 TOS=1, got PC=%d TOS=%d", fr.PC, fr.TOS)
+	}
+	if fr.OpStack[0].Int != 63 || fr.OpStack[0].Cat != frames.OpInt {
+		t.Errorf("OpStack[0]: got (%d, %c), want (63, I)", fr.OpStack[0].Int, fr.OpStack[0].Cat)
+	}
+	if fr.OpStack[1].Int != math.MaxInt32 || fr.OpStack[1].Cat != frames.OpInt {
+		t.Errorf("OpStack[1]: got (%d, %c), want (%d, I)", fr.OpStack[1].Int, fr.OpStack[1].Cat, math.MaxInt32)
+	}
+	if globals.XisubFrequency.Load() != int64(2) {
+		t.Errorf("expected XisubFrequency=2 with TraceStats=true, got %d", globals.XisubFrequency)
+	}
+
+	// Direct doXisub with TraceStats == false should not increment XisubFrequency
+	globals.TraceStats = false
+	fr2 := frames.CreateFrame(4)
+	fr2.Meth = []byte{opcodes.XISUB, 1, 0}
+	fr2.Locals = []frames.Operand{frames.SetOpInt(4), frames.SetOpInt(9)}
+	if ret := doXisub(fr2, 0); ret != 3 {
+		t.Fatalf("expected doXisub ret=3, got %d", ret)
+	}
+	if fr2.OpStack[0].Int != 5 || fr2.OpStack[0].Cat != frames.OpInt {
+		t.Errorf("expected (5, I), got (%d, %c)", fr2.OpStack[0].Int, fr2.OpStack[0].Cat)
+	}
+	if globals.XisubFrequency.Load() != int64(2) {
+		t.Errorf("expected XisubFrequency unchanged (2) with TraceStats=false, got %d", globals.XiaddFrequency)
+	}
+}
+
+func TestXisub_EndToEndCodeCheckAndInterpretParity(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXisub := globals.Xisub
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xisub = savedXisub
+		globals.TraceInst = savedTrace
+	}()
+	globals.TraceInst = false
+
+	origCode := []byte{
+		opcodes.ILOAD_2,
+		opcodes.ILOAD_1,
+		opcodes.ISUB,
+		opcodes.ISTORE_3,
+	}
+	fusedCode := append([]byte(nil), origCode...)
+
+	cp := &classloader.CPool{CpIndex: make([]classloader.CpEntry, 2)}
+	globals.Xiadd = true
+	if err := classloader.CheckCodeValidity(&fusedCode, cp, 4, 4, classloader.AccessFlags{}, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if fusedCode[0] != opcodes.XISUB || fusedCode[1] != 2 || fusedCode[2] != 1 {
+		t.Fatalf("expected XISUB fusion [E1 02 01 ...], got % X", fusedCode)
+	}
+
+	runCode := func(code []byte) *frames.Frame {
+		fr := frames.CreateFrame(4)
+		fr.ClName = "TestXisub"
+		fr.MethName = "e2e"
+		fr.Meth = code
+		fr.Locals = []frames.Operand{
+			frames.SetOpInt(0),
+			frames.SetOpInt(17),
+			frames.SetOpInt(42),
+			frames.SetOpInt(0),
+		}
+		fs := frames.CreateFrameStack()
+		_ = frames.PushFrame(fs, fr)
+		interpret(fs)
+		return fr
+	}
+
+	frOrig := runCode(origCode)
+	frFused := runCode(fusedCode)
+
+	if frFused.Locals[3].Int != 25 || frOrig.Locals[3].Int != 25 {
+		t.Fatalf("expected locals[3]=25, got fused=%d orig=%d", frFused.Locals[3].Int, frOrig.Locals[3].Int)
+	}
+	if frFused.PC != frOrig.PC || frFused.TOS != frOrig.TOS {
+		t.Fatalf("PC/TOS mismatch: fused=(%d,%d) orig=(%d,%d)", frFused.PC, frFused.TOS, frOrig.PC, frOrig.TOS)
+	}
+}
+
 // 31. WIDE
 func TestBcLL_WIDE(t *testing.T) {
 	globals.InitGlobals("test")
@@ -1621,7 +1832,7 @@ func TestBcLL_WIDE(t *testing.T) {
 			{"FLOAD/FSTORE", opcodes.FLOAD, opcodes.FSTORE, frames.SetOpFloat(12.25)},
 			{"ILOAD/ISTORE", opcodes.ILOAD, opcodes.ISTORE, frames.SetOpInt(77)},
 			{"LLOAD/LSTORE", opcodes.LLOAD, opcodes.LSTORE, frames.SetOpLong(0x123456789)},
-		}{
+		} {
 			t.Run(tc.name, func(t *testing.T) {
 				// Store
 				frStore := llNewFrame(opcodes.WIDE)

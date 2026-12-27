@@ -81,8 +81,8 @@ func showStats() {
 	_, _ = fmt.Fprintf(os.Stderr, "\nString pool:   %6d entries\n", stringPool.GetStringPoolSize())
 	_, _ = fmt.Fprintf(os.Stderr, "Classloader:   %6d classes loaded\n", classloader.MethAreaSize())
 	_, _ = fmt.Fprintf(os.Stderr, "Statics Table: %6d statics accessed\n\n", len(statics.Statics))
-	_, _ = fmt.Fprintf(os.Stderr, "XIADD-style optimizations:   %6d\n", globals.XiaddFrequency)
-	_, _ = fmt.Fprintf(os.Stderr, "XISUB-style optimizations:   %6d\n", globals.XisubFrequency)
+	_, _ = fmt.Fprintf(os.Stderr, "XIADD-style optimizations:   %6d\n", globals.XiaddFrequency.Load())
+	_, _ = fmt.Fprintf(os.Stderr, "XISUB-style optimizations:   %6d\n", globals.XisubFrequency.Load())
 
 	// Read full memory statistics
 	var m runtime.MemStats

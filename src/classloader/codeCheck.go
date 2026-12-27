@@ -49,8 +49,25 @@ type methData struct {
 	wideInEffect bool
 	Prev1Inst    prevInst    // preceding instruction (opcode and PC)
 	Prev2Inst    prevInst    // instruction two steps ago (opcode and PC)
+	prevUpdated  bool        // true if the handler already updated Prev1Inst/Prev2Inst
 	Jumps        []JumpEntry // all jumps in the method, populated by CollectJumps
 	jumpTargets  []bool      // jumpTargets[pc] is true if pc is the target of any jump
+}
+
+// recordFusedInst updates Prev1Inst/Prev2Inst after a multi-instruction fusion
+// replaces instructions starting at startPC with fusedOp.
+func (m *methData) recordFusedInst(fusedOp byte, startPC int) {
+	m.Prev2Inst = prevInst{pc: -1}
+	m.Prev1Inst = prevInst{opcode: fusedOp, pc: startPC}
+	m.prevUpdated = true
+}
+
+// clearPrevInsts resets Prev1Inst/Prev2Inst and prevents the main loop from
+// overwriting the reset after the current instruction completes.
+func (m *methData) clearPrevInsts() {
+	m.Prev1Inst = prevInst{pc: -1}
+	m.Prev2Inst = prevInst{pc: -1}
+	m.prevUpdated = true
 }
 
 type BytecodeFunc func(*methData) int
@@ -370,11 +387,11 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 	meth.Prev2Inst = prevInst{pc: -1}
 
 	// When bytecode fusion is enabled, scan jumps once up front so optimization
-	// passes (such as checkIadd -> XIADD) know every jump target PC—including
-	// targets of backward jumps occurring later in the method. If CollectJumps
-	// reports malformed bytecode, leave jumpTargets nil (disabling fusion) and
-	// let the main CheckTable loop emit the standard VerifyError diagnostic.
-	if !globals.TraceInst && globals.Xiadd {
+	// passes (such as checkIadd -> XIADD, checkIsub -> XISUB) know every jump
+	// target PC—including targets of backward jumps occurring later in the method.
+	// If CollectJumps reports malformed bytecode, leave jumpTargets nil (disabling
+	// fusion) and let the main CheckTable loop emit the standard VerifyError diagnostic.
+	if !globals.TraceInst && (globals.Xiadd || globals.Xisub) {
 		if jumps, err := CollectJumps(code); err == nil {
 			meth.Jumps = jumps
 			meth.jumpTargets = make([]bool, len(code))
@@ -410,8 +427,12 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 			return errors.New(errMsg)
 		}
 
-		meth.Prev2Inst = meth.Prev1Inst
-		meth.Prev1Inst = prevInst{opcode: opcode, pc: meth.PC}
+		if !meth.prevUpdated {
+			meth.Prev2Inst = meth.Prev1Inst
+			meth.Prev1Inst = prevInst{opcode: code[meth.PC], pc: meth.PC}
+		} else {
+			meth.prevUpdated = false
+		}
 		meth.PC += ret
 	}
 	return nil
@@ -731,6 +752,7 @@ func checkIadd(meth *methData) int {
 		meth.Code[prev2.pc] = opcodes.XIADD                  // XIADD instruction
 		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
 		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
+		meth.recordFusedInst(opcodes.XIADD, prev2.pc)
 	}
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 sum, hence net of -1
@@ -777,8 +799,7 @@ func checkIload(meth *methData) int {
 
 	if meth.wideInEffect {
 		meth.wideInEffect = false
-		meth.Prev1Inst = prevInst{pc: -1}
-		meth.Prev2Inst = prevInst{pc: -1}
+		meth.clearPrevInsts()
 		return 3
 	}
 	return 2
@@ -1101,7 +1122,7 @@ func checkIsub(meth *methData) int {
 		return ERROR_OCCURRED
 	}
 
-	if globals.TraceInst || !globals.Xiadd { // if tracing or fusion is disabled, no optimization
+	if globals.TraceInst || !globals.Xisub { // if tracing or fusion is disabled, no optimization
 		meth.TOS -= 1
 		return 1
 	}
@@ -1127,6 +1148,7 @@ func checkIsub(meth *methData) int {
 		meth.Code[prev2.pc] = opcodes.XISUB                  // XISUB instruction
 		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // minuend local index (0-3)
 		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // subtrahend local index (0-3)
+		meth.recordFusedInst(opcodes.XISUB, prev2.pc)
 	}
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 difference, hence net of -1

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -156,9 +157,8 @@ var global Globals
 var OnWindows = runtime.GOOS == "windows"
 
 // Optimization trackers
-var XiaddFrequency int // how many times were XIADD-style optimizations performed
-var XisubFrequency int // how many times were XISUB-style optimizations performed
-var Zbytecodes int     // how many times were ZBYTECODE-style optimizations performed
+var XiaddFrequency atomic.Int64 // how many times were XIADD-style optimizations performed
+var XisubFrequency atomic.Int64 // how many times were XISUB-style optimizations performed
 
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {
@@ -201,8 +201,10 @@ func InitGlobals(progName string) *Globals {
 
 	// ----- Optimization flags
 	CacheMeths = true
-	Xiadd = false
-	Xisub = false
+	Xiadd = true
+	XiaddFrequency.Store(0)
+	Xisub = true
+	XisubFrequency.Store(0)
 
 	// ----- Tracing flags
 	TraceClass = false
