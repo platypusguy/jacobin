@@ -665,6 +665,16 @@ func TestZipOutputStream_RoundTrip_MultiEntries(t *testing.T) {
 	zipInputStreamClose([]any{zis})
 }
 
+func TestZipEncodeStringDoesNotFallbackToUTF8(t *testing.T) {
+  got := zipEncodeString("café", "ISO-8859-1")
+  if !bytes.Equal(got, []byte{0x63, 0x61, 0x66, 0xe9}) {
+    t.Fatalf("ISO-8859-1 encoding mismatch: %v", got)
+  }
+  if got := zipEncodeString("café", "unsupported-charset"); got != nil {
+    t.Fatalf("unsupported charset should not fall back to UTF-8, got %v", got)
+  }
+}
+
 func TestZipOutputStream_NoTraps_CharsetRoundTrip_And_ObjectMethods(t *testing.T) {
 	saved := ghelpers.MethodSignatures
 	defer func() { ghelpers.MethodSignatures = saved }()

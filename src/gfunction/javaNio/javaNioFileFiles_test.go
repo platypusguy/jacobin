@@ -51,6 +51,28 @@ func Test_Files_Exists_And_NotExists(t *testing.T) {
 	}
 }
 
+func Test_Files_GetOwner_UsesFileOwner(t *testing.T) {
+  globals.InitGlobals("test")
+  f := filepath.Join(t.TempDir(), "owned.txt")
+  if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+    t.Fatalf("prep: %v", err)
+  }
+  info, err := os.Stat(f)
+  if err != nil {
+    t.Fatalf("stat: %v", err)
+  }
+
+  result := filesGetOwner([]interface{}{newPath(f), object.Null})
+  ownerObj, ok := result.(*object.Object)
+  if !ok {
+    t.Fatalf("getOwner should return UserPrincipal, got %T", result)
+  }
+  nameObj, ok := ownerObj.FieldTable["name"].Fvalue.(*object.Object)
+  if !ok || object.GoStringFromStringObject(nameObj) != fileOwnerName(info) {
+    t.Fatalf("getOwner returned wrong file owner: %v", ownerObj.FieldTable["name"].Fvalue)
+  }
+}
+
 func Test_Files_IsDirectory_IsRegularFile(t *testing.T) {
 	globals.InitGlobals("test")
 	dir := t.TempDir()

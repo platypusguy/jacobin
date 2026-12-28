@@ -1124,10 +1124,8 @@ func zipEncodeString(s string, charsetName string) []byte {
 	if charsetName == "" || charsetName == "UTF-8" {
 		return []byte(s)
 	}
-	if encoded, ok := ghelpers.EncodeStringWithCharset(s, charsetName); ok {
-		return encoded
-	}
-	return []byte(s)
+	encoded, _ := ghelpers.EncodeStringWithCharset(s, charsetName)
+	return encoded
 }
 
 func zipOutputStreamNotify(params []any) any {

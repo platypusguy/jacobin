@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -2332,6 +2333,41 @@ func makeUserPrincipalObj(name string) *object.Object {
 	return upObj
 }
 
+func fileOwnerName(info fs.FileInfo) string {
+	if info == nil || info.Sys() == nil {
+		return "unknown"
+	}
+
+	sysInfo := reflect.ValueOf(info.Sys())
+	if sysInfo.Kind() == reflect.Ptr {
+		if sysInfo.IsNil() {
+			return "unknown"
+		}
+		sysInfo = sysInfo.Elem()
+	}
+	if sysInfo.Kind() != reflect.Struct {
+		return "unknown"
+	}
+	uidField := sysInfo.FieldByName("Uid")
+	if !uidField.IsValid() {
+		return "unknown"
+	}
+
+	var uid string
+	switch uidField.Kind() {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		uid = strconv.FormatUint(uidField.Uint(), 10)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		uid = strconv.FormatInt(uidField.Int(), 10)
+	default:
+		return "unknown"
+	}
+	if owner, err := user.LookupId(uid); err == nil && owner != nil && owner.Username != "" {
+		return owner.Username
+	}
+	return uid
+}
+
 // "java/nio/file/Files.getOwner(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Ljava/nio/file/attribute/UserPrincipal;"
 func filesGetOwner(params []interface{}) interface{} {
 	p, gerr := pathToGoString(params[0])
@@ -2342,14 +2378,11 @@ func filesGetOwner(params []interface{}) interface{} {
 	if len(params) > 1 {
 		opts = params[1]
 	}
-	if _, err := statWithLinkOptions(p, opts); err != nil {
+	info, err := statWithLinkOptions(p, opts)
+	if err != nil {
 		return ghelpers.GetGErrBlk(excNames.IOException, fmt.Sprintf("Files.getOwner: %s", err.Error()))
 	}
-	ownerName := "unknown"
-	if cur, err := user.Current(); err == nil && cur != nil && cur.Username != "" {
-		ownerName = cur.Username
-	}
-	return makeUserPrincipalObj(ownerName)
+	return makeUserPrincipalObj(fileOwnerName(info))
 }
 
 // "java/nio/file/Files.setOwner(Ljava/nio/file/Path;Ljava/nio/file/attribute/UserPrincipal;)Ljava/nio/file/Path;"

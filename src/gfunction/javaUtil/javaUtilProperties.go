@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // Implementation of some of the functions in Java/util/Locale.
@@ -853,7 +854,10 @@ func escapePropertiesString(s string, escapeSpace bool, escapeUnicode bool) stri
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		default:
-			if escapeUnicode && (r < 0x20 || r > 0x7e) {
+			if escapeUnicode && r > 0xFFFF {
+				r1, r2 := utf16.EncodeRune(r)
+				b.WriteString(fmt.Sprintf("\\u%04X\\u%04X", r1, r2))
+			} else if escapeUnicode && (r < 0x20 || r > 0x7e) {
 				b.WriteString(fmt.Sprintf("\\u%04X", r))
 			} else {
 				b.WriteRune(r)
