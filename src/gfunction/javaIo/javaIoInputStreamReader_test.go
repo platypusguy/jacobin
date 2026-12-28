@@ -8,6 +8,7 @@ import (
 	"jacobin/src/types"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -179,8 +180,35 @@ func TestLoad_Io_InputStreamReader(t *testing.T) {
 	ghelpers.MethodSignatures = make(map[string]ghelpers.GMeth)
 
 	Load_Io_InputStreamReader()
-	if len(ghelpers.MethodSignatures) == 0 {
-		t.Fatal("Expected signatures to be registered")
+
+	checks := []struct {
+		key   string
+		slots int
+		fn    func([]interface{}) interface{}
+	}{
+		{"java/io/InputStreamReader.<clinit>()V", 0, ghelpers.ClinitGeneric},
+		{"java/io/InputStreamReader.<init>(Ljava/io/InputStream;)V", 1, inputStreamReaderInit},
+		{"java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/lang/String;)V", 2, inputStreamReaderInitCharsetName},
+		{"java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V", 2, inputStreamReaderInitCharset},
+		{"java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/CharsetDecoder;)V", 2, inputStreamReaderInitCharsetDecoder},
+		{"java/io/InputStreamReader.close()V", 0, isrClose},
+		{"java/io/InputStreamReader.getEncoding()Ljava/lang/String;", 0, ghelpers.ReturnCharsetName},
+		{"java/io/InputStreamReader.read()I", 0, isrReadOneChar},
+		{"java/io/InputStreamReader.read([CII)I", 3, isrReadCharBufferSubset},
+		{"java/io/InputStreamReader.ready()Z", 0, isrReady},
+	}
+
+	for _, c := range checks {
+		got, ok := ghelpers.MethodSignatures[c.key]
+		if !ok {
+			t.Fatalf("missing MethodSignatures entry for %s", c.key)
+		}
+		if got.ParamSlots != c.slots {
+			t.Fatalf("%s ParamSlots expected %d, got %d", c.key, c.slots, got.ParamSlots)
+		}
+		if reflect.ValueOf(got.GFunction).Pointer() != reflect.ValueOf(c.fn).Pointer() {
+			t.Fatalf("%s GFunction mismatch", c.key)
+		}
 	}
 }
 
@@ -228,5 +256,92 @@ func TestInputStreamReader_Init_ErrorPaths(t *testing.T) {
 	_ = isrClose([]interface{}{target})
 	if res := isrClose([]interface{}{target}); res == nil {
 		t.Fatalf("expected error closing already closed reader")
+	}
+}
+
+func TestInputStreamReader_Init_CharsetName_Charset_Decoder(t *testing.T) {
+	globals.InitGlobals("test")
+
+	filePath := filepath.Join(t.TempDir(), "isr_cs_test.txt")
+	if err := os.WriteFile(filePath, []byte("XYZ"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	// 1. <init>(InputStream, String charsetName)
+	in1 := makeInputStreamObjForFile(t, filePath)
+	t1 := object.MakeEmptyObject()
+	if res := inputStreamReaderInitCharsetName([]interface{}{t1, in1, object.StringObjectFromGoString("latin1")}); res != nil {
+		t.Fatalf("inputStreamReaderInitCharsetName failed: %v", res)
+	}
+	if cs := object.GoStringFromStringObject(t1.FieldTable["$charsetName"].Fvalue.(*object.Object)); cs != "ISO-8859-1" {
+		t.Fatalf("expected ISO-8859-1, got %q", cs)
+	}
+	if ch := isrReadOneChar([]interface{}{t1}); ch != int64('X') {
+		t.Fatalf("expected 'X', got %v", ch)
+	}
+	_ = isrClose([]interface{}{t1})
+
+	// 2. <init>(InputStream, Charset) using value-field FileInputStream (like System.in)
+	fh2, err := os.Open(filePath)
+	if err != nil {
+		t.Fatalf("os.Open: %v", err)
+	}
+	in2 := object.MakeOneFieldObject(types.ClassNameFileInputStream, "value", types.FileHandle, fh2)
+	t2 := object.MakeEmptyObject()
+	csObj := makeTestCharsetObj("UTF-8")
+	if res := inputStreamReaderInitCharset([]interface{}{t2, in2, csObj}); res != nil {
+		t.Fatalf("inputStreamReaderInitCharset failed: %v", res)
+	}
+	if t2.FieldTable["charset"].Fvalue != csObj {
+		t.Fatalf("expected charset field to match csObj")
+	}
+	if ch := isrReadOneChar([]interface{}{t2}); ch != int64('X') {
+		t.Fatalf("expected 'X', got %v", ch)
+	}
+	_ = isrClose([]interface{}{t2})
+
+	// 3. <init>(InputStream, CharsetDecoder)
+	in3 := makeInputStreamObjForFile(t, filePath)
+	t3 := object.MakeEmptyObject()
+	decCls := "java/nio/charset/CharsetDecoder"
+	decObj := object.MakeEmptyObjectWithClassName(&decCls)
+	decObj.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: makeTestCharsetObj("US-ASCII")}
+	if res := inputStreamReaderInitCharsetDecoder([]interface{}{t3, in3, decObj}); res != nil {
+		t.Fatalf("inputStreamReaderInitCharsetDecoder failed: %v", res)
+	}
+	if t3.FieldTable["decoder"].Fvalue != decObj {
+		t.Fatalf("expected decoder field to match decObj")
+	}
+	if cs := object.GoStringFromStringObject(t3.FieldTable["$charsetName"].Fvalue.(*object.Object)); cs != "US-ASCII" {
+		t.Fatalf("expected US-ASCII, got %q", cs)
+	}
+	if ch := isrReadOneChar([]interface{}{t3}); ch != int64('X') {
+		t.Fatalf("expected 'X', got %v", ch)
+	}
+	_ = isrClose([]interface{}{t3})
+
+	// Error cases
+	inErr := makeInputStreamObjForFile(t, filePath)
+	defer func() { _ = inErr.FieldTable[ghelpers.FileHandle].Fvalue.(*os.File).Close() }()
+
+	if geb, ok := inputStreamReaderInitCharsetName([]interface{}{object.MakeEmptyObject(), object.Null, object.StringObjectFromGoString("UTF-8")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null InputStream, got %v", geb)
+	}
+	if geb, ok := inputStreamReaderInitCharsetName([]interface{}{object.MakeEmptyObject(), inErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null charsetName, got %v", geb)
+	}
+	if geb, ok := inputStreamReaderInitCharsetName([]interface{}{object.MakeEmptyObject(), inErr, object.StringObjectFromGoString("NO-SUCH-CS")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.UnsupportedEncodingException {
+		t.Fatalf("expected UnsupportedEncodingException, got %v", geb)
+	}
+	if geb, ok := inputStreamReaderInitCharset([]interface{}{object.MakeEmptyObject(), inErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null Charset, got %v", geb)
+	}
+	if geb, ok := inputStreamReaderInitCharsetDecoder([]interface{}{object.MakeEmptyObject(), inErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null CharsetDecoder, got %v", geb)
+	}
+	badDec := object.MakeEmptyObjectWithClassName(&decCls)
+	badDec.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: makeTestCharsetObj("NO-SUCH-CS")}
+	if geb, ok := inputStreamReaderInitCharsetDecoder([]interface{}{object.MakeEmptyObject(), inErr, badDec}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalArgumentException {
+		t.Fatalf("expected IllegalArgumentException for unsupported decoder charset, got %v", geb)
 	}
 }

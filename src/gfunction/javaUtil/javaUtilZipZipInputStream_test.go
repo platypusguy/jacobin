@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"fmt"
 	"hash/crc32"
+	"reflect"
 	"testing"
 
 	"jacobin/src/excNames"
@@ -970,4 +971,38 @@ func TestZipInputStream_ReadNBytes(t *testing.T) {
 	zipInputStreamClose([]any{zisClosed})
 	resClosedZis := zipInputStreamReadNBytes([]any{zisClosed, int64(5)})
 	assertZipErr(t, resClosedZis, excNames.IOException, "readNBytes on closed stream")
+}
+
+func TestZipInputStream_NoTrapsAndCharsetInit(t *testing.T) {
+	saved := ghelpers.MethodSignatures
+	defer func() { ghelpers.MethodSignatures = saved }()
+	ghelpers.MethodSignatures = make(map[string]ghelpers.GMeth)
+
+	initZipInputStreamTests()
+
+	trapPtr := reflect.ValueOf(ghelpers.TrapFunction).Pointer()
+	for sig, gm := range ghelpers.MethodSignatures {
+		if len(sig) >= len(zipInputStreamClassName) && sig[:len(zipInputStreamClassName)] == zipInputStreamClassName {
+			if reflect.ValueOf(gm.GFunction).Pointer() == trapPtr {
+				t.Fatalf("ZipInputStream signature %s still uses TrapFunction", sig)
+			}
+		}
+	}
+
+	// Verify 2-arg charset constructor works via MethodSignatures
+	csObj := makePropsTestCharset("ISO-8859-1")
+	inObj := newTestByteArrayInputStream(nil)
+	zisObj := object.MakeEmptyObjectWithClassName(&zipInputStreamClassName)
+	gm := ghelpers.MethodSignatures["java/util/zip/ZipInputStream.<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V"]
+	if res := gm.GFunction([]any{zisObj, inObj, csObj}); res != nil {
+		t.Fatalf("2-arg ZipInputStream.<init> failed: %v", res)
+	}
+	if st := getZipStreamState(zisObj); st == nil || st.charsetName != "ISO-8859-1" {
+		t.Fatalf("expected ISO-8859-1 state, got %+v", st)
+	}
+
+	// Unsupported charset -> IllegalArgumentException
+	badCS := makePropsTestCharset("BOGUS-CS")
+	zisBad := object.MakeEmptyObjectWithClassName(&zipInputStreamClassName)
+	assertZipErr(t, gm.GFunction([]any{zisBad, inObj, badCS}), excNames.IllegalArgumentException, "unsupported charset")
 }

@@ -45,7 +45,7 @@ func Load_Util_Zip_ZipInputStream() {
 	ghelpers.MethodSignatures["java/util/zip/ZipInputStream.<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  zipInputStreamInit,
 		}
 
 	// available()I
@@ -166,6 +166,7 @@ type zipByteReader struct {
 
 type zipStreamState struct {
 	reader         *zipByteReader
+	charsetName    string
 	currentEntry   *object.Object
 	entryEOF       bool
 	method         int64
@@ -338,10 +339,18 @@ func zipInputStreamInit(params []any) any {
 	}
 
 	var charsetObj = object.Null
+	charsetName := "UTF-8"
 	if len(params) >= 3 {
 		cs, ok := params[2].(*object.Object)
 		if !ok || cs == nil || object.IsNull(cs) {
 			return ghelpers.GetGErrBlk(excNames.NullPointerException, "ZipInputStream.<init>: null charset")
+		}
+		if rawName, hasName := ghelpers.ExtractCharsetName(cs); hasName {
+			canon, supported := ghelpers.CanonicalCharsetName(rawName)
+			if !supported {
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("ZipInputStream.<init>: unsupported charset %q", rawName))
+			}
+			charsetName = canon
 		}
 		charsetObj = cs
 	}
@@ -358,8 +367,9 @@ func zipInputStreamInit(params []any) any {
 	}
 
 	state := &zipStreamState{
-		reader: newZipByteReader(inObj),
-		closed: false,
+		reader:      newZipByteReader(inObj),
+		charsetName: charsetName,
+		closed:      false,
 	}
 	setZipStreamState(self, state)
 
@@ -426,7 +436,16 @@ func zipInputStreamGetNextEntry(params []any) any {
 			return ghelpers.GetGErrBlk(excNames.IOException, "Truncated ZIP entry name")
 		}
 	}
-	nameStr := string(nameBytes)
+	var nameStr string
+	if (flag&0x0800) == 0 && state.charsetName != "" && state.charsetName != "UTF-8" {
+		if decoded, ok := ghelpers.DecodeBytesWithCharset(nameBytes, state.charsetName); ok {
+			nameStr = decoded
+		} else {
+			nameStr = string(nameBytes)
+		}
+	} else {
+		nameStr = string(nameBytes)
+	}
 
 	// Read extra data
 	var extraBytes []byte

@@ -9,11 +9,14 @@ package javaUtil
 import (
 	"archive/zip"
 	"bytes"
+	"container/list"
 	"hash/crc32"
+	"reflect"
 	"strings"
 	"testing"
 
 	"jacobin/src/excNames"
+	"jacobin/src/frames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/gfunction/javaIo"
 	"jacobin/src/globals"
@@ -92,14 +95,23 @@ func TestZipOutputStream_Init(t *testing.T) {
 		t.Fatalf("Expected NPE for null OutputStream, got: %v", res)
 	}
 
-	// 4. Trapped 2-arg constructor
+	// 4. 2-arg charset constructor
 	meth, ok := ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.<init>(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V"]
 	if !ok || meth.GFunction == nil {
-		t.Fatal("Trapped constructor not registered")
+		t.Fatal("Charset constructor not registered")
 	}
-	trapRes := meth.GFunction(nil)
-	if trapRes == nil {
-		t.Fatal("Expected trap function return")
+	zosCS := object.MakeEmptyObjectWithClassName(&zipOutputStreamClassName)
+	csObj := makePropsTestCharset("ISO-8859-1")
+	if csRes := meth.GFunction([]any{zosCS, baos, csObj}); csRes != nil {
+		t.Fatalf("Expected successful 2-arg charset init, got %v", csRes)
+	}
+	if st := getZipOutStreamState(zosCS); st == nil || st.charsetName != "ISO-8859-1" {
+		t.Fatalf("Expected ISO-8859-1 charsetName, got %+v", st)
+	}
+	// Null charset -> NPE
+	nullCSRes := meth.GFunction([]any{object.MakeEmptyObjectWithClassName(&zipOutputStreamClassName), baos, object.Null})
+	if errBlk, ok := asGErrBlk(nullCSRes); !ok || errBlk.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("Expected NPE for null charset, got %v", nullCSRes)
 	}
 }
 
@@ -651,4 +663,96 @@ func TestZipOutputStream_RoundTrip_MultiEntries(t *testing.T) {
 	}
 
 	zipInputStreamClose([]any{zis})
+}
+
+func TestZipOutputStream_NoTraps_CharsetRoundTrip_And_ObjectMethods(t *testing.T) {
+	saved := ghelpers.MethodSignatures
+	defer func() { ghelpers.MethodSignatures = saved }()
+	ghelpers.MethodSignatures = make(map[string]ghelpers.GMeth)
+
+	initZipOutputStreamTests()
+
+	trapPtr := reflect.ValueOf(ghelpers.TrapFunction).Pointer()
+	for sig, gm := range ghelpers.MethodSignatures {
+		if strings.HasPrefix(sig, zipOutputStreamClassName+".") {
+			if reflect.ValueOf(gm.GFunction).Pointer() == trapPtr {
+				t.Fatalf("ZipOutputStream signature %s still uses TrapFunction", sig)
+			}
+		}
+	}
+
+	// ISO-8859-1 round-trip between ZipOutputStream(out, ISO-8859-1) and ZipInputStream(in, ISO-8859-1)
+	baos := newTestByteArrayOutputStream()
+	zos := object.MakeEmptyObjectWithClassName(&zipOutputStreamClassName)
+	latin1 := makePropsTestCharset("ISO-8859-1")
+	if res := zipOutputStreamInit([]any{zos, baos, latin1}); res != nil {
+		t.Fatalf("zipOutputStreamInit(ISO-8859-1) failed: %v", res)
+	}
+
+	entryObj, errBlk := CreateZipEntryObject("café.txt")
+	if errBlk != nil {
+		t.Fatalf("CreateZipEntryObject failed: %v", errBlk)
+	}
+	if res := zipOutputStreamPutNextEntry([]any{zos, entryObj}); res != nil {
+		t.Fatalf("putNextEntry failed: %v", res)
+	}
+	payload := []byte("bonjour")
+	if res := zipOutputStreamWriteByteArray([]any{zos, javaByteArrayFromGoBytes(payload)}); res != nil {
+		t.Fatalf("write failed: %v", res)
+	}
+	if res := zipOutputStreamCloseEntry([]any{zos}); res != nil {
+		t.Fatalf("closeEntry failed: %v", res)
+	}
+	if res := zipOutputStreamClose([]any{zos}); res != nil {
+		t.Fatalf("close failed: %v", res)
+	}
+
+	zipBytes := getByteArrayOutputStreamBytes(baos)
+	bais := newTestByteArrayInputStream(zipBytes)
+	zis := object.MakeEmptyObjectWithClassName(&zipInputStreamClassName)
+	if res := zipInputStreamInit([]any{zis, bais, latin1}); res != nil {
+		t.Fatalf("zipInputStreamInit(ISO-8859-1) failed: %v", res)
+	}
+	readEntry := zipInputStreamGetNextEntry([]any{zis}).(*object.Object)
+	gotName := object.GoStringFromStringObject(zipEntryGetName([]any{readEntry}).(*object.Object))
+	if gotName != "café.txt" {
+		t.Fatalf("expected ISO-8859-1 entry name %q, got %q", "café.txt", gotName)
+	}
+	readBytesObj := zipInputStreamReadAllBytes([]any{zis}).(*object.Object)
+	gotData := object.GoByteArrayFromJavaByteArray(readBytesObj.FieldTable["value"].Fvalue.([]types.JavaByte))
+	if !bytes.Equal(gotData, payload) {
+		t.Fatalf("expected payload %q, got %q", payload, gotData)
+	}
+	_ = zipInputStreamClose([]any{zis})
+
+	// Test Object lifecycle/concurrency methods on ZipOutputStream
+	zosObj := object.MakeEmptyObjectWithClassName(&zipOutputStreamClassName)
+	finalizeGm := ghelpers.MethodSignatures[zipOutputStreamClassName+".finalize()V"]
+	if res := finalizeGm.GFunction([]any{zosObj}); res != nil {
+		t.Fatalf("finalize() expected nil, got %v", res)
+	}
+
+	fs := list.New()
+	fr := frames.CreateFrame(2)
+	fr.Thread = 1
+	fs.PushFront(fr)
+
+	// Calling notify/notifyAll/wait without owning monitor -> IllegalMonitorStateException
+	if geb, ok := zipOutputStreamNotify([]any{fs, zosObj}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalMonitorStateException {
+		t.Fatalf("expected IllegalMonitorStateException from notify(), got %v", geb)
+	}
+	if geb, ok := zipOutputStreamNotifyAll([]any{fs, zosObj}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalMonitorStateException {
+		t.Fatalf("expected IllegalMonitorStateException from notifyAll(), got %v", geb)
+	}
+	if geb, ok := zipOutputStreamWait([]any{fs, zosObj, int64(1)}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalMonitorStateException {
+		t.Fatalf("expected IllegalMonitorStateException from wait(1), got %v", geb)
+	}
+	// Negative timeout -> IllegalArgumentException
+	if geb, ok := zipOutputStreamWait([]any{fs, zosObj, int64(-1)}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalArgumentException {
+		t.Fatalf("expected IllegalArgumentException for negative wait timeout, got %v", geb)
+	}
+	// Out-of-range nanos -> IllegalArgumentException
+	if geb, ok := zipOutputStreamWait([]any{fs, zosObj, int64(0), int64(1000000)}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalArgumentException {
+		t.Fatalf("expected IllegalArgumentException for nanos out of range, got %v", geb)
+	}
 }

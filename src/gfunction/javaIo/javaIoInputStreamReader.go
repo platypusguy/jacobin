@@ -33,19 +33,19 @@ func Load_Io_InputStreamReader() {
 	ghelpers.MethodSignatures["java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  inputStreamReaderInitCharsetName,
 		}
 
 	ghelpers.MethodSignatures["java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  inputStreamReaderInitCharset,
 		}
 
 	ghelpers.MethodSignatures["java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/CharsetDecoder;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  inputStreamReaderInitCharsetDecoder,
 		}
 
 	ghelpers.MethodSignatures["java/io/InputStreamReader.close()V"] =
@@ -116,6 +116,169 @@ func inputStreamReaderInit(params []interface{}) interface{} {
 	// Copy file handle into the InputStreamReader object.
 	params[0].(*object.Object).FieldTable[ghelpers.FileHandle] = fldHandle
 
+	return nil
+}
+
+func attachInputStreamToISR(self, inObj *object.Object, funcName string) *ghelpers.GErrBlk {
+	if inObj.FieldTable == nil {
+		return ghelpers.GetGErrBlk(excNames.IOException, funcName+": InputStream object lacks a ghelpers.FileHandle field")
+	}
+
+	var osFile *os.File
+	var fldHandle object.Field
+	for _, fieldName := range []string{ghelpers.FileHandle, "value"} {
+		if fld, exists := inObj.FieldTable[fieldName]; exists && fld.Fvalue != nil {
+			if f, ok := fld.Fvalue.(*os.File); ok && f != nil {
+				osFile = f
+				fldHandle = object.Field{Ftype: ghelpers.FileHandle, Fvalue: f}
+				break
+			}
+		}
+	}
+	if osFile == nil {
+		return ghelpers.GetGErrBlk(excNames.IOException, funcName+": InputStream object lacks a valid ghelpers.FileHandle field")
+	}
+
+	if _, err := osFile.Stat(); err != nil {
+		errMsg := fmt.Sprintf("%s: os.Stat failed, reason: %s", funcName, err.Error())
+		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	if fldPath, exists := inObj.FieldTable[ghelpers.FilePath]; exists {
+		self.FieldTable[ghelpers.FilePath] = fldPath
+	} else {
+		self.FieldTable[ghelpers.FilePath] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: object.JavaByteArrayFromGoString(osFile.Name()),
+		}
+	}
+	self.FieldTable[ghelpers.FileHandle] = fldHandle
+	return nil
+}
+
+// "java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/lang/String;)V"
+func inputStreamReaderInitCharsetName(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetName: InputStream is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetName: charsetName is null")
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetName: receiver is not an object")
+	}
+	inObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetName: InputStream is not an object")
+	}
+	csNameObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(csNameObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetName: charsetName is not a String")
+	}
+
+	rawName := object.GoStringFromStringObject(csNameObj)
+	canonical, ok := ghelpers.CanonicalCharsetName(rawName)
+	if !ok {
+		errMsg := fmt.Sprintf("inputStreamReaderInitCharsetName: unsupported charset %q", rawName)
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, errMsg)
+	}
+
+	if errBlk := attachInputStreamToISR(self, inObj, "inputStreamReaderInitCharsetName"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V"
+func inputStreamReaderInitCharset(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharset: InputStream is null")
+	}
+	csObj, canonical, errBlk := validateFileReaderCharset(params[2], "inputStreamReaderInitCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharset: receiver is not an object")
+	}
+	inObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharset: InputStream is not an object")
+	}
+
+	if errBlk := attachInputStreamToISR(self, inObj, "inputStreamReaderInitCharset"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/InputStreamReader.<init>(Ljava/io/InputStream;Ljava/nio/charset/CharsetDecoder;)V"
+func inputStreamReaderInitCharsetDecoder(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetDecoder: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetDecoder: InputStream is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "inputStreamReaderInitCharsetDecoder: CharsetDecoder is null")
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetDecoder: receiver is not an object")
+	}
+	inObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetDecoder: InputStream is not an object")
+	}
+	decObj, ok := params[2].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "inputStreamReaderInitCharsetDecoder: CharsetDecoder is not an object")
+	}
+
+	var csObj *object.Object
+	canonical := "UTF-8"
+	if decObj.FieldTable != nil {
+		if fld, exists := decObj.FieldTable["charset"]; exists && fld.Fvalue != nil && !object.IsNull(fld.Fvalue) {
+			if cObj, ok := fld.Fvalue.(*object.Object); ok {
+				csObj = cObj
+				if name, ok := ghelpers.ExtractCharsetName(cObj); ok {
+					canon, ok := ghelpers.CanonicalCharsetName(name)
+					if !ok {
+						errMsg := fmt.Sprintf("inputStreamReaderInitCharsetDecoder: unsupported charset %q", name)
+						return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+					}
+					canonical = canon
+				}
+			}
+		}
+	}
+
+	if errBlk := attachInputStreamToISR(self, inObj, "inputStreamReaderInitCharsetDecoder"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["decoder"] = object.Field{Ftype: "Ljava/nio/charset/CharsetDecoder;", Fvalue: decObj}
+	if csObj != nil {
+		self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
 	return nil
 }
 
