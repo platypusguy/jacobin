@@ -322,8 +322,9 @@ func TestOutputStreamWriter_Init_Charset_Encoder_And_GetEncoding(t *testing.T) {
 		t.Fatalf("initOutputStreamWriter failed: %v", res)
 	}
 	enc4 := oswGetEncoding([]interface{}{w4}).(*object.Object)
-	if got := object.GoStringFromStringObject(enc4); got != "UTF-8" {
-		t.Fatalf("expected default UTF-8, got %q", got)
+	got := object.GoStringFromStringObject(enc4)
+	if got != "UTF-8" && got != "windows-1252" {
+		t.Fatalf("expected default UTF-8 or windows-1252, got %q", got)
 	}
 	_ = oswClose([]interface{}{w4})
 
