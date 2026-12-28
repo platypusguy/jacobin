@@ -121,13 +121,13 @@ func convertInterfaceToInt64(arg interface{}) int64 {
 }
 
 // fast pop, which is short enough to be inlined by the golang compiler
-func pop(f *frames.Frame) frames.Operand {
+func pop(f *frames.Frame) (v frames.Operand) {
 	if f.TOS < 0 || globals.TraceVerbose {
 		return popTrace(f)
 	}
-	v := f.OpStack[f.TOS]
+	v = f.OpStack[f.TOS]
 	f.TOS--
-	return v
+	return
 }
 
 // pop from the operand stack with full tracing enabled.
@@ -221,7 +221,6 @@ func push(f *frames.Frame, value frames.Operand) {
 
 // push onto the operand stack with tracing and stack checking
 func pushTrace(f *frames.Frame, value frames.Operand) {
-	// if globals.TraceVerbose {
 	if f.TOS == len(f.OpStack)-1 {
 		errMsg := fmt.Sprintf("in %s.%s%s, exceeded op stack size of %d",
 			util.ConvertInternalClassNameToUserFormat(f.ClName), f.MethName, f.MethType, len(f.OpStack))
@@ -254,24 +253,6 @@ func pushTrace(f *frames.Frame, value frames.Operand) {
 					case frames.OpRef:
 						obj := value.Ref
 						TraceObject(f, "PUSH", obj)
-					// case *[]uint8:
-					// 	strPtr := x.(*[]byte)
-					// 	str := string(*strPtr)
-					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-					// 		fmt.Sprintf("%3d *[]byte: %-10s", f.TOS, str)
-					// 	trace.Trace(traceInfo)
-					// case []uint8:
-					// 	bytes := x.([]byte)
-					// 	str := string(bytes)
-					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-					// 		fmt.Sprintf("%3d []byte: %-10s", f.TOS, str)
-					// 	trace.Trace(traceInfo)
-					// case []types.JavaByte:
-					// 	bytes := x.([]types.JavaByte)
-					// 	str := object.GoStringFromJavaByteArray(bytes)
-					// 	traceInfo = fmt.Sprintf("%74s", "PUSH          TOS:") +
-					// 		fmt.Sprintf("%3d []javaByte: %-10s", f.TOS, str)
-					// 	trace.Trace(traceInfo)
 					default:
 						var valToShow interface{}
 						switch value.Cat {
@@ -295,10 +276,6 @@ func pushTrace(f *frames.Frame, value frames.Operand) {
 	if globals.TraceVerbose {
 		LogTraceStack(f)
 	} // trace the resultant stack
-	// } else { // no tracing and no checking of stack size -- fastest (and the default)
-	// 	f.TOS += 1
-	// 	f.OpStack[f.TOS] = x
-	// }
 }
 
 // determines whether classA is a subset of classB, using the stringpool indices that point to the class names
