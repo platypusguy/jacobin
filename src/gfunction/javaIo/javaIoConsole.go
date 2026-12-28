@@ -298,12 +298,12 @@ func getConsoleInputFile() (*os.File, io.Reader) {
 	return os.Stdin, os.Stdin
 }
 
-func flushConsoleWriter(w io.Writer, f *os.File) {
+// flushConsoleWriter flushes buffered writers. Do not call (*os.File).Sync():
+// Go *os.File writes are already unbuffered, and Sync() calls FlushFileBuffers
+// on Windows, which blocks indefinitely on pipes until the reader drains them.
+func flushConsoleWriter(w io.Writer) {
 	if flusher, ok := w.(interface{ Flush() error }); ok {
 		_ = flusher.Flush()
-	}
-	if f != nil {
-		_ = f.Sync()
 	}
 }
 
@@ -385,7 +385,7 @@ func consolePrintObject(params []interface{}, newLine bool) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 
-	writer, file := getConsoleOutputWriter()
+	writer, _ := getConsoleOutputWriter()
 	var err error
 	if newLine {
 		_, err = fmt.Fprintln(writer, str)
@@ -396,7 +396,7 @@ func consolePrintObject(params []interface{}, newLine bool) interface{} {
 		errMsg := fmt.Sprintf("consolePrintObject: write failed: %s", err.Error())
 		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
 	}
-	flushConsoleWriter(writer, file)
+	flushConsoleWriter(writer)
 
 	if params[0] == nil {
 		return object.Null
@@ -428,12 +428,12 @@ func consoleReadln(params []interface{}) interface{} {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
 	}
 	prompt := object.GoStringFromStringObject(promptObj)
-	writer, file := getConsoleOutputWriter()
+	writer, _ := getConsoleOutputWriter()
 	if _, err := fmt.Fprint(writer, prompt); err != nil {
 		errMsg := fmt.Sprintf("consoleReadln: prompt write failed: %s", err.Error())
 		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
 	}
-	flushConsoleWriter(writer, file)
+	flushConsoleWriter(writer)
 	return readLineFromConsole()
 }
 
@@ -477,12 +477,12 @@ func formatAndWriteWithLocale(params []interface{}) interface{} {
 		return retval
 	}
 	str := object.GoStringFromStringObject(objPtr)
-	writer, file := getConsoleOutputWriter()
+	writer, _ := getConsoleOutputWriter()
 	if _, err := fmt.Fprint(writer, str); err != nil {
 		errMsg := fmt.Sprintf("consolePrintfLocale: write failed: %s", err.Error())
 		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
 	}
-	flushConsoleWriter(writer, file)
+	flushConsoleWriter(writer)
 	return nil
 }
 

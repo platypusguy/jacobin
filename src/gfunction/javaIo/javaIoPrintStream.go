@@ -1472,9 +1472,9 @@ func printStreamWriteByte(params []any) any {
 			if err := f.Flush(); err != nil {
 				printStreamSetTrouble(self)
 			}
-		} else if f, ok := writer.(interface{ Sync() error }); ok {
-			_ = f.Sync()
 		}
+		// Do not call (*os.File).Sync(): Go *os.File writes are unbuffered,
+		// and Sync() calls FlushFileBuffers on Windows, which blocks on pipes.
 	}
 	return nil
 }
