@@ -3088,6 +3088,20 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 		}
 	})
 
+	t.Run("IdenticalLocals_FuseToXIADD", func(t *testing.T) {
+		loads := []byte{opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ILOAD_2, opcodes.ILOAD_3}
+		for i, ld := range loads {
+			code := []byte{ld, ld, opcodes.IADD, opcodes.IRETURN}
+			if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+				t.Fatalf("identical local %d failed: %v", i, err)
+			}
+			if code[0] != opcodes.XIADD || code[1] != byte(i) || code[2] != byte(i) || code[3] != opcodes.IRETURN {
+				t.Errorf("identical local %d: expected [%02X %02X %02X AC], got % X",
+					i, opcodes.XIADD, i, i, code)
+			}
+		}
+	})
+
 	t.Run("JumpTargetsOutsideSequence_FusesToXIADD", func(t *testing.T) {
 		// 0: ICONST_0
 		// 1..3: IFEQ +7 -> PC 8 (IRETURN, outside the sequence at PC 5..7)
@@ -3319,23 +3333,19 @@ func TestCheckIsub_AllPaths(t *testing.T) {
 		}
 	})
 
-	t.Run("NilJumpTargetsSkipsFusion", func(t *testing.T) {
-		meth := methData{
-			PC:          2,
-			Code:        []byte{opcodes.ILOAD_1, opcodes.ILOAD_0, opcodes.ISUB},
-			TOS:         2,
-			Prev2Inst:   prevInst{opcode: opcodes.ILOAD_1, pc: 0},
-			Prev1Inst:   prevInst{opcode: opcodes.ILOAD_0, pc: 1},
-			jumpTargets: nil,
+	t.Run("MalformedBytecodeBlocksFusion", func(t *testing.T) {
+		// Invalid opcode 0xFF causes CollectJumps to fail; CheckCodeValidity must
+		// mark all PCs unsafe for fusion and report the VerifyError without rewriting ISUB.
+		code := []byte{opcodes.ILOAD_1, opcodes.ILOAD_0, opcodes.ISUB, 0xFF}
+		var err error
+		_ = captureStderr(func() {
+			err = CheckCodeValidity(&code, cp, 5, 4, af, nil)
+		})
+		if err == nil {
+			t.Fatalf("expected error on invalid opcode 0xFF, got nil")
 		}
-		if ret := checkIsub(&meth); ret != 1 {
-			t.Fatalf("expected ret=1, got %d", ret)
-		}
-		if meth.TOS != 1 {
-			t.Errorf("expected TOS=1, got %d", meth.TOS)
-		}
-		if meth.Code[0] != opcodes.ILOAD_1 || meth.Code[1] != opcodes.ILOAD_0 || meth.Code[2] != opcodes.ISUB {
-			t.Errorf("expected no fusion when jumpTargets is nil, got % X", meth.Code)
+		if code[0] != opcodes.ILOAD_1 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ISUB {
+			t.Errorf("expected no fusion on malformed bytecode, got % X", code)
 		}
 	})
 

@@ -295,6 +295,13 @@ func TestProperties_Load_Store_Save(t *testing.T) {
 	expectErrType(t, propertiesSave([]interface{}{p1, object.Null, s("c")}), excNames.NullPointerException)
 }
 
+func TestProperties_Store_EscapesSupplementaryRunesAsUtf16Surrogates(t *testing.T) {
+  got := escapePropertiesString("face 😀", false, true)
+  if got != `face \uD83D\uDE00` {
+    t.Fatalf("supplementary rune should be represented by UTF-16 surrogate escapes, got %q", got)
+  }
+}
+
 func TestProperties_StoreToXML_And_LoadFromXML(t *testing.T) {
 	globals.InitGlobals("test")
 

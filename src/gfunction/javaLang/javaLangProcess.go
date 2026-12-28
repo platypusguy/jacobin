@@ -571,6 +571,11 @@ func getOrCreateProcessBufferedReader(params []any, hasCharset bool, cacheKey, c
 	brObj.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
 
 	self.ThMutex.Lock()
+	if existingFld, exists := self.FieldTable[cacheKey]; exists && existingFld.Fvalue != nil && !object.IsNull(existingFld.Fvalue) {
+		existing := existingFld.Fvalue
+		self.ThMutex.Unlock()
+		return existing
+	}
 	self.FieldTable[cacheKey] = object.Field{Ftype: "Ljava/io/BufferedReader;", Fvalue: brObj}
 	self.FieldTable[charsetKey] = object.Field{Ftype: types.Ref, Fvalue: canonical}
 	self.ThMutex.Unlock()
