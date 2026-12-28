@@ -1019,8 +1019,9 @@ func extractEnumOrOptionNames(arg interface{}) []string {
 		if fld, exists := v.FieldTable["map"]; exists && fld.Fvalue != nil {
 			if hm, ok := fld.Fvalue.(types.DefHashMap); ok {
 				for k, val := range hm {
+					before := len(names)
 					extractOne(val)
-					if s, ok := k.(string); ok && len(names) == 0 {
+					if s, ok := k.(string); ok && len(names) == before {
 						names = append(names, s)
 					}
 				}
