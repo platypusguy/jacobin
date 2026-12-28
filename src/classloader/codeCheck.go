@@ -386,18 +386,21 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 	meth.Prev1Inst = prevInst{pc: -1}
 	meth.Prev2Inst = prevInst{pc: -1}
 
-	// When bytecode fusion is enabled, scan jumps once up front so optimization
-	// passes (such as checkIadd -> XIADD, checkIsub -> XISUB) know every jump
-	// target PC—including targets of backward jumps occurring later in the method.
-	// If CollectJumps reports malformed bytecode, leave jumpTargets nil (disabling
-	// fusion) and let the main CheckTable loop emit the standard VerifyError diagnostic.
-	if !globals.TraceInst && (globals.Xiadd || globals.Xisub) {
-		if jumps, err := CollectJumps(code); err == nil {
-			meth.Jumps = jumps
-			meth.jumpTargets = make([]bool, len(code))
-			for _, j := range jumps {
-				meth.jumpTargets[j.TargetPC] = true
-			}
+	// Scan all jumps once up front so integrity checks and bytecode fusion
+	// passes (such as checkIadd -> XIADD, checkIsub -> XISUB) always have the
+	// complete jump table and jump-target set—including backward jumps.
+	// If CollectJumps fails on malformed bytecode, mark all PCs in jumpTargets
+	// true (disabling fusion safely without leaving jumpTargets nil) and let
+	// the main CheckTable loop emit the standard VerifyError diagnostic.
+	meth.jumpTargets = make([]bool, len(code))
+	if jumps, err := CollectJumps(code); err == nil {
+		meth.Jumps = jumps
+		for _, j := range jumps {
+			meth.jumpTargets[j.TargetPC] = true
+		}
+	} else {
+		for i := range meth.jumpTargets {
+			meth.jumpTargets[i] = true
 		}
 	}
 
@@ -728,12 +731,12 @@ func checkIadd(meth *methData) int {
 		return 1
 	}
 
-	// Do not rewrite into XIADD if there aren't two preceding instructions,
-	// if jump analysis could not complete, or if either preceding instruction
-	// or the IADD instruction itself is the target of a jump.
+	// Do not rewrite into XIADD if there aren't two preceding instructions
+	// or if either preceding instruction or the IADD instruction itself is
+	// the target of a jump.
 	prev1 := meth.Prev1Inst
 	prev2 := meth.Prev2Inst
-	if prev1.pc < 0 || prev2.pc < 0 || meth.jumpTargets == nil ||
+	if prev1.pc < 0 || prev2.pc < 0 ||
 		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
 		meth.jumpTargets[meth.PC] {
 		meth.TOS -= 1
@@ -747,8 +750,7 @@ func checkIadd(meth *methData) int {
 	// We do not yet handle the ILOAD instruction when it's outside of the 0-3 range,
 	// but we should add it shortly as part of JACOBIN-1023
 	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
-		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 &&
-		prev1.opcode != prev2.opcode {
+		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 {
 		meth.Code[prev2.pc] = opcodes.XIADD                  // XIADD instruction
 		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
 		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
@@ -1127,12 +1129,12 @@ func checkIsub(meth *methData) int {
 		return 1
 	}
 
-	// Do not rewrite into XISUB if there aren't two preceding instructions,
-	// if jump analysis could not complete, or if either preceding instruction
-	// or the ISUB instruction itself is the target of a jump.
+	// Do not rewrite into XISUB if there aren't two preceding instructions
+	// or if either preceding instruction or the ISUB instruction itself is
+	// the target of a jump.
 	prev1 := meth.Prev1Inst
 	prev2 := meth.Prev2Inst
-	if prev1.pc < 0 || prev2.pc < 0 || meth.jumpTargets == nil ||
+	if prev1.pc < 0 || prev2.pc < 0 ||
 		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
 		meth.jumpTargets[meth.PC] {
 		meth.TOS -= 1
