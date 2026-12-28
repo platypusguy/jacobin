@@ -589,6 +589,9 @@ func readCharsFromFileReader(self *object.Object, osFile *os.File, maxChars int)
 			r, size := utf8.DecodeRune(seq[:got])
 			if r == utf8.RuneError && size == 1 {
 				out = append(out, 0xFFFD)
+				if got > 1 {
+					_, _ = osFile.Seek(int64(-(got - 1)), io.SeekCurrent)
+				}
 				continue
 			}
 			if r <= 0xFFFF {
