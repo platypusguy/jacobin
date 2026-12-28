@@ -1,6 +1,7 @@
 package javaIo
 
 import (
+	"bytes"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/globals"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -495,6 +497,31 @@ func TestFileReader_TransferTo(t *testing.T) {
 	}
 	if string(gotBytes) != content {
 		t.Fatalf("expected %q, got %q", content, string(gotBytes))
+	}
+
+	// A supplementary character split at the 8192-character read boundary
+	// must be encoded as one rune by the direct-writer path.
+	unicodeContent := strings.Repeat("a", 8191) + "😀" + "tail"
+	unicodeSrc := filepath.Join(t.TempDir(), "unicode-src.txt")
+	if err := os.WriteFile(unicodeSrc, []byte(unicodeContent), 0o644); err != nil {
+		t.Fatalf("WriteFile unicode source: %v", err)
+	}
+	unicodeReader := makeTargetObj()
+	if res := initFileReaderString([]interface{}{unicodeReader, object.StringObjectFromGoString(unicodeSrc)}); res != nil {
+		t.Fatalf("initFileReaderString unicode source failed: %v", res)
+	}
+	defer func() { _ = isrClose([]interface{}{unicodeReader}) }()
+
+	var directOutput bytes.Buffer
+	directWriterObj := makeTargetObj()
+	directWriterObj.FieldTable["value"] = object.Field{Fvalue: &directOutput}
+	transferred := fileReaderTransferTo([]interface{}{unicodeReader, directWriterObj})
+	wantChars := int64(len(utf16.Encode([]rune(unicodeContent))))
+	if transferred != wantChars {
+		t.Fatalf("expected %d UTF-16 chars transferred, got %v", wantChars, transferred)
+	}
+	if directOutput.String() != unicodeContent {
+		t.Fatalf("expected direct writer output %q, got %q", unicodeContent, directOutput.String())
 	}
 
 	// Error cases: null Writer -> NPE, unsupported Writer -> IOException

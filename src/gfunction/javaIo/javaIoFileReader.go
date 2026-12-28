@@ -815,6 +815,8 @@ func fileReaderTransferTo(params []interface{}) interface{} {
 
 	const chunkSize = 8192
 	var transferred int64
+	var pendingHighSurrogate uint16
+	hasPendingHighSurrogate := false
 	for {
 		chars, eof, err := readCharsFromFileReader(self, osFile, chunkSize)
 		if err != nil {
@@ -832,9 +834,24 @@ func fileReaderTransferTo(params []interface{}) interface{} {
 					return geb
 				}
 			} else {
-				encoded := []byte(string(utf16.Decode(chars)))
-				if _, wErr := directWriter.Write(encoded); wErr != nil {
-					return ghelpers.GetGErrBlk(excNames.IOException, fmt.Sprintf("fileReaderTransferTo: write failed: %s", wErr.Error()))
+				charsToWrite := chars
+				if hasPendingHighSurrogate {
+					charsToWrite = append([]uint16{pendingHighSurrogate}, charsToWrite...)
+					hasPendingHighSurrogate = false
+				}
+				if !eof && len(charsToWrite) > 0 {
+					last := charsToWrite[len(charsToWrite)-1]
+					if last >= 0xD800 && last <= 0xDBFF {
+						pendingHighSurrogate = last
+						hasPendingHighSurrogate = true
+						charsToWrite = charsToWrite[:len(charsToWrite)-1]
+					}
+				}
+				if len(charsToWrite) > 0 {
+					encoded := []byte(string(utf16.Decode(charsToWrite)))
+					if _, wErr := directWriter.Write(encoded); wErr != nil {
+						return ghelpers.GetGErrBlk(excNames.IOException, fmt.Sprintf("fileReaderTransferTo: write failed: %s", wErr.Error()))
+					}
 				}
 			}
 			transferred += int64(len(chars))
@@ -842,6 +859,13 @@ func fileReaderTransferTo(params []interface{}) interface{} {
 		if eof || len(chars) == 0 {
 			ghelpers.EofSet(self, true)
 			break
+		}
+	}
+
+	if hasPendingHighSurrogate {
+		encoded := []byte(string(utf16.Decode([]uint16{pendingHighSurrogate})))
+		if _, wErr := directWriter.Write(encoded); wErr != nil {
+			return ghelpers.GetGErrBlk(excNames.IOException, fmt.Sprintf("fileReaderTransferTo: write failed: %s", wErr.Error()))
 		}
 	}
 
