@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -323,8 +324,12 @@ func TestOutputStreamWriter_Init_Charset_Encoder_And_GetEncoding(t *testing.T) {
 	}
 	enc4 := oswGetEncoding([]interface{}{w4}).(*object.Object)
 	got := object.GoStringFromStringObject(enc4)
-	if got != "UTF-8" && got != "windows-1252" {
-		t.Fatalf("expected default UTF-8 or windows-1252, got %q", got)
+	expected := "UTF-8"
+	if runtime.GOOS == "windows" {
+		expected = "windows-1252"
+	}
+	if got != expected {
+		t.Fatalf("expected default %s, got %q", expected, got)
 	}
 	_ = oswClose([]interface{}{w4})
 
