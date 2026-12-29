@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/globals"
 	"jacobin/src/object"
 	"jacobin/src/types"
 	"os"
@@ -60,31 +61,37 @@ func Load_Io_OutputStreamWriter() {
 		}
 
 	// -----------------------------------------
-	// traps that do nothing but return an error
+	// Additional constructors and member methods
 	// -----------------------------------------
 
 	ghelpers.MethodSignatures["java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initOutputStreamWriterCharsetName,
 		}
 
 	ghelpers.MethodSignatures["java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initOutputStreamWriterCharset,
+		}
+
+	ghelpers.MethodSignatures["java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetEncoder;)V"] =
+		ghelpers.GMeth{
+			ParamSlots: 2,
+			GFunction:  initOutputStreamWriterCharsetEncoder,
 		}
 
 	ghelpers.MethodSignatures["java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetDecoder;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initOutputStreamWriterCharsetEncoder,
 		}
 
 	ghelpers.MethodSignatures["java/io/OutputStreamWriter.getEncoding()Ljava/lang/String;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  oswGetEncoding,
 		}
 
 }
@@ -126,6 +133,216 @@ func initOutputStreamWriter(params []interface{}) interface{} {
 	params[0].(*object.Object).FieldTable[ghelpers.FileHandle] = fldHandle
 
 	return nil
+}
+
+func attachOutputStreamToOSW(self, outObj *object.Object, funcName string) *ghelpers.GErrBlk {
+	if outObj.FieldTable == nil {
+		return ghelpers.GetGErrBlk(excNames.IOException, funcName+": OutputStream object lacks a ghelpers.FileHandle field")
+	}
+
+	var osFile *os.File
+	var fldHandle object.Field
+	for _, fieldName := range []string{ghelpers.FileHandle, "value"} {
+		if fld, exists := outObj.FieldTable[fieldName]; exists && fld.Fvalue != nil {
+			if f, ok := fld.Fvalue.(*os.File); ok && f != nil {
+				osFile = f
+				fldHandle = object.Field{Ftype: ghelpers.FileHandle, Fvalue: f}
+				break
+			}
+		}
+	}
+	if osFile == nil {
+		return ghelpers.GetGErrBlk(excNames.IOException, funcName+": OutputStream object lacks a valid ghelpers.FileHandle field")
+	}
+
+	if _, err := osFile.Stat(); err != nil {
+		errMsg := fmt.Sprintf("%s: os.Stat failed, reason: %s", funcName, err.Error())
+		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	if fldPath, exists := outObj.FieldTable[ghelpers.FilePath]; exists {
+		self.FieldTable[ghelpers.FilePath] = fldPath
+	} else {
+		self.FieldTable[ghelpers.FilePath] = object.Field{
+			Ftype:  types.JavaByteArray,
+			Fvalue: object.JavaByteArrayFromGoString(osFile.Name()),
+		}
+	}
+	self.FieldTable[ghelpers.FileHandle] = fldHandle
+	return nil
+}
+
+// "java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/lang/String;)V"
+func initOutputStreamWriterCharsetName(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetName: OutputStream is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetName: charsetName is null")
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetName: receiver is not an object")
+	}
+	outObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetName: OutputStream is not an object")
+	}
+	csNameObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(csNameObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetName: charsetName is not a String")
+	}
+
+	rawName := object.GoStringFromStringObject(csNameObj)
+	canonical, ok := ghelpers.CanonicalCharsetName(rawName)
+	if !ok {
+		errMsg := fmt.Sprintf("initOutputStreamWriterCharsetName: unsupported charset %q", rawName)
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, errMsg)
+	}
+
+	if errBlk := attachOutputStreamToOSW(self, outObj, "initOutputStreamWriterCharsetName"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V"
+func initOutputStreamWriterCharset(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharset: OutputStream is null")
+	}
+	csObj, canonical, errBlk := validateFileReaderCharset(params[2], "initOutputStreamWriterCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharset: receiver is not an object")
+	}
+	outObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharset: OutputStream is not an object")
+	}
+
+	if errBlk := attachOutputStreamToOSW(self, outObj, "initOutputStreamWriterCharset"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetEncoder;)V"
+// "java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetDecoder;)V"
+func initOutputStreamWriterCharsetEncoder(params []interface{}) interface{} {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetEncoder: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetEncoder: OutputStream is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initOutputStreamWriterCharsetEncoder: CharsetEncoder is null")
+	}
+
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetEncoder: receiver is not an object")
+	}
+	outObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetEncoder: OutputStream is not an object")
+	}
+	encObj, ok := params[2].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initOutputStreamWriterCharsetEncoder: CharsetEncoder is not an object")
+	}
+
+	var csObj *object.Object
+	canonical := "UTF-8"
+	if encObj.FieldTable != nil {
+		if fld, exists := encObj.FieldTable["charset"]; exists && fld.Fvalue != nil && !object.IsNull(fld.Fvalue) {
+			if cObj, ok := fld.Fvalue.(*object.Object); ok {
+				csObj = cObj
+				if name, ok := ghelpers.ExtractCharsetName(cObj); ok {
+					canon, ok := ghelpers.CanonicalCharsetName(name)
+					if !ok {
+						errMsg := fmt.Sprintf("initOutputStreamWriterCharsetEncoder: unsupported charset %q", name)
+						return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+					}
+					canonical = canon
+				}
+			}
+		}
+	}
+
+	if errBlk := attachOutputStreamToOSW(self, outObj, "initOutputStreamWriterCharsetEncoder"); errBlk != nil {
+		return errBlk
+	}
+	self.FieldTable["encoder"] = object.Field{Ftype: "Ljava/nio/charset/CharsetEncoder;", Fvalue: encObj}
+	if csObj != nil {
+		self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/OutputStreamWriter.getEncoding()Ljava/lang/String;"
+func oswGetEncoding(params []interface{}) interface{} {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "oswGetEncoding: null receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "oswGetEncoding: receiver is not an object")
+	}
+	if self.FieldTable == nil {
+		return object.Null
+	}
+
+	// If stream is closed (missing handle or Stat fails), JDK returns null.
+	fldHandle, exists := self.FieldTable[ghelpers.FileHandle]
+	if !exists || fldHandle.Fvalue == nil {
+		return object.Null
+	}
+	if osFile, ok := fldHandle.Fvalue.(*os.File); ok {
+		if osFile == nil {
+			return object.Null
+		}
+		if _, err := osFile.Stat(); err != nil {
+			return object.Null
+		}
+	}
+
+	if fld, exists := self.FieldTable["$charsetName"]; exists {
+		if sObj, ok := fld.Fvalue.(*object.Object); ok && sObj != nil && object.IsStringObject(sObj) {
+			return sObj
+		}
+	}
+	if fld, exists := self.FieldTable["charset"]; exists {
+		if csObj, ok := fld.Fvalue.(*object.Object); ok && csObj != nil && !object.IsNull(csObj) {
+			if name, ok := ghelpers.ExtractCharsetName(csObj); ok {
+				return object.StringObjectFromGoString(name)
+			}
+		}
+	}
+	enc := globals.GetCharsetName()
+	if enc == "" {
+		enc = "UTF-8"
+	}
+	return object.StringObjectFromGoString(enc)
 }
 
 func oswClose(params []interface{}) interface{} {

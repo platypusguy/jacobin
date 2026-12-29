@@ -8,11 +8,16 @@ package javaIo
 
 import (
 	"fmt"
+	"io"
 	"jacobin/src/excNames"
 	"jacobin/src/gfunction/ghelpers"
 	"jacobin/src/gfunction/misc"
+	"jacobin/src/globals"
 	"jacobin/src/object"
+	"jacobin/src/stringPool"
 	"jacobin/src/types"
+	"os"
+	"unicode/utf16"
 )
 
 /*
@@ -55,13 +60,13 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamOutputStreamBooleanCharsetName,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamOutputStreamBooleanCharset,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/io/File;)V"] =
@@ -73,13 +78,13 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/io/File;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamFileCharsetName,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/io/File;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamFileCharset,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/lang/String;)V"] =
@@ -91,49 +96,49 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/lang/String;Ljava/lang/String;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamStringCharsetName,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.<init>(Ljava/lang/String;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  initPrintStreamStringCharset,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.append(C)Ljava/io/PrintStream;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamAppendChar,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.append(Ljava/lang/CharSequence;)Ljava/io/PrintStream;"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamAppendCharSeq,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.append(Ljava/lang/CharSequence;II)Ljava/io/PrintStream;"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamAppendCharSeqRange,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.charset()Ljava/nio/charset/Charset;"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamCharset,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.checkError()Z"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamCheckError,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.close()V"] =
 		ghelpers.GMeth{
 			ParamSlots: 0,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamClose,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.flush()V"] =
@@ -151,7 +156,7 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  PrintfLocale,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.print(B)V"] = // print byte
@@ -271,7 +276,7 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.printf(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;"] =
 		ghelpers.GMeth{
 			ParamSlots: 3,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  PrintfLocale,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.println()V"] = // println void
@@ -391,7 +396,7 @@ func Load_Io_PrintStream() {
 	ghelpers.MethodSignatures["java/io/PrintStream.write(I)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 1,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  printStreamWriteByte,
 		}
 
 	ghelpers.MethodSignatures["java/io/PrintStream.write([B)V"] =
@@ -819,4 +824,657 @@ func PrintlnObject(params []any) any {
 
 	// It's some other object.
 	return _printObject(params, true)
+}
+
+func resolvePrintStreamCharsetObj(canonical string) *object.Object {
+	if gm, exists := ghelpers.MethodSignatures["java/nio/charset/Charset.forName(Ljava/lang/String;)Ljava/nio/charset/Charset;"]; exists && gm.GFunction != nil {
+		res := gm.GFunction([]any{object.StringObjectFromGoString(canonical)})
+		if csObj, ok := res.(*object.Object); ok && csObj != nil && !object.IsNull(csObj) {
+			return csObj
+		}
+	}
+	cls := "java/nio/charset/Charset"
+	obj := object.MakeEmptyObjectWithClassName(&cls)
+	obj.FieldTable["name"] = object.Field{
+		Ftype:  types.StringClassRef,
+		Fvalue: object.StringObjectFromGoString(canonical),
+	}
+	return obj
+}
+
+func printStreamIsClosed(self *object.Object) bool {
+	if self == nil || self.FieldTable == nil {
+		return false
+	}
+	fld, exists := self.FieldTable["$closed"]
+	return exists && fld.Fvalue == types.JavaBoolTrue
+}
+
+func printStreamSetTrouble(self *object.Object) {
+	if self == nil {
+		return
+	}
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable["trouble"] = object.Field{Ftype: types.Bool, Fvalue: types.JavaBoolTrue}
+}
+
+func printStreamAutoFlushEnabled(self *object.Object) bool {
+	if self == nil || self.FieldTable == nil {
+		return false
+	}
+	fld, exists := self.FieldTable["autoFlush"]
+	return exists && (fld.Fvalue == true || fld.Fvalue == types.JavaBoolTrue)
+}
+
+func printStreamEncodingName(self *object.Object) string {
+	if self != nil && self.FieldTable != nil {
+		if fld, exists := self.FieldTable["$charsetName"]; exists {
+			if sObj, ok := fld.Fvalue.(*object.Object); ok && sObj != nil && object.IsStringObject(sObj) {
+				if canon, ok := ghelpers.CanonicalCharsetName(object.GoStringFromStringObject(sObj)); ok {
+					return canon
+				}
+			}
+		}
+		if fld, exists := self.FieldTable["charset"]; exists {
+			if csObj, ok := fld.Fvalue.(*object.Object); ok && csObj != nil && !object.IsNull(csObj) {
+				if name, ok := ghelpers.ExtractCharsetName(csObj); ok {
+					if canon, ok := ghelpers.CanonicalCharsetName(name); ok {
+						return canon
+					}
+				}
+			}
+		}
+	}
+	enc := globals.GetCharsetName()
+	if canon, ok := ghelpers.CanonicalCharsetName(enc); ok {
+		return canon
+	}
+	return "UTF-8"
+}
+
+func printStreamWriteText(self *object.Object, writer io.Writer, text string) {
+	if printStreamIsClosed(self) {
+		printStreamSetTrouble(self)
+		return
+	}
+	var data []byte
+	if self != nil && self.FieldTable != nil {
+		if _, hasCS := self.FieldTable["$charsetName"]; hasCS {
+			enc := printStreamEncodingName(self)
+			if encoded, ok := ghelpers.EncodeStringWithCharset(text, enc); ok {
+				data = encoded
+			}
+		}
+	}
+	if data == nil {
+		data = []byte(text)
+	}
+	if _, err := writer.Write(data); err != nil {
+		printStreamSetTrouble(self)
+	}
+}
+
+// "java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/lang/String;)V"
+func initPrintStreamOutputStreamBooleanCharsetName(params []any) any {
+	if len(params) < 4 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamOutputStreamBooleanCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamOutputStreamBooleanCharsetName: OutputStream is null")
+	}
+	if params[3] == nil || object.IsNull(params[3]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamOutputStreamBooleanCharsetName: encoding is null")
+	}
+	encObj, ok := params[3].(*object.Object)
+	if !ok || !object.IsStringObject(encObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamOutputStreamBooleanCharsetName: encoding is not a String")
+	}
+	rawName := object.GoStringFromStringObject(encObj)
+	canonical, ok := ghelpers.CanonicalCharsetName(rawName)
+	if !ok {
+		errMsg := fmt.Sprintf("initPrintStreamOutputStreamBooleanCharsetName: unsupported charset %q", rawName)
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, errMsg)
+	}
+
+	if res := initPrintStreamOutputStreamBoolean(params[:3]); res != nil {
+		return res
+	}
+	self := params[0].(*object.Object)
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: resolvePrintStreamCharsetObj(canonical)}
+	return nil
+}
+
+// "java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/nio/charset/Charset;)V"
+func initPrintStreamOutputStreamBooleanCharset(params []any) any {
+	if len(params) < 4 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamOutputStreamBooleanCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamOutputStreamBooleanCharset: OutputStream is null")
+	}
+	csObj, canonical, errBlk := validateFileReaderCharset(params[3], "initPrintStreamOutputStreamBooleanCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+
+	if res := initPrintStreamOutputStreamBoolean(params[:3]); res != nil {
+		return res
+	}
+	self := params[0].(*object.Object)
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/PrintStream.<init>(Ljava/io/File;Ljava/lang/String;)V"
+func initPrintStreamFileCharsetName(params []any) any {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamFileCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamFileCharsetName: File is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamFileCharsetName: charsetName is null")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamFileCharsetName: receiver is not an object")
+	}
+	fileObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamFileCharsetName: File is not an object")
+	}
+	csNameObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(csNameObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamFileCharsetName: charsetName is not a String")
+	}
+	rawName := object.GoStringFromStringObject(csNameObj)
+	canonical, ok := ghelpers.CanonicalCharsetName(rawName)
+	if !ok {
+		errMsg := fmt.Sprintf("initPrintStreamFileCharsetName: unsupported charset %q", rawName)
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, errMsg)
+	}
+
+	fld, pathStr, errBlk := extractFilePathFromFileObj(fileObj, "initPrintStreamFileCharsetName")
+	if errBlk != nil {
+		return errBlk
+	}
+	osFile, err := os.Create(pathStr)
+	if err != nil {
+		errMsg := fmt.Sprintf("initPrintStreamFileCharsetName: os.Create(%s) failed, reason: %s", pathStr, err.Error())
+		return ghelpers.GetGErrBlk(excNames.FileNotFoundException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable[ghelpers.FilePath] = fld
+	self.FieldTable[ghelpers.FileHandle] = object.Field{Ftype: ghelpers.FileHandle, Fvalue: osFile}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: resolvePrintStreamCharsetObj(canonical)}
+	return nil
+}
+
+// "java/io/PrintStream.<init>(Ljava/io/File;Ljava/nio/charset/Charset;)V"
+func initPrintStreamFileCharset(params []any) any {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamFileCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamFileCharset: File is null")
+	}
+	csObj, canonical, errBlk := validateFileReaderCharset(params[2], "initPrintStreamFileCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamFileCharset: receiver is not an object")
+	}
+	fileObj, ok := params[1].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamFileCharset: File is not an object")
+	}
+
+	fld, pathStr, errBlk := extractFilePathFromFileObj(fileObj, "initPrintStreamFileCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+	osFile, err := os.Create(pathStr)
+	if err != nil {
+		errMsg := fmt.Sprintf("initPrintStreamFileCharset: os.Create(%s) failed, reason: %s", pathStr, err.Error())
+		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable[ghelpers.FilePath] = fld
+	self.FieldTable[ghelpers.FileHandle] = object.Field{Ftype: ghelpers.FileHandle, Fvalue: osFile}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+// "java/io/PrintStream.<init>(Ljava/lang/String;Ljava/lang/String;)V"
+func initPrintStreamStringCharsetName(params []any) any {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamStringCharsetName: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamStringCharsetName: fileName is null")
+	}
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamStringCharsetName: charsetName is null")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamStringCharsetName: receiver is not an object")
+	}
+	pathObj, ok := params[1].(*object.Object)
+	if !ok || !object.IsStringObject(pathObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamStringCharsetName: fileName is not a String")
+	}
+	csNameObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(csNameObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamStringCharsetName: charsetName is not a String")
+	}
+	rawName := object.GoStringFromStringObject(csNameObj)
+	canonical, ok := ghelpers.CanonicalCharsetName(rawName)
+	if !ok {
+		errMsg := fmt.Sprintf("initPrintStreamStringCharsetName: unsupported charset %q", rawName)
+		return ghelpers.GetGErrBlk(excNames.UnsupportedEncodingException, errMsg)
+	}
+
+	pathStr := object.GoStringFromStringObject(pathObj)
+	osFile, err := os.Create(pathStr)
+	if err != nil {
+		errMsg := fmt.Sprintf("initPrintStreamStringCharsetName: os.Create(%s) failed, reason: %s", pathStr, err.Error())
+		return ghelpers.GetGErrBlk(excNames.FileNotFoundException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable[ghelpers.FilePath] = object.Field{Ftype: types.JavaByteArray, Fvalue: object.JavaByteArrayFromGoString(pathStr)}
+	self.FieldTable[ghelpers.FileHandle] = object.Field{Ftype: ghelpers.FileHandle, Fvalue: osFile}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: resolvePrintStreamCharsetObj(canonical)}
+	return nil
+}
+
+// "java/io/PrintStream.<init>(Ljava/lang/String;Ljava/nio/charset/Charset;)V"
+func initPrintStreamStringCharset(params []any) any {
+	if len(params) < 3 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamStringCharset: null receiver")
+	}
+	if params[1] == nil || object.IsNull(params[1]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "initPrintStreamStringCharset: fileName is null")
+	}
+	csObj, canonical, errBlk := validateFileReaderCharset(params[2], "initPrintStreamStringCharset")
+	if errBlk != nil {
+		return errBlk
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamStringCharset: receiver is not an object")
+	}
+	pathObj, ok := params[1].(*object.Object)
+	if !ok || !object.IsStringObject(pathObj) {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "initPrintStreamStringCharset: fileName is not a String")
+	}
+
+	pathStr := object.GoStringFromStringObject(pathObj)
+	osFile, err := os.Create(pathStr)
+	if err != nil {
+		errMsg := fmt.Sprintf("initPrintStreamStringCharset: os.Create(%s) failed, reason: %s", pathStr, err.Error())
+		return ghelpers.GetGErrBlk(excNames.IOException, errMsg)
+	}
+
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable[ghelpers.FilePath] = object.Field{Ftype: types.JavaByteArray, Fvalue: object.JavaByteArrayFromGoString(pathStr)}
+	self.FieldTable[ghelpers.FileHandle] = object.Field{Ftype: ghelpers.FileHandle, Fvalue: osFile}
+	self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: csObj}
+	self.FieldTable["$charsetName"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.StringObjectFromGoString(canonical)}
+	return nil
+}
+
+func charSequenceToGoString(arg any) (string, *ghelpers.GErrBlk) {
+	if arg == nil || object.IsNull(arg) {
+		return types.NullString, nil
+	}
+	obj, ok := arg.(*object.Object)
+	if !ok {
+		return "", ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("charSequenceToGoString: expected *object.Object, observed %T", arg))
+	}
+	if object.IsStringObject(obj) {
+		return object.GoStringFromStringObject(obj), nil
+	}
+	if obj.KlassName != 0 && obj.KlassName != types.InvalidStringIndex {
+		if clsPtr := stringPool.GetStringPointer(obj.KlassName); clsPtr != nil {
+			if gm, exists := ghelpers.MethodSignatures[*clsPtr+".toString()Ljava/lang/String;"]; exists && gm.GFunction != nil {
+				res := gm.GFunction([]any{obj})
+				if geb, isErr := res.(*ghelpers.GErrBlk); isErr {
+					return "", geb
+				}
+				if sObj, ok := res.(*object.Object); ok && sObj != nil && !object.IsNull(sObj) && object.IsStringObject(sObj) {
+					return object.GoStringFromStringObject(sObj), nil
+				}
+			}
+		}
+	}
+	if obj.FieldTable != nil {
+		// Handle StringBuilder / StringBuffer value field directly if not registered.
+		if fld, exists := obj.FieldTable["value"]; exists && fld.Fvalue != nil {
+			switch v := fld.Fvalue.(type) {
+			case []byte:
+				return string(v), nil
+			case []types.JavaByte:
+				return object.GoStringFromJavaByteArray(v), nil
+			}
+		}
+		// Handle CharBuffer directly if not registered.
+		if hbFld, hasHB := obj.FieldTable["hb"]; hasHB {
+			pos, okPos := ghelpers.GetInt64Val(obj.FieldTable["position"].Fvalue)
+			lim, okLim := ghelpers.GetInt64Val(obj.FieldTable["limit"].Fvalue)
+			off, _ := ghelpers.GetInt64Val(obj.FieldTable["offset"].Fvalue)
+			if okPos && okLim && lim >= pos {
+				var backing []int64
+				switch v := hbFld.Fvalue.(type) {
+				case *object.Object:
+					backing, _ = v.FieldTable["value"].Fvalue.([]int64)
+				case []int64:
+					backing = v
+				}
+				if backing != nil && off+lim <= int64(len(backing)) {
+					u16 := make([]uint16, lim-pos)
+					for i := int64(0); i < lim-pos; i++ {
+						u16[i] = uint16(backing[off+pos+i])
+					}
+					return string(utf16.Decode(u16)), nil
+				}
+			}
+		}
+	}
+	return object.StringifyAnythingGo(obj), nil
+}
+
+// "java/io/PrintStream.append(C)Ljava/io/PrintStream;"
+func printStreamAppendChar(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamAppendChar: missing character argument")
+	}
+	self, _ := params[0].(*object.Object)
+	writer, ok := GetPrintStreamWriter(params[0])
+	if !ok {
+		if printStreamIsClosed(self) {
+			printStreamSetTrouble(self)
+			return params[0]
+		}
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("printStreamAppendChar: Expected io.Writer, observed %T", params[0]))
+	}
+	chVal, ok := ghelpers.GetInt64Val(params[1])
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("printStreamAppendChar: expected char, observed %T", params[1]))
+	}
+	printStreamWriteText(self, writer, string(rune(uint16(chVal))))
+	return params[0]
+}
+
+// "java/io/PrintStream.append(Ljava/lang/CharSequence;)Ljava/io/PrintStream;"
+func printStreamAppendCharSeq(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamAppendCharSeq: missing CharSequence argument")
+	}
+	self, _ := params[0].(*object.Object)
+	writer, ok := GetPrintStreamWriter(params[0])
+	if !ok {
+		if printStreamIsClosed(self) {
+			printStreamSetTrouble(self)
+			return params[0]
+		}
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("printStreamAppendCharSeq: Expected io.Writer, observed %T", params[0]))
+	}
+	str, errBlk := charSequenceToGoString(params[1])
+	if errBlk != nil {
+		return errBlk
+	}
+	printStreamWriteText(self, writer, str)
+	return params[0]
+}
+
+// "java/io/PrintStream.append(Ljava/lang/CharSequence;II)Ljava/io/PrintStream;"
+func printStreamAppendCharSeqRange(params []any) any {
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamAppendCharSeqRange: missing arguments")
+	}
+	self, _ := params[0].(*object.Object)
+	writer, ok := GetPrintStreamWriter(params[0])
+	if !ok {
+		if printStreamIsClosed(self) {
+			printStreamSetTrouble(self)
+			return params[0]
+		}
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("printStreamAppendCharSeqRange: Expected io.Writer, observed %T", params[0]))
+	}
+	str, errBlk := charSequenceToGoString(params[1])
+	if errBlk != nil {
+		return errBlk
+	}
+	start, okStart := ghelpers.GetInt64Val(params[2])
+	end, okEnd := ghelpers.GetInt64Val(params[3])
+	if !okStart || !okEnd {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamAppendCharSeqRange: invalid start/end indices")
+	}
+	u16 := utf16.Encode([]rune(str))
+	if start < 0 || end < 0 || start > end || end > int64(len(u16)) {
+		errMsg := fmt.Sprintf("printStreamAppendCharSeqRange: start=%d, end=%d, length=%d", start, end, len(u16))
+		return ghelpers.GetGErrBlk(excNames.IndexOutOfBoundsException, errMsg)
+	}
+	sub := string(utf16.Decode(u16[start:end]))
+	printStreamWriteText(self, writer, sub)
+	return params[0]
+}
+
+// "java/io/PrintStream.charset()Ljava/nio/charset/Charset;"
+func printStreamCharset(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "printStreamCharset: null receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamCharset: receiver is not an object")
+	}
+	if self.FieldTable != nil {
+		if fld, exists := self.FieldTable["charset"]; exists && fld.Fvalue != nil && !object.IsNull(fld.Fvalue) {
+			if csObj, ok := fld.Fvalue.(*object.Object); ok {
+				return csObj
+			}
+		}
+	}
+	return resolvePrintStreamCharsetObj(printStreamEncodingName(self))
+}
+
+// "java/io/PrintStream.checkError()Z"
+func printStreamCheckError(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "printStreamCheckError: null receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamCheckError: receiver is not an object")
+	}
+	if !printStreamIsClosed(self) {
+		if writer, ok := GetPrintStreamWriter(self); ok {
+			if f, ok := writer.(interface{ Flush() error }); ok {
+				if err := f.Flush(); err != nil {
+					printStreamSetTrouble(self)
+				}
+			}
+		}
+	}
+	if self.FieldTable != nil {
+		if fld, exists := self.FieldTable["trouble"]; exists && (fld.Fvalue == types.JavaBoolTrue || fld.Fvalue == true) {
+			return types.JavaBoolTrue
+		}
+	}
+	return types.JavaBoolFalse
+}
+
+// "java/io/PrintStream.close()V"
+func printStreamClose(params []any) any {
+	if len(params) < 1 || params[0] == nil || object.IsNull(params[0]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "printStreamClose: null receiver")
+	}
+	self, ok := params[0].(*object.Object)
+	if !ok {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamClose: receiver is not an object")
+	}
+	if printStreamIsClosed(self) {
+		return nil
+	}
+	if self.FieldTable == nil {
+		self.FieldTable = make(map[string]object.Field)
+	}
+	self.FieldTable["$closed"] = object.Field{Ftype: types.Bool, Fvalue: types.JavaBoolTrue}
+
+	// Flush before closing if supported.
+	if writer, ok := GetPrintStreamWriter(self); ok {
+		if f, ok := writer.(interface{ Flush() error }); ok {
+			if err := f.Flush(); err != nil {
+				printStreamSetTrouble(self)
+			}
+		}
+	}
+
+	// Close wrapped Java OutputStream if present and registered.
+	if outFld, exists := self.FieldTable["out"]; exists && outFld.Fvalue != nil && !object.IsNull(outFld.Fvalue) {
+		if outObj, ok := outFld.Fvalue.(*object.Object); ok {
+			if outObj.KlassName != 0 && outObj.KlassName != types.InvalidStringIndex {
+				if clsPtr := stringPool.GetStringPointer(outObj.KlassName); clsPtr != nil {
+					if gm, hasClose := ghelpers.MethodSignatures[*clsPtr+".close()V"]; hasClose && gm.GFunction != nil {
+						if res := gm.GFunction([]any{outObj}); res != nil {
+							if _, isErr := res.(*ghelpers.GErrBlk); isErr {
+								printStreamSetTrouble(self)
+							}
+						}
+						return nil
+					}
+				}
+			}
+		}
+	}
+
+	// Otherwise close underlying Go closer (avoiding process stdout/stderr).
+	if writer, ok := GetPrintStreamWriter(self); ok {
+		if f, isFile := writer.(*os.File); isFile {
+			if f != os.Stdout && f != os.Stderr {
+				if err := f.Close(); err != nil {
+					printStreamSetTrouble(self)
+				}
+			}
+		} else if closer, isCloser := writer.(io.Closer); isCloser {
+			if err := closer.Close(); err != nil {
+				printStreamSetTrouble(self)
+			}
+		}
+	}
+	return nil
+}
+
+// "java/io/PrintStream.format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;"
+// "java/io/PrintStream.printf(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;"
+func PrintfLocale(params []any) any {
+	if len(params) < 4 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "PrintfLocale: insufficient parameters")
+	}
+	self, _ := params[0].(*object.Object)
+	writer, ok := GetPrintStreamWriter(params[0])
+	if !ok {
+		if printStreamIsClosed(self) {
+			printStreamSetTrouble(self)
+			return params[0]
+		}
+		errMsg := fmt.Sprintf("PrintfLocale: Expected io.Writer, observed %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	// Null locale is valid (means no localization / Locale.ROOT).
+	if params[1] != nil && !object.IsNull(params[1]) {
+		if _, errBlk := ghelpers.LocFromObject(params[1]); errBlk != nil {
+			return errBlk
+		}
+	}
+
+	if params[2] == nil || object.IsNull(params[2]) {
+		return ghelpers.GetGErrBlk(excNames.NullPointerException, "PrintfLocale: format string is null")
+	}
+	fmtObj, ok := params[2].(*object.Object)
+	if !ok || !object.IsStringObject(fmtObj) {
+		errMsg := fmt.Sprintf("PrintfLocale: expected String format, observed %T", params[2])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+
+	var argsArg any
+	if params[3] == nil || object.IsNull(params[3]) {
+		argsArg = object.MakeArrayFromRawArray([]*object.Object{})
+	} else {
+		if _, ok := params[3].(*object.Object); !ok {
+			errMsg := fmt.Sprintf("PrintfLocale: expected Object[] args, observed %T", params[3])
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+		}
+		argsArg = params[3]
+	}
+
+	retval := misc.StringFormatter([]any{fmtObj, argsArg})
+	objPtr, ok := retval.(*object.Object)
+	if !ok {
+		return retval
+	}
+	str := object.GoStringFromStringObject(objPtr)
+	printStreamWriteText(self, writer, str)
+	return params[0]
+}
+
+// "java/io/PrintStream.write(I)V"
+func printStreamWriteByte(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "printStreamWriteByte: missing byte argument")
+	}
+	self, _ := params[0].(*object.Object)
+	if printStreamIsClosed(self) {
+		printStreamSetTrouble(self)
+		return nil
+	}
+	writer, ok := GetPrintStreamWriter(params[0])
+	if !ok {
+		errMsg := fmt.Sprintf("printStreamWriteByte: Expected io.Writer, observed %T", params[0])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+	bVal, ok := ghelpers.GetInt64Val(params[1])
+	if !ok {
+		errMsg := fmt.Sprintf("printStreamWriteByte: expected int, observed %T", params[1])
+		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, errMsg)
+	}
+	b := byte(bVal & 0xFF)
+	if _, err := writer.Write([]byte{b}); err != nil {
+		printStreamSetTrouble(self)
+		return nil
+	}
+	if b == '\n' && printStreamAutoFlushEnabled(self) {
+		if f, ok := writer.(interface{ Flush() error }); ok {
+			if err := f.Flush(); err != nil {
+				printStreamSetTrouble(self)
+			}
+		}
+		// Do not call (*os.File).Sync(): Go *os.File writes are unbuffered,
+		// and Sync() calls FlushFileBuffers on Windows, which blocks on pipes.
+	}
+	return nil
 }

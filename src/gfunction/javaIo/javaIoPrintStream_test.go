@@ -17,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -1089,5 +1090,227 @@ func TestPrintStream_WriteFromByteArray(t *testing.T) {
 	errRes = PrintFlush([]any{object.MakeEmptyObject()})
 	if _, isErr := errRes.(*ghelpers.GErrBlk); !isErr {
 		t.Errorf("Expected GErrBlk for PrintFlush with invalid writer, got %v", errRes)
+	}
+}
+
+func TestLoad_Io_PrintStream_NoTraps(t *testing.T) {
+	saved := ghelpers.MethodSignatures
+	defer func() { ghelpers.MethodSignatures = saved }()
+	ghelpers.MethodSignatures = make(map[string]ghelpers.GMeth)
+
+	Load_Io_PrintStream()
+
+	trapPtr := reflect.ValueOf(ghelpers.TrapFunction).Pointer()
+	for sig, gm := range ghelpers.MethodSignatures {
+		if reflect.ValueOf(gm.GFunction).Pointer() == trapPtr {
+			t.Fatalf("PrintStream signature %s still uses TrapFunction", sig)
+		}
+	}
+
+	checks := []struct {
+		key   string
+		slots int
+		fn    func([]any) any
+	}{
+		{"java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/lang/String;)V", 3, initPrintStreamOutputStreamBooleanCharsetName},
+		{"java/io/PrintStream.<init>(Ljava/io/OutputStream;ZLjava/nio/charset/Charset;)V", 3, initPrintStreamOutputStreamBooleanCharset},
+		{"java/io/PrintStream.<init>(Ljava/io/File;Ljava/lang/String;)V", 2, initPrintStreamFileCharsetName},
+		{"java/io/PrintStream.<init>(Ljava/io/File;Ljava/nio/charset/Charset;)V", 2, initPrintStreamFileCharset},
+		{"java/io/PrintStream.<init>(Ljava/lang/String;Ljava/lang/String;)V", 2, initPrintStreamStringCharsetName},
+		{"java/io/PrintStream.<init>(Ljava/lang/String;Ljava/nio/charset/Charset;)V", 2, initPrintStreamStringCharset},
+		{"java/io/PrintStream.append(C)Ljava/io/PrintStream;", 1, printStreamAppendChar},
+		{"java/io/PrintStream.append(Ljava/lang/CharSequence;)Ljava/io/PrintStream;", 1, printStreamAppendCharSeq},
+		{"java/io/PrintStream.append(Ljava/lang/CharSequence;II)Ljava/io/PrintStream;", 3, printStreamAppendCharSeqRange},
+		{"java/io/PrintStream.charset()Ljava/nio/charset/Charset;", 0, printStreamCharset},
+		{"java/io/PrintStream.checkError()Z", 0, printStreamCheckError},
+		{"java/io/PrintStream.close()V", 0, printStreamClose},
+		{"java/io/PrintStream.format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;", 3, PrintfLocale},
+		{"java/io/PrintStream.printf(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;", 3, PrintfLocale},
+		{"java/io/PrintStream.write(I)V", 1, printStreamWriteByte},
+	}
+
+	for _, c := range checks {
+		got, ok := ghelpers.MethodSignatures[c.key]
+		if !ok {
+			t.Fatalf("missing MethodSignatures entry for %s", c.key)
+		}
+		if got.ParamSlots != c.slots {
+			t.Fatalf("%s ParamSlots expected %d, got %d", c.key, c.slots, got.ParamSlots)
+		}
+		if reflect.ValueOf(got.GFunction).Pointer() != reflect.ValueOf(c.fn).Pointer() {
+			t.Fatalf("%s GFunction mismatch", c.key)
+		}
+	}
+}
+
+func TestPrintStream_CharsetConstructorsAndCharsetGetter(t *testing.T) {
+	globals.InitGlobals("test")
+	dir := t.TempDir()
+	psCls := "java/io/PrintStream"
+
+	// 1. (OutputStream, boolean, String)
+	outBuf := new(bytes.Buffer)
+	underOut := printStreamReceiver(outBuf)
+	ps1 := object.MakeEmptyObjectWithClassName(&psCls)
+	if res := initPrintStreamOutputStreamBooleanCharsetName([]any{ps1, underOut, types.JavaBoolTrue, object.StringObjectFromGoString("latin1")}); res != nil {
+		t.Fatalf("initPrintStreamOutputStreamBooleanCharsetName failed: %v", res)
+	}
+	cs1 := printStreamCharset([]any{ps1}).(*object.Object)
+	if name, ok := ghelpers.ExtractCharsetName(cs1); !ok || name != "ISO-8859-1" {
+		t.Fatalf("expected ISO-8859-1, got %q (ok=%v)", name, ok)
+	}
+
+	// 2. (OutputStream, boolean, Charset)
+	ps2 := object.MakeEmptyObjectWithClassName(&psCls)
+	csUTF16BE := makeTestCharsetObj("UTF-16BE")
+	if res := initPrintStreamOutputStreamBooleanCharset([]any{ps2, underOut, types.JavaBoolFalse, csUTF16BE}); res != nil {
+		t.Fatalf("initPrintStreamOutputStreamBooleanCharset failed: %v", res)
+	}
+	if gotCS := printStreamCharset([]any{ps2}); gotCS != csUTF16BE {
+		t.Fatalf("expected exact Charset object back")
+	}
+
+	// 3. (File, String) & (File, Charset)
+	f1 := filepath.Join(dir, "ps_f1.txt")
+	ps3 := object.MakeEmptyObjectWithClassName(&psCls)
+	if res := initPrintStreamFileCharsetName([]any{ps3, makeJavaFileObj(f1), object.StringObjectFromGoString("UTF-8")}); res != nil {
+		t.Fatalf("initPrintStreamFileCharsetName failed: %v", res)
+	}
+	_ = printStreamAppendCharSeq([]any{ps3, object.StringObjectFromGoString("file1")})
+	_ = printStreamClose([]any{ps3})
+	if data, err := os.ReadFile(f1); err != nil || string(data) != "file1" {
+		t.Fatalf("expected %q, got %q (err=%v)", "file1", string(data), err)
+	}
+
+	f2 := filepath.Join(dir, "ps_f2.txt")
+	ps4 := object.MakeEmptyObjectWithClassName(&psCls)
+	if res := initPrintStreamFileCharset([]any{ps4, makeJavaFileObj(f2), makeTestCharsetObj("ISO-8859-1")}); res != nil {
+		t.Fatalf("initPrintStreamFileCharset failed: %v", res)
+	}
+	_ = printStreamAppendCharSeq([]any{ps4, object.StringObjectFromGoString("café")})
+	_ = printStreamClose([]any{ps4})
+	if data, err := os.ReadFile(f2); err != nil || !bytes.Equal(data, []byte{'c', 'a', 'f', 0xE9}) {
+		t.Fatalf("expected ISO-8859-1 bytes for café, got %x (err=%v)", data, err)
+	}
+
+	// 4. (String, String) & (String, Charset)
+	f3 := filepath.Join(dir, "ps_s1.txt")
+	ps5 := object.MakeEmptyObjectWithClassName(&psCls)
+	if res := initPrintStreamStringCharsetName([]any{ps5, object.StringObjectFromGoString(f3), object.StringObjectFromGoString("US-ASCII")}); res != nil {
+		t.Fatalf("initPrintStreamStringCharsetName failed: %v", res)
+	}
+	_ = printStreamAppendChar([]any{ps5, int64('A')})
+	_ = printStreamClose([]any{ps5})
+	if data, err := os.ReadFile(f3); err != nil || string(data) != "A" {
+		t.Fatalf("expected %q, got %q (err=%v)", "A", string(data), err)
+	}
+
+	f4 := filepath.Join(dir, "ps_s2.txt")
+	ps6 := object.MakeEmptyObjectWithClassName(&psCls)
+	if res := initPrintStreamStringCharset([]any{ps6, object.StringObjectFromGoString(f4), makeTestCharsetObj("UTF-8")}); res != nil {
+		t.Fatalf("initPrintStreamStringCharset failed: %v", res)
+	}
+	_ = printStreamClose([]any{ps6})
+
+	// Default charset() when no charset field set
+	psDefault := printStreamReceiver(new(bytes.Buffer))
+	csDef := printStreamCharset([]any{psDefault}).(*object.Object)
+	if name, ok := ghelpers.ExtractCharsetName(csDef); !ok || name != "UTF-8" {
+		t.Fatalf("expected default UTF-8, got %q (ok=%v)", name, ok)
+	}
+
+	// Error cases
+	if geb, ok := initPrintStreamOutputStreamBooleanCharsetName([]any{object.MakeEmptyObject(), underOut, types.JavaBoolFalse, object.StringObjectFromGoString("BOGUS")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.UnsupportedEncodingException {
+		t.Fatalf("expected UnsupportedEncodingException, got %v", geb)
+	}
+	if geb, ok := initPrintStreamFileCharsetName([]any{object.MakeEmptyObject(), object.Null, object.StringObjectFromGoString("UTF-8")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null File, got %v", geb)
+	}
+	if geb, ok := initPrintStreamStringCharset([]any{object.MakeEmptyObject(), object.StringObjectFromGoString(f4), object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null Charset, got %v", geb)
+	}
+}
+
+func TestPrintStream_Append_PrintfLocale_WriteByte_CheckError_Close(t *testing.T) {
+	globals.InitGlobals("test")
+
+	buf := new(bytes.Buffer)
+	ps := printStreamReceiver(buf)
+
+	// append(C), append(CharSequence), append(null), append(CharSequence, int, int), append(null, 1, 3)
+	if ret := printStreamAppendChar([]any{ps, int64('!')}); ret != ps {
+		t.Fatalf("append(C) expected receiver, got %v", ret)
+	}
+	if ret := printStreamAppendCharSeq([]any{ps, object.StringObjectFromGoString("abc")}); ret != ps {
+		t.Fatalf("append(CharSequence) expected receiver, got %v", ret)
+	}
+	if ret := printStreamAppendCharSeq([]any{ps, object.Null}); ret != ps {
+		t.Fatalf("append(null) expected receiver, got %v", ret)
+	}
+	if ret := printStreamAppendCharSeqRange([]any{ps, object.StringObjectFromGoString("hello"), int64(1), int64(4)}); ret != ps {
+		t.Fatalf("append(csq, start, end) expected receiver, got %v", ret)
+	}
+	if ret := printStreamAppendCharSeqRange([]any{ps, object.Null, int64(1), int64(3)}); ret != ps {
+		t.Fatalf("append(null, 1, 3) expected receiver, got %v", ret)
+	}
+	if buf.String() != "!abcnull" + "ell" + "ul" {
+		t.Fatalf("unexpected append output: %q", buf.String())
+	}
+
+	// append(csq, start, end) OOB -> IndexOutOfBoundsException
+	if geb, ok := printStreamAppendCharSeqRange([]any{ps, object.StringObjectFromGoString("hi"), int64(0), int64(5)}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IndexOutOfBoundsException {
+		t.Fatalf("expected IndexOutOfBoundsException, got %v", geb)
+	}
+
+	// format/printf(Locale, String, Object[])
+	buf.Reset()
+	loc := ghelpers.LocToObject(ghelpers.Loc{Language: "en", Country: "US"})
+	args := makeObjectRefArray(object.StringObjectFromGoString("World"))
+	if ret := PrintfLocale([]any{ps, loc, object.StringObjectFromGoString("Hi %s"), args}); ret != ps {
+		t.Fatalf("PrintfLocale expected receiver, got %v", ret)
+	}
+	if ret := PrintfLocale([]any{ps, object.Null, object.StringObjectFromGoString("!"), object.Null}); ret != ps {
+		t.Fatalf("PrintfLocale(null locale, null args) expected receiver, got %v", ret)
+	}
+	if buf.String() != "Hi World!" {
+		t.Fatalf("unexpected PrintfLocale output: %q", buf.String())
+	}
+	if geb, ok := PrintfLocale([]any{ps, loc, object.Null, args}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null format in PrintfLocale, got %v", geb)
+	}
+
+	// write(I)V writes low 8 bits
+	buf.Reset()
+	if res := printStreamWriteByte([]any{ps, int64(0x141)}); res != nil { // low byte 0x41 = 'A'
+		t.Fatalf("printStreamWriteByte failed: %v", res)
+	}
+	if buf.String() != "A" {
+		t.Fatalf("expected %q from write(0x141), got %q", "A", buf.String())
+	}
+
+	// checkError() is false before any error
+	if ce := printStreamCheckError([]any{ps}); ce != types.JavaBoolFalse {
+		t.Fatalf("expected checkError() == JavaBoolFalse, got %v", ce)
+	}
+
+	// Failing writer sets trouble -> checkError() returns JavaBoolTrue
+	failPS := printStreamReceiver(failingWriter{err: errors.New("boom")})
+	if res := printStreamWriteByte([]any{failPS, int64('x')}); res != nil {
+		t.Fatalf("write(I) on PrintStream must not throw IOException, got %v", res)
+	}
+	if ce := printStreamCheckError([]any{failPS}); ce != types.JavaBoolTrue {
+		t.Fatalf("expected checkError() == JavaBoolTrue after write error, got %v", ce)
+	}
+
+	// close() is idempotent and subsequent write sets trouble
+	if res := printStreamClose([]any{ps}); res != nil {
+		t.Fatalf("close() failed: %v", res)
+	}
+	if res := printStreamClose([]any{ps}); res != nil {
+		t.Fatalf("second close() failed: %v", res)
+	}
+	_ = printStreamWriteByte([]any{ps, int64('z')})
+	if ce := printStreamCheckError([]any{ps}); ce != types.JavaBoolTrue {
+		t.Fatalf("expected checkError() == JavaBoolTrue after writing to closed PrintStream, got %v", ce)
 	}
 }

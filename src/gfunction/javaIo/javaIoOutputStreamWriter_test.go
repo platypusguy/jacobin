@@ -8,6 +8,8 @@ import (
 	"jacobin/src/types"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -166,8 +168,37 @@ func TestLoad_Io_OutputStreamWriter(t *testing.T) {
 	ghelpers.MethodSignatures = make(map[string]ghelpers.GMeth)
 
 	Load_Io_OutputStreamWriter()
-	if len(ghelpers.MethodSignatures) == 0 {
-		t.Fatal("Expected signatures to be registered")
+
+	checks := []struct {
+		key   string
+		slots int
+		fn    func([]interface{}) interface{}
+	}{
+		{"java/io/OutputStreamWriter.<clinit>()V", 0, ghelpers.ClinitGeneric},
+		{"java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;)V", 1, initOutputStreamWriter},
+		{"java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/lang/String;)V", 2, initOutputStreamWriterCharsetName},
+		{"java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V", 2, initOutputStreamWriterCharset},
+		{"java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetEncoder;)V", 2, initOutputStreamWriterCharsetEncoder},
+		{"java/io/OutputStreamWriter.<init>(Ljava/io/OutputStream;Ljava/nio/charset/CharsetDecoder;)V", 2, initOutputStreamWriterCharsetEncoder},
+		{"java/io/OutputStreamWriter.close()V", 0, oswClose},
+		{"java/io/OutputStreamWriter.flush()V", 0, oswFlush},
+		{"java/io/OutputStreamWriter.getEncoding()Ljava/lang/String;", 0, oswGetEncoding},
+		{"java/io/OutputStreamWriter.write(I)V", 1, oswWriteOneChar},
+		{"java/io/OutputStreamWriter.write([CII)V", 3, oswWriteCharBuffer},
+		{"java/io/OutputStreamWriter.write(Ljava/lang/String;II)V", 3, oswWriteString},
+	}
+
+	for _, c := range checks {
+		got, ok := ghelpers.MethodSignatures[c.key]
+		if !ok {
+			t.Fatalf("missing MethodSignatures entry for %s", c.key)
+		}
+		if got.ParamSlots != c.slots {
+			t.Fatalf("%s ParamSlots expected %d, got %d", c.key, c.slots, got.ParamSlots)
+		}
+		if reflect.ValueOf(got.GFunction).Pointer() != reflect.ValueOf(c.fn).Pointer() {
+			t.Fatalf("%s GFunction mismatch", c.key)
+		}
 	}
 }
 
@@ -221,5 +252,113 @@ func TestOutputStreamWriter_Init_ErrorPaths(t *testing.T) {
 	}
 	if res := oswFlush([]interface{}{target}); res == nil {
 		t.Fatalf("expected error when flushing closed stream")
+	}
+}
+
+func TestOutputStreamWriter_Init_Charset_Encoder_And_GetEncoding(t *testing.T) {
+	globals.InitGlobals("test")
+	dir := t.TempDir()
+
+	// 1. <init>(OutputStream, String charsetName) + getEncoding()
+	f1 := filepath.Join(dir, "osw_cs1.txt")
+	out1 := makeOutputStreamObjForFile(t, f1)
+	w1 := object.MakeEmptyObject()
+	if res := initOutputStreamWriterCharsetName([]interface{}{w1, out1, object.StringObjectFromGoString("latin1")}); res != nil {
+		t.Fatalf("initOutputStreamWriterCharsetName failed: %v", res)
+	}
+	enc1 := oswGetEncoding([]interface{}{w1}).(*object.Object)
+	if got := object.GoStringFromStringObject(enc1); got != "ISO-8859-1" {
+		t.Fatalf("expected ISO-8859-1, got %q", got)
+	}
+	_ = oswWriteString([]interface{}{w1, object.StringObjectFromGoString("OK"), int64(0), int64(2)})
+	_ = oswClose([]interface{}{w1})
+
+	// After close, getEncoding() returns null per JDK spec
+	if encClosed := oswGetEncoding([]interface{}{w1}); encClosed != object.Null {
+		t.Fatalf("expected object.Null after close, got %v", encClosed)
+	}
+	if data, err := os.ReadFile(f1); err != nil || string(data) != "OK" {
+		t.Fatalf("expected %q, got %q (err=%v)", "OK", string(data), err)
+	}
+
+	// 2. <init>(OutputStream, Charset) using value-field PrintStream (like System.out)
+	f2 := filepath.Join(dir, "osw_cs2.txt")
+	fh2, err := os.Create(f2)
+	if err != nil {
+		t.Fatalf("os.Create: %v", err)
+	}
+	out2 := object.MakeOneFieldObject(types.ClassNamePrintStream, "value", types.FileHandle, fh2)
+	w2 := object.MakeEmptyObject()
+	csObj := makeTestCharsetObj("UTF-16BE")
+	if res := initOutputStreamWriterCharset([]interface{}{w2, out2, csObj}); res != nil {
+		t.Fatalf("initOutputStreamWriterCharset failed: %v", res)
+	}
+	enc2 := oswGetEncoding([]interface{}{w2}).(*object.Object)
+	if got := object.GoStringFromStringObject(enc2); got != "UTF-16BE" {
+		t.Fatalf("expected UTF-16BE, got %q", got)
+	}
+	_ = oswClose([]interface{}{w2})
+
+	// 3. <init>(OutputStream, CharsetEncoder)
+	f3 := filepath.Join(dir, "osw_cs3.txt")
+	out3 := makeOutputStreamObjForFile(t, f3)
+	w3 := object.MakeEmptyObject()
+	encCls := "java/nio/charset/CharsetEncoder"
+	encObj := object.MakeEmptyObjectWithClassName(&encCls)
+	encObj.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: makeTestCharsetObj("US-ASCII")}
+	if res := initOutputStreamWriterCharsetEncoder([]interface{}{w3, out3, encObj}); res != nil {
+		t.Fatalf("initOutputStreamWriterCharsetEncoder failed: %v", res)
+	}
+	enc3 := oswGetEncoding([]interface{}{w3}).(*object.Object)
+	if got := object.GoStringFromStringObject(enc3); got != "US-ASCII" {
+		t.Fatalf("expected US-ASCII, got %q", got)
+	}
+	_ = oswClose([]interface{}{w3})
+
+	// 4. Default <init>(OutputStream) -> getEncoding() returns default charset ("UTF-8")
+	f4 := filepath.Join(dir, "osw_cs4.txt")
+	out4 := makeOutputStreamObjForFile(t, f4)
+	w4 := object.MakeEmptyObject()
+	if res := initOutputStreamWriter([]interface{}{w4, out4}); res != nil {
+		t.Fatalf("initOutputStreamWriter failed: %v", res)
+	}
+	enc4 := oswGetEncoding([]interface{}{w4}).(*object.Object)
+	got := object.GoStringFromStringObject(enc4)
+	expected := "UTF-8"
+	if runtime.GOOS == "windows" {
+		expected = "windows-1252"
+	}
+	if got != expected {
+		t.Fatalf("expected default %s, got %q", expected, got)
+	}
+	_ = oswClose([]interface{}{w4})
+
+	// Error cases
+	fErr := filepath.Join(dir, "osw_err.txt")
+	outErr := makeOutputStreamObjForFile(t, fErr)
+	defer func() { _ = outErr.FieldTable[ghelpers.FileHandle].Fvalue.(*os.File).Close() }()
+
+	if geb, ok := initOutputStreamWriterCharsetName([]interface{}{object.MakeEmptyObject(), object.Null, object.StringObjectFromGoString("UTF-8")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null OutputStream, got %v", geb)
+	}
+	if geb, ok := initOutputStreamWriterCharsetName([]interface{}{object.MakeEmptyObject(), outErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null charsetName, got %v", geb)
+	}
+	if geb, ok := initOutputStreamWriterCharsetName([]interface{}{object.MakeEmptyObject(), outErr, object.StringObjectFromGoString("NO-SUCH-CS")}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.UnsupportedEncodingException {
+		t.Fatalf("expected UnsupportedEncodingException, got %v", geb)
+	}
+	if geb, ok := initOutputStreamWriterCharset([]interface{}{object.MakeEmptyObject(), outErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null Charset, got %v", geb)
+	}
+	if geb, ok := initOutputStreamWriterCharsetEncoder([]interface{}{object.MakeEmptyObject(), outErr, object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null CharsetEncoder, got %v", geb)
+	}
+	badEnc := object.MakeEmptyObjectWithClassName(&encCls)
+	badEnc.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: makeTestCharsetObj("NO-SUCH-CS")}
+	if geb, ok := initOutputStreamWriterCharsetEncoder([]interface{}{object.MakeEmptyObject(), outErr, badEnc}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.IllegalArgumentException {
+		t.Fatalf("expected IllegalArgumentException for unsupported encoder charset, got %v", geb)
+	}
+	if geb, ok := oswGetEncoding([]interface{}{object.Null}).(*ghelpers.GErrBlk); !ok || geb.ExceptionType != excNames.NullPointerException {
+		t.Fatalf("expected NPE for null receiver in getEncoding, got %v", geb)
 	}
 }

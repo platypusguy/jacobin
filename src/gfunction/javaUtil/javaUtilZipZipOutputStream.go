@@ -19,11 +19,15 @@ import (
 	"unsafe"
 
 	"jacobin/src/excNames"
+	"jacobin/src/frames"
 	"jacobin/src/gfunction/ghelpers"
+	"jacobin/src/gfunction/javaLang"
 	"jacobin/src/object"
 	"jacobin/src/statics"
 	"jacobin/src/stringPool"
 	"jacobin/src/types"
+	"strings"
+	"sync/atomic"
 )
 
 var zipOutputStreamClassName = "java/util/zip/ZipOutputStream"
@@ -84,6 +88,7 @@ type zipOutStreamState struct {
 	out                           *object.Object
 	writer                        *zipOutStreamWriter
 	countingWriter                zipCountingWriter
+	charsetName                   string
 	comment                       string
 	defaultMethod                 int64
 	defaultLevel                  int
@@ -146,7 +151,7 @@ func Load_Util_Zip_ZipOutputStream() {
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.<init>(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V"] =
 		ghelpers.GMeth{
 			ParamSlots: 2,
-			GFunction:  ghelpers.TrapFunction,
+			GFunction:  zipOutputStreamInit,
 		}
 
 	// setComment(Ljava/lang/String;)V
@@ -243,19 +248,19 @@ func Load_Util_Zip_ZipOutputStream() {
 
 	// Standard Object lifecycle & concurrency methods
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.getClass()Ljava/lang/Class;"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: javaLang.ObjectGetClass}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.finalize()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.JustReturn}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.notify()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: zipOutputStreamNotify}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.notifyAll()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: zipOutputStreamNotifyAll}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.wait()V"] =
-		ghelpers.GMeth{ParamSlots: 0, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 0, NeedsContext: true, GFunction: zipOutputStreamWait}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.wait(J)V"] =
-		ghelpers.GMeth{ParamSlots: 1, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 1, NeedsContext: true, GFunction: zipOutputStreamWait}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.wait(JI)V"] =
-		ghelpers.GMeth{ParamSlots: 2, GFunction: ghelpers.TrapFunction}
+		ghelpers.GMeth{ParamSlots: 2, NeedsContext: true, GFunction: zipOutputStreamWait}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.equals(Ljava/lang/Object;)Z"] =
 		ghelpers.GMeth{ParamSlots: 1, GFunction: zipOutputStreamEquals}
 	ghelpers.MethodSignatures["java/util/zip/ZipOutputStream.hashCode()I"] =
@@ -284,6 +289,23 @@ func zipOutputStreamInit(params []any) any {
 		return ghelpers.GetGErrBlk(excNames.NullPointerException, "ZipOutputStream.<init>: out is null")
 	}
 
+	var charsetObj = object.Null
+	charsetName := "UTF-8"
+	if len(params) >= 3 {
+		cs, ok := params[2].(*object.Object)
+		if !ok || cs == nil || object.IsNull(cs) {
+			return ghelpers.GetGErrBlk(excNames.NullPointerException, "ZipOutputStream.<init>: charset is null")
+		}
+		if rawName, hasName := ghelpers.ExtractCharsetName(cs); hasName {
+			canon, supported := ghelpers.CanonicalCharsetName(rawName)
+			if !supported {
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, fmt.Sprintf("ZipOutputStream.<init>: unsupported charset %q", rawName))
+			}
+			charsetName = canon
+		}
+		charsetObj = cs
+	}
+
 	if self.FieldTable == nil {
 		self.FieldTable = make(map[string]object.Field)
 	}
@@ -293,12 +315,16 @@ func zipOutputStreamInit(params []any) any {
 	self.FieldTable["comment"] = object.Field{Ftype: types.StringClassRef, Fvalue: object.Null}
 	self.FieldTable["method"] = object.Field{Ftype: types.Int, Fvalue: ZipEntryDeflated}
 	self.FieldTable["level"] = object.Field{Ftype: types.Int, Fvalue: int64(flate.DefaultCompression)}
+	if !object.IsNull(charsetObj) {
+		self.FieldTable["charset"] = object.Field{Ftype: "Ljava/nio/charset/Charset;", Fvalue: charsetObj}
+	}
 
 	writer := &zipOutStreamWriter{out: outObj}
 	state := &zipOutStreamState{
 		out:            outObj,
 		writer:         writer,
 		countingWriter: zipCountingWriter{parent: writer},
+		charsetName:    charsetName,
 		defaultMethod:  ZipEntryDeflated,
 		defaultLevel:   flate.DefaultCompression,
 		names:          make(map[string]struct{}),
@@ -333,7 +359,7 @@ func zipOutputStreamSetComment(params []any) any {
 	}
 
 	commentStr := object.GoStringFromStringObject(strObj)
-	if len([]byte(commentStr)) > 0xFFFF {
+	if len(zipEncodeString(commentStr, state.charsetName)) > 0xFFFF {
 		return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "ZIP file comment too long")
 	}
 
@@ -454,6 +480,10 @@ func zipOutputStreamPutNextEntry(params []any) any {
 	}
 
 	var flag uint16
+	utf8Flag := uint16(0x0800)
+	if state.charsetName != "" && state.charsetName != "UTF-8" {
+		utf8Flag = 0
+	}
 	var crcVal, csizeVal, sizeVal uint32
 	if method == ZipEntryStored {
 		size := zipEntryGetSize([]any{entryObj}).(int64)
@@ -468,17 +498,17 @@ func zipOutputStreamPutNextEntry(params []any) any {
 		} else if csize != size {
 			return ghelpers.GetGErrBlk(excNames.ZipException, "STORED entry invalid size")
 		}
-		flag = 0x0800 // UTF-8 filename flag
+		flag = utf8Flag
 		crcVal = uint32(crc)
 		csizeVal = uint32(csize)
 		sizeVal = uint32(size)
 	} else {
-		// DEFLATED: bit 3 (data descriptor) + bit 11 (UTF-8)
-		flag = 0x08 | 0x0800
+		// DEFLATED: bit 3 (data descriptor) + optional bit 11 (UTF-8)
+		flag = 0x08 | utf8Flag
 	}
 
 	extraBytes := getExtraBytesHelper(entryObj)
-	nameBytes := []byte(nameStr)
+	nameBytes := zipEncodeString(nameStr, state.charsetName)
 	dosTime, dosDate := javaToDosTime(tMs)
 	locOffset := state.writer.written
 
@@ -738,9 +768,9 @@ func zipOutputStreamFinish(params []any) any {
 
 	// Write Central Directory Headers
 	for _, meta := range state.entries {
-		nameBytes := []byte(meta.name)
+		nameBytes := zipEncodeString(meta.name, state.charsetName)
 		extraBytes := meta.extra
-		commentBytes := []byte(meta.comment)
+		commentBytes := zipEncodeString(meta.comment, state.charsetName)
 
 		versionNeeded := uint16(10)
 		if meta.method == uint16(ZipEntryDeflated) {
@@ -790,7 +820,7 @@ func zipOutputStreamFinish(params []any) any {
 	cenSize := cenEndOffset - cenStartOffset
 
 	// Write End of Central Directory Record (22 bytes + comment)
-	commentBytes := []byte(state.comment)
+	commentBytes := zipEncodeString(state.comment, state.charsetName)
 	var eocd [22]byte
 	binary.LittleEndian.PutUint32(eocd[0:4], zipEndSig)
 	binary.LittleEndian.PutUint16(eocd[4:6], 0)                            // number of this disk
@@ -1088,4 +1118,95 @@ func javaToDosTime(milli int64) (uint16, uint16) {
 	dosTime := (dosHour << 11) | (dosMinute << 5) | dosSecond
 	dosDate := (dosYear << 9) | (dosMonth << 5) | dosDay
 	return dosTime, dosDate
+}
+
+func zipEncodeString(s string, charsetName string) []byte {
+	if charsetName == "" || charsetName == "UTF-8" {
+		return []byte(s)
+	}
+	encoded, _ := ghelpers.EncodeStringWithCharset(s, charsetName)
+	return encoded
+}
+
+func zipOutputStreamNotify(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "zipOutputStreamNotify: insufficient arguments")
+	}
+	fs, ok := params[0].(*list.List)
+	if !ok || fs == nil || fs.Front() == nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamNotify: params[0] must be the frame stack, saw: %T", params[0]))
+	}
+	frame := fs.Front().Value.(*frames.Frame)
+	thID := int32(frame.Thread)
+	obj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(obj) {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamNotify: params[1] must be a non-null Object, saw: %T", params[1]))
+	}
+	if err := obj.ObjectNotify(thID); err != nil {
+		return ghelpers.GetGErrBlk(excNames.IllegalMonitorStateException, err.Error())
+	}
+	return nil
+}
+
+func zipOutputStreamNotifyAll(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "zipOutputStreamNotifyAll: insufficient arguments")
+	}
+	fs, ok := params[0].(*list.List)
+	if !ok || fs == nil || fs.Front() == nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamNotifyAll: params[0] must be the frame stack, saw: %T", params[0]))
+	}
+	frame := fs.Front().Value.(*frames.Frame)
+	thID := int32(frame.Thread)
+	obj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(obj) {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamNotifyAll: params[1] must be a non-null Object, saw: %T", params[1]))
+	}
+	if err := obj.ObjectNotifyAll(thID); err != nil {
+		return ghelpers.GetGErrBlk(excNames.IllegalMonitorStateException, err.Error())
+	}
+	return nil
+}
+
+func zipOutputStreamWait(params []any) any {
+	if len(params) < 2 {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, "zipOutputStreamWait: insufficient arguments")
+	}
+	fs, ok := params[0].(*list.List)
+	if !ok || fs == nil || fs.Front() == nil {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamWait: params[0] must be the frame stack, saw: %T", params[0]))
+	}
+	frame := fs.Front().Value.(*frames.Frame)
+	thID := int32(frame.Thread)
+	obj, ok := params[1].(*object.Object)
+	if !ok || object.IsNull(obj) {
+		return ghelpers.GetGErrBlk(excNames.VirtualMachineError, fmt.Sprintf("zipOutputStreamWait: params[1] must be a non-null Object, saw: %T", params[1]))
+	}
+	millis := int64(0)
+	if len(params) > 2 {
+		m, ok := ghelpers.GetInt64Val(params[2])
+		if !ok || m < 0 {
+			return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "zipOutputStreamWait: timeout value is negative")
+		}
+		millis = m
+		if len(params) > 3 {
+			nanos, ok := ghelpers.GetInt64Val(params[3])
+			if !ok || nanos < 0 || nanos > 999999 {
+				return ghelpers.GetGErrBlk(excNames.IllegalArgumentException, "zipOutputStreamWait: nanosecond timeout value out of range")
+			}
+			if nanos > 0 {
+				millis++
+			}
+		}
+	}
+	if err := obj.ObjectWait(thID, millis); err != nil {
+		monitor := obj.GetMonitor()
+		errMsg := fmt.Sprintf("zipOutputStreamWait: thID=%d, wait-obj-class=%s, obj-monitor.Owner=%d\n%s",
+			thID, object.GoStringFromStringPoolIndex(obj.KlassName), atomic.LoadInt32(&monitor.Owner), err.Error())
+		if strings.Contains(err.Error(), "interrupted") {
+			return ghelpers.GetGErrBlk(excNames.InterruptedException, errMsg)
+		}
+		return ghelpers.GetGErrBlk(excNames.IllegalMonitorStateException, errMsg)
+	}
+	return nil
 }
