@@ -1684,11 +1684,11 @@ func TestXisub_TracingAndDispatchTablePath(t *testing.T) {
 	globals.InitGlobals("test")
 	savedTrace := globals.TraceInst
 	savedStats := globals.TraceStats
-	savedFreq := globals.XisubFrequency
+	savedFreq := globals.XisubFrequency.Load()
 	defer func() {
 		globals.TraceInst = savedTrace
 		globals.TraceStats = savedStats
-		globals.XisubFrequency = savedFreq
+		globals.XisubFrequency.Store(savedFreq)
 	}()
 
 	// Exercise the TraceInst loop -> EmitTraceData + DispatchTable[XISUB] -> doXisub
@@ -1724,7 +1724,7 @@ func TestXisub_TracingAndDispatchTablePath(t *testing.T) {
 		t.Errorf("OpStack[1]: got (%d, %c), want (%d, I)", fr.OpStack[1].Int, fr.OpStack[1].Cat, math.MaxInt32)
 	}
 	if globals.XisubFrequency.Load() != int64(2) {
-		t.Errorf("expected XisubFrequency=2 with TraceStats=true, got %d", globals.XisubFrequency)
+		t.Errorf("expected XisubFrequency=2 with TraceStats=true, got %d", globals.XisubFrequency.Load())
 	}
 
 	// Direct doXisub with TraceStats == false should not increment XisubFrequency
@@ -1739,7 +1739,7 @@ func TestXisub_TracingAndDispatchTablePath(t *testing.T) {
 		t.Errorf("expected (5, I), got (%d, %c)", fr2.OpStack[0].Int, fr2.OpStack[0].Cat)
 	}
 	if globals.XisubFrequency.Load() != int64(2) {
-		t.Errorf("expected XisubFrequency unchanged (2) with TraceStats=false, got %d", globals.XiaddFrequency)
+		t.Errorf("expected XisubFrequency unchanged (2) with TraceStats=false, got %d", globals.XisubFrequency.Load())
 	}
 }
 
