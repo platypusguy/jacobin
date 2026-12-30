@@ -1,6 +1,6 @@
 /*
  * Jacobin VM - A Java virtual machine
- * Copyright (c) 2024-5 by the Jacobin Authors. All rights reserved.
+ * Copyright (c) 2024-6 by the Jacobin Authors. All rights reserved.
  * Licensed under Mozilla Public License 2.0 (MPL 2.0)  Consult jacobin.org.
  */
 
@@ -120,7 +120,10 @@ func convertInterfaceToInt64(arg interface{}) int64 {
 	return 0
 }
 
-// fast pop, which is short enough to be inlined by the golang compiler
+// fast pop, which is short enough to be inlined by the golang compiler.
+// Note that it barely crawls under the limit of instructions beyond which
+// golang will not inline. So do not change this code unless no other path
+// is possible.
 func pop(f *frames.Frame) (v frames.Operand) {
 	if f.TOS < 0 || globals.TraceVerbose {
 		return popTrace(f)
