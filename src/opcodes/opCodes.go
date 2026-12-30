@@ -443,4 +443,5 @@ var BytecodeNames = []string{
 	"INVALID",         // 0xDF
 	"XIADD",           // 0xE0
 	"XISUB",           // 0xE1
+	"XIMULT",          // 0xE2
 }

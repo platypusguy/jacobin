@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 
-	"jacobin/src/bytecode"
 	"jacobin/src/excNames"
 	"jacobin/src/frames"
 	"jacobin/src/globals"
@@ -411,8 +410,8 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 	for meth.PC < len(code) {
 		opcode := code[meth.PC]
 		bcName := "UNKNOWN"
-		if int(opcode) < len(bytecode.Names) {
-			bcName = bytecode.Names[opcode]
+		if int(opcode) < len(opcodes.BytecodeNames) {
+			bcName = opcodes.BytecodeNames[opcode]
 		}
 		if globals.TraceCodeCheck {
 			_, _ = fmt.Fprintf(os.Stderr, "PC: %03d %-14s (%02X)\n", meth.PC, bcName, opcode)
@@ -447,7 +446,7 @@ func CheckCodeValidity(codePtr *[]byte, cp *CPool, maxStack int, maxLocals int, 
 func decrementStackEntries(meth *methData) int {
 	if meth.TOS < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: stack underflow",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -467,7 +466,7 @@ func incrementStackEntries(meth *methData) int {
 func checkAload0(meth *methData) int {
 	if meth.MaxLocals < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -482,7 +481,7 @@ func checkAload0(meth *methData) int {
 func checkAload1(meth *methData) int {
 	if meth.MaxLocals < 2 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -497,7 +496,7 @@ func checkAload1(meth *methData) int {
 func checkAload2(meth *methData) int {
 	if meth.MaxLocals < 2 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -512,7 +511,7 @@ func checkAload2(meth *methData) int {
 func checkAload3(meth *methData) int {
 	if meth.MaxLocals < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -704,7 +703,7 @@ func checkGoto(meth *methData) int {
 	jumpTo := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
 	if meth.PC+jumpTo < 0 || meth.PC+jumpTo >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC, meth.PC+jumpTo)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpTo)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -773,7 +772,7 @@ func checkIf(meth *methData) int { // most IF* bytecodes come here. Jump if cond
 	jumpSize := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
 	if meth.PC+jumpSize < 0 || meth.PC+jumpSize >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -786,7 +785,7 @@ func checkIfzero(meth *methData) int { // Jump if condition w.r.t 0 is met
 	jumpSize := int(int16(meth.Code[meth.PC+1])*256 + int16(meth.Code[meth.PC+2]))
 	if meth.PC+jumpSize < 0 || meth.PC+jumpSize >= len(meth.Code) {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: illegal jump to %d",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC, meth.PC+jumpSize)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -811,7 +810,7 @@ func checkIload(meth *methData) int {
 func checkIload0(meth *methData) int {
 	if meth.MaxLocals < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 0 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -826,7 +825,7 @@ func checkIload0(meth *methData) int {
 func checkIload1(meth *methData) int {
 	if meth.MaxLocals < 2 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 1 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -841,7 +840,7 @@ func checkIload1(meth *methData) int {
 func checkIload2(meth *methData) int {
 	if meth.MaxLocals < 3 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -856,7 +855,7 @@ func checkIload2(meth *methData) int {
 func checkIload3(meth *methData) int {
 	if meth.MaxLocals < 4 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 3 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1119,7 +1118,7 @@ func storeIntRet2(meth *methData) int {
 func checkIsub(meth *methData) int {
 	if meth.TOS < 1 {
 		errMsg := fmt.Sprintf("%s:\n %s at %d: stack underflow",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1161,7 +1160,7 @@ func checkIsub(meth *methData) int {
 func checkLload0(meth *methData) int {
 	if meth.MaxLocals < 2 { // LLOAD requires two locals entries
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 0 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1175,7 +1174,7 @@ func checkLload0(meth *methData) int {
 func checkLload1(meth *methData) int {
 	if meth.MaxLocals < 3 { // locals[0] + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 1 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1189,7 +1188,7 @@ func checkLload1(meth *methData) int {
 func checkLload2(meth *methData) int {
 	if meth.MaxLocals < 4 { // locals 0, 1 + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 2 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
@@ -1203,7 +1202,7 @@ func checkLload2(meth *methData) int {
 func checkLload3(meth *methData) int {
 	if meth.MaxLocals < 5 { // locals 0, 1, 2 + two locals for long
 		errMsg := fmt.Sprintf("%s:\n %s at %d: index 3 into locals is invalid",
-			excNames.JVMexceptionNames[excNames.VerifyError], bytecode.Names[meth.Code[meth.PC]], meth.PC)
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
 		trace.Error(errMsg)
 		return ERROR_OCCURRED
 	}
