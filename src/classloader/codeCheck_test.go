@@ -3839,3 +3839,248 @@ func TestCheckImul_AllPaths(t *testing.T) {
 		}
 	})
 }
+
+func TestFuseIntBinOp_WithILOAD(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
+	savedXimult := globals.Ximult
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
+		globals.Ximult = savedXimult
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.Xisub = true
+	globals.Ximult = true
+	globals.TraceInst = false
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	ops := []struct {
+		name  string
+		op    byte
+		fused byte
+	}{
+		{"XIADD", opcodes.IADD, opcodes.XIADD},
+		{"XISUB", opcodes.ISUB, opcodes.XISUB},
+		{"XIMULT", opcodes.IMUL, opcodes.XIMULT},
+	}
+
+	for _, op := range ops {
+		t.Run(op.name+"_AllILOADCombinations", func(t *testing.T) {
+			cases := []struct {
+				name      string
+				in        []byte
+				want      []byte
+				maxLocals int
+			}{
+				{
+					name:      "ILOAD_n_plus_ILOAD_4B",
+					in:        []byte{opcodes.ILOAD_2, opcodes.ILOAD, 7, op.op, opcodes.IRETURN},
+					want:      []byte{op.fused, 2, 7, opcodes.NOP, opcodes.IRETURN},
+					maxLocals: 10,
+				},
+				{
+					name:      "ILOAD_plus_ILOAD_m_4B",
+					in:        []byte{opcodes.ILOAD, 9, opcodes.ILOAD_1, op.op, opcodes.IRETURN},
+					want:      []byte{op.fused, 9, 1, opcodes.NOP, opcodes.IRETURN},
+					maxLocals: 10,
+				},
+				{
+					name:      "ILOAD_plus_ILOAD_5B",
+					in:        []byte{opcodes.ILOAD, 4, opcodes.ILOAD, 255, op.op, opcodes.IRETURN},
+					want:      []byte{op.fused, 4, 255, opcodes.NOP, opcodes.NOP, opcodes.IRETURN},
+					maxLocals: 256,
+				},
+				{
+					name:      "ILOAD_same_high_local_5B",
+					in:        []byte{opcodes.ILOAD, 12, opcodes.ILOAD, 12, op.op, opcodes.IRETURN},
+					want:      []byte{op.fused, 12, 12, opcodes.NOP, opcodes.NOP, opcodes.IRETURN},
+					maxLocals: 16,
+				},
+				{
+					name:      "ILOAD_low_index_encoded_as_2B",
+					in:        []byte{opcodes.ILOAD, 0, opcodes.ILOAD, 3, op.op, opcodes.IRETURN},
+					want:      []byte{op.fused, 0, 3, opcodes.NOP, opcodes.NOP, opcodes.IRETURN},
+					maxLocals: 4,
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					code := append([]byte(nil), tc.in...)
+					if err := CheckCodeValidity(&code, cp, 6, tc.maxLocals, af, nil); err != nil {
+						t.Fatalf("CheckCodeValidity failed: %v", err)
+					}
+					if len(code) != len(tc.want) {
+						t.Fatalf("len mismatch: got %d, want %d", len(code), len(tc.want))
+					}
+					for i := range tc.want {
+						if code[i] != tc.want[i] {
+							t.Fatalf("got % X, want % X", code, tc.want)
+						}
+					}
+				})
+			}
+		})
+	}
+
+	t.Run("JumpTargetsBlockILOADFusion", func(t *testing.T) {
+		// 0: ICONST_0
+		// 1..3: IFEQ +off
+		// 4..5: ILOAD 5
+		// 6..7: ILOAD 6
+		// 8:    IADD
+		// 9:    IRETURN
+		targets := []struct {
+			name   string
+			offset byte
+		}{
+			{"TargetFirstILOAD_PC4", 3},
+			{"TargetSecondILOAD_PC6", 5},
+			{"TargetIADD_PC8", 7},
+		}
+		for _, tc := range targets {
+			t.Run(tc.name, func(t *testing.T) {
+				code := []byte{
+					opcodes.ICONST_0,
+					opcodes.IFEQ, 0x00, tc.offset,
+					opcodes.ILOAD, 5,
+					opcodes.ILOAD, 6,
+					opcodes.IADD,
+					opcodes.IRETURN,
+				}
+				orig := append([]byte(nil), code...)
+				if err := CheckCodeValidity(&code, cp, 6, 10, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				for i := range orig {
+					if code[i] != orig[i] {
+						t.Fatalf("%s: expected no fusion (% X), got % X", tc.name, orig, code)
+					}
+				}
+			})
+		}
+
+		// Jump targeting IRETURN at PC 9 (outside sequence) MUST allow fusion and keep PC 9 intact
+		code := []byte{
+			opcodes.ICONST_0,
+			opcodes.IFEQ, 0x00, 8, // 1 + 8 = 9 (IRETURN)
+			opcodes.ILOAD, 5,
+			opcodes.ILOAD, 6,
+			opcodes.IADD,
+			opcodes.IRETURN,
+		}
+		if err := CheckCodeValidity(&code, cp, 6, 10, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		want := []byte{
+			opcodes.ICONST_0,
+			opcodes.IFEQ, 0x00, 8,
+			opcodes.XIADD, 5, 6, opcodes.NOP, opcodes.NOP,
+			opcodes.IRETURN,
+		}
+		for i := range want {
+			if code[i] != want[i] {
+				t.Fatalf("outside jump target: got % X, want % X", code, want)
+			}
+		}
+		// Verify CollectJumps still validates the rewritten bytecode cleanly
+		jumps, err := CollectJumps(code)
+		if err != nil {
+			t.Fatalf("CollectJumps failed after ILOAD fusion: %v", err)
+		}
+		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 1, TargetPC: 9}) {
+			t.Fatalf("unexpected jumps after ILOAD fusion: %+v", jumps)
+		}
+	})
+
+	t.Run("WideILOAD_LLOAD_AndOutOfBoundsMaxLocals_DoNotFuse", func(t *testing.T) {
+		nonFusing := []struct {
+			name      string
+			code      []byte
+			maxLocals int
+		}{
+			{
+				name:      "WIDE_ILOAD_then_ILOAD",
+				code:      []byte{opcodes.WIDE, opcodes.ILOAD, 0x00, 0x05, opcodes.ILOAD, 6, opcodes.IADD, opcodes.IRETURN},
+				maxLocals: 10,
+			},
+			{
+				name:      "ILOAD_then_WIDE_ILOAD",
+				code:      []byte{opcodes.ILOAD, 5, opcodes.WIDE, opcodes.ILOAD, 0x00, 0x06, opcodes.ISUB, opcodes.IRETURN},
+				maxLocals: 10,
+			},
+			{
+				name:      "WIDE_ILOAD_then_ILOAD_0",
+				code:      []byte{opcodes.WIDE, opcodes.ILOAD, 0x01, 0x00, opcodes.ILOAD_0, opcodes.IMUL, opcodes.IRETURN},
+				maxLocals: 300,
+			},
+			{
+				name:      "LLOAD_then_ILOAD",
+				code:      []byte{opcodes.LLOAD, 4, opcodes.ILOAD, 6, opcodes.IADD, opcodes.IRETURN},
+				maxLocals: 10,
+			},
+			{
+				name:      "ILOAD_then_LLOAD",
+				code:      []byte{opcodes.ILOAD, 4, opcodes.LLOAD, 6, opcodes.ISUB, opcodes.IRETURN},
+				maxLocals: 10,
+			},
+			{
+				name:      "ILOAD_index_equals_MaxLocals",
+				code:      []byte{opcodes.ILOAD, 5, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN},
+				maxLocals: 5,
+			},
+			{
+				name:      "ILOAD_second_index_exceeds_MaxLocals",
+				code:      []byte{opcodes.ILOAD_1, opcodes.ILOAD, 8, opcodes.IMUL, opcodes.IRETURN},
+				maxLocals: 6,
+			},
+		}
+
+		for _, tc := range nonFusing {
+			t.Run(tc.name, func(t *testing.T) {
+				code := append([]byte(nil), tc.code...)
+				if err := CheckCodeValidity(&code, cp, 6, tc.maxLocals, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				for i := range tc.code {
+					if code[i] != tc.code[i] {
+						t.Fatalf("%s: expected unchanged % X, got % X", tc.name, tc.code, code)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("BackToBackMixedLengthFusions", func(t *testing.T) {
+		code := []byte{
+			opcodes.ILOAD, 4, opcodes.ILOAD, 5, opcodes.IADD, // 0..4 (5B) -> XIADD 4 5 NOP NOP
+			opcodes.ILOAD_1, opcodes.ILOAD, 6, opcodes.ISUB, // 5..8 (4B) -> XISUB 1 6 NOP
+			opcodes.ILOAD, 7, opcodes.ILOAD_2, opcodes.IMUL, // 9..12 (4B) -> XIMULT 7 2 NOP
+			opcodes.IADD,    // 13 -> must NOT fuse
+			opcodes.ISUB,    // 14 -> must NOT fuse
+			opcodes.IRETURN, // 15
+		}
+		if err := CheckCodeValidity(&code, cp, 8, 10, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		want := []byte{
+			opcodes.XIADD, 4, 5, opcodes.NOP, opcodes.NOP,
+			opcodes.XISUB, 1, 6, opcodes.NOP,
+			opcodes.XIMULT, 7, 2, opcodes.NOP,
+			opcodes.IADD,
+			opcodes.ISUB,
+			opcodes.IRETURN,
+		}
+		for i := range want {
+			if code[i] != want[i] {
+				t.Fatalf("back-to-back mixed fusions: got % X, want % X", code, want)
+			}
+		}
+	})
+}

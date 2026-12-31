@@ -722,6 +722,76 @@ func checkGotow(meth *methData) int {
 	return 5
 }
 
+// extractIloadIndex returns the local variable index and true if inst is a
+// fusible integer local load (ILOAD_0..ILOAD_3 or non-wide ILOAD with an
+// in-bounds local index). WIDE ILOAD is excluded because checkIload clears
+// Prev1Inst/Prev2Inst when wideInEffect is set.
+func extractIloadIndex(meth *methData, inst prevInst) (byte, bool) {
+	if inst.pc < 0 {
+		return 0, false
+	}
+	if inst.opcode >= opcodes.ILOAD_0 && inst.opcode <= opcodes.ILOAD_3 {
+		return inst.opcode - opcodes.ILOAD_0, true
+	}
+	if inst.opcode == opcodes.ILOAD {
+		if inst.pc+1 >= len(meth.Code) {
+			return 0, false
+		}
+		idx := meth.Code[inst.pc+1]
+		if int(idx) >= meth.MaxLocals {
+			return 0, false
+		}
+		return idx, true
+	}
+	return 0, false
+}
+
+// tryFuseIntBinOp rewrites two preceding ILOAD_0..3 / ILOAD instructions and
+// the binary int op at meth.PC (IADD, ISUB, or IMUL) into a 3-byte fused
+// instruction [fusedOp, idx1, idx2] starting at Prev2Inst.pc. When either or
+// both loads are 2-byte ILOAD instructions, the original span is 4 or 5 bytes
+// and the trailing 1 or 2 bytes are padded with NOP (0x00) to preserve all
+// subsequent PCs, jump offsets, switch padding, and exception table ranges.
+func tryFuseIntBinOp(meth *methData, fusedOp byte) {
+	prev1 := meth.Prev1Inst
+	prev2 := meth.Prev2Inst
+	if prev1.pc < 0 || prev2.pc < 0 {
+		return
+	}
+
+	base := prev2.pc
+	span := (meth.PC + 1) - base
+	if span < 3 || span > 5 {
+		return
+	}
+
+	for pc := base; pc <= meth.PC; pc++ {
+		if meth.jumpTargets[pc] {
+			return
+		}
+	}
+
+	// Read both local indices before mutating any bytes in meth.Code.
+	idx1, ok1 := extractIloadIndex(meth, prev2)
+	if !ok1 {
+		return
+	}
+	idx2, ok2 := extractIloadIndex(meth, prev1)
+	if !ok2 {
+		return
+	}
+
+	// Write relative to base (prev2.pc) rather than prev1.pc / meth.PC,
+	// because prev1.pc is base+2 when prev2 is a 2-byte ILOAD.
+	meth.Code[base] = fusedOp
+	meth.Code[base+1] = idx1
+	meth.Code[base+2] = idx2
+	for i := 3; i < span; i++ {
+		meth.Code[base+i] = opcodes.NOP
+	}
+	meth.recordFusedInst(fusedOp, base)
+}
+
 // IADD 0x60 add the two popped TOS values and push their sum. Note: we do
 // Jacobin-specific bytecode optimizations with instruction rewriting.
 func checkIadd(meth *methData) int {
@@ -730,31 +800,7 @@ func checkIadd(meth *methData) int {
 		return 1
 	}
 
-	// Do not rewrite into XIADD if there aren't two preceding instructions
-	// or if either preceding instruction or the IADD instruction itself is
-	// the target of a jump.
-	prev1 := meth.Prev1Inst
-	prev2 := meth.Prev2Inst
-	if prev1.pc < 0 || prev2.pc < 0 ||
-		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
-		meth.jumpTargets[meth.PC] {
-		meth.TOS -= 1
-		return 1
-	}
-
-	// Here, we test to see whether the two previous instructions were ILOAD_*s.
-	// If they were, then we rewrite as follows: XIADD bytecode followed by two
-	// one-byte values indicating which locals to add. So XIADD, 0, 2 would indicate
-	// that locals[0] and locals[2] should be added.
-	// We do not yet handle the ILOAD instruction when it's outside of the 0-3 range,
-	// but we should add it shortly as part of JACOBIN-1023
-	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
-		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 {
-		meth.Code[prev2.pc] = opcodes.XIADD                  // XIADD instruction
-		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
-		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
-		meth.recordFusedInst(opcodes.XIADD, prev2.pc)
-	}
+	tryFuseIntBinOp(meth, opcodes.XIADD)
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 sum, hence net of -1
 	return 1
@@ -881,29 +927,7 @@ func checkImul(meth *methData) int {
 		return 1
 	}
 
-	// Do not rewrite into XIMULT if there aren't two preceding instructions
-	// or if either preceding instruction or the IMUL instruction itself is
-	// the target of a jump.
-	prev1 := meth.Prev1Inst
-	prev2 := meth.Prev2Inst
-	if prev1.pc < 0 || prev2.pc < 0 ||
-		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
-		meth.jumpTargets[meth.PC] {
-		meth.TOS -= 1
-		return 1
-	}
-
-	// Here, we test to see whether the two previous instructions were ILOAD_*s.
-	// If they were, then we rewrite as follows: XIMULT bytecode followed by two
-	// one-byte values indicating which locals to multiply. So XIMULT, 0, 2
-	// computes locals[0] * locals[2].
-	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
-		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 {
-		meth.Code[prev2.pc] = opcodes.XIMULT                 // XIMULT instruction
-		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
-		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
-		meth.recordFusedInst(opcodes.XIMULT, prev2.pc)
-	}
+	tryFuseIntBinOp(meth, opcodes.XIMULT)
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 product, hence net of -1
 	return 1
@@ -1171,29 +1195,7 @@ func checkIsub(meth *methData) int {
 		return 1
 	}
 
-	// Do not rewrite into XISUB if there aren't two preceding instructions
-	// or if either preceding instruction or the ISUB instruction itself is
-	// the target of a jump.
-	prev1 := meth.Prev1Inst
-	prev2 := meth.Prev2Inst
-	if prev1.pc < 0 || prev2.pc < 0 ||
-		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
-		meth.jumpTargets[meth.PC] {
-		meth.TOS -= 1
-		return 1
-	}
-
-	// Here, we test to see whether the two previous instructions were ILOAD_*s.
-	// If they were, then we rewrite as follows: XISUB bytecode followed by two
-	// one-byte values indicating which locals to subtract. So XISUB, 2, 0
-	// computes locals[2] - locals[0].
-	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
-		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 {
-		meth.Code[prev2.pc] = opcodes.XISUB                  // XISUB instruction
-		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // minuend local index (0-3)
-		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // subtrahend local index (0-3)
-		meth.recordFusedInst(opcodes.XISUB, prev2.pc)
-	}
+	tryFuseIntBinOp(meth, opcodes.XISUB)
 
 	meth.TOS -= 1 // we popped 2 locals and pushed 1 difference, hence net of -1
 	return 1

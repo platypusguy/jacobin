@@ -1200,9 +1200,15 @@ func interpret(fs *list.List) {
 		// ---- Jacobin custom superinstructions ----
 		case opcodes.XIADD: // 0xE0 XIADD
 			tos++
-			opStack[tos].Int = locals[meth[pc+1]].Int + locals[meth[pc+2]].Int
+			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) + int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+			if pc < len(meth) && meth[pc] == opcodes.NOP {
+				pc++
+				if pc < len(meth) && meth[pc] == opcodes.NOP {
+					pc++
+				}
+			}
 
 			if globals.TraceStats {
 				globals.XiaddFrequency.Add(1)
@@ -1214,6 +1220,12 @@ func interpret(fs *list.List) {
 			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) - int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+			if pc < len(meth) && meth[pc] == opcodes.NOP {
+				pc++
+				if pc < len(meth) && meth[pc] == opcodes.NOP {
+					pc++
+				}
+			}
 
 			if globals.TraceStats {
 				globals.XisubFrequency.Add(1)
@@ -1225,6 +1237,12 @@ func interpret(fs *list.List) {
 			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) * int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+			if pc < len(meth) && meth[pc] == opcodes.NOP {
+				pc++
+				if pc < len(meth) && meth[pc] == opcodes.NOP {
+					pc++
+				}
+			}
 
 			if globals.TraceStats {
 				globals.XimultFrequency.Add(1)
@@ -4433,15 +4451,23 @@ func doJsrw(fr *frames.Frame, _ int64) int {
 // 0xE0 XIADD Jacobin-optimization of IADD instruction
 func doXiadd(fr *frames.Frame, _ int64) int {
 	fr.TOS += 1
-	fr.OpStack[fr.TOS].Int =
-		fr.Locals[fr.Meth[fr.PC+1]].Int + fr.Locals[fr.Meth[fr.PC+2]].Int
+	fr.OpStack[fr.TOS].Int = int64(
+		int32(fr.Locals[fr.Meth[fr.PC+1]].Int) +
+			int32(fr.Locals[fr.Meth[fr.PC+2]].Int))
 	fr.OpStack[fr.TOS].Cat = frames.OpInt
 
 	if globals.TraceStats {
 		globals.XiaddFrequency.Add(1)
 	}
 
-	return 3 // two locals[] one-byte indexes, + next bytecode
+	ret := 3 // two locals[] one-byte indexes, + next bytecode
+	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+		ret++
+		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+			ret++
+		}
+	}
+	return ret
 }
 
 // 0xE1 XISUB Jacobin-optimization of ISUB instruction
@@ -4456,7 +4482,14 @@ func doXisub(fr *frames.Frame, _ int64) int {
 		globals.XisubFrequency.Add(1)
 	}
 
-	return 3 // two locals[] one-byte indexes, + next bytecode
+	ret := 3 // two locals[] one-byte indexes, + next bytecode
+	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+		ret++
+		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+			ret++
+		}
+	}
+	return ret
 }
 
 // 0xE2 XIMULT Jacobin-optimization of IMUL instruction
@@ -4471,7 +4504,14 @@ func doXimult(fr *frames.Frame, _ int64) int {
 		globals.XimultFrequency.Add(1)
 	}
 
-	return 3 // two locals[] one-byte indexes, + next bytecode
+	ret := 3 // two locals[] one-byte indexes, + next bytecode
+	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+		ret++
+		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+			ret++
+		}
+	}
+	return ret
 }
 
 // ======== Utility functions =======
