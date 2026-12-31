@@ -273,7 +273,7 @@ var DispatchTable = [256]BytecodeFunc{
 	invalidBytecode,   // 0xDF
 	doXiadd,           // 0xE0 // XIADD Jacobin-optimization
 	doXisub,           // 0xE1 // XISUB Jacobin-optimization
-	invalidBytecode,   // 0xE2
+	doXimult,          // 0xE2 // XIMULT Jacobin-optimization
 	invalidBytecode,   // 0xE3
 	invalidBytecode,   // 0xE4
 	invalidBytecode,   // 0xE5
@@ -1217,6 +1217,17 @@ func interpret(fs *list.List) {
 
 			if globals.TraceStats {
 				globals.XisubFrequency.Add(1)
+			}
+
+			continue
+		case opcodes.XIMULT: // 0xE2 XIMULT
+			tos++
+			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) * int32(locals[meth[pc+2]].Int))
+			opStack[tos].Cat = frames.OpInt
+			pc += 3
+
+			if globals.TraceStats {
+				globals.XimultFrequency.Add(1)
 			}
 
 			continue
@@ -4443,6 +4454,21 @@ func doXisub(fr *frames.Frame, _ int64) int {
 
 	if globals.TraceStats {
 		globals.XisubFrequency.Add(1)
+	}
+
+	return 3 // two locals[] one-byte indexes, + next bytecode
+}
+
+// 0xE2 XIMULT Jacobin-optimization of IMUL instruction
+func doXimult(fr *frames.Frame, _ int64) int {
+	fr.TOS += 1
+	fr.OpStack[fr.TOS].Int = int64(
+		int32(fr.Locals[fr.Meth[fr.PC+1]].Int) *
+			int32(fr.Locals[fr.Meth[fr.PC+2]].Int))
+	fr.OpStack[fr.TOS].Cat = frames.OpInt
+
+	if globals.TraceStats {
+		globals.XimultFrequency.Add(1)
 	}
 
 	return 3 // two locals[] one-byte indexes, + next bytecode

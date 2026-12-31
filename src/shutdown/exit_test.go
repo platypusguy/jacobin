@@ -105,3 +105,34 @@ func TestShutdownReturnOK(t *testing.T) {
 		t.Errorf("Expecting exit() return value of 0, but got %d", ret)
 	}
 }
+
+func TestShowStatsIncludesOptimizationCounters(t *testing.T) {
+	globals.InitGlobals("test")
+	gl := globals.GetGlobalRef()
+	gl.JacobinName = "test"
+	globals.TraceStats = true
+	globals.XiaddFrequency.Store(3)
+	globals.XisubFrequency.Store(5)
+	globals.XimultFrequency.Store(7)
+
+	normalStderr := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	Exit(OK)
+
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	os.Stderr = normalStderr
+
+	msg := string(out)
+	for _, expected := range []string{
+		"XIADD-style optimizations:",
+		"XISUB-style optimizations:",
+		"XIMULT-style optimizations:",
+	} {
+		if !strings.Contains(msg, expected) {
+			t.Errorf("expected stats output to contain %q, got:\n%s", expected, msg)
+		}
+	}
+}

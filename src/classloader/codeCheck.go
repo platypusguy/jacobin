@@ -178,7 +178,7 @@ var CheckTable = [256]BytecodeFunc{
 	decrementStackEntries, // LSUB            0x65
 	decrementStackEntries, // FSUB            0x66
 	decrementStackEntries, // DSUB            0x67
-	decrementStackEntries, // IMUL            0x68
+	checkImul,             // IMUL            0x68
 	decrementStackEntries, // LMUL            0x69
 	decrementStackEntries, // FMUL            0x6A
 	decrementStackEntries, // DMUL            0x6B
@@ -863,6 +863,49 @@ func checkIload3(meth *methData) int {
 	meth.TOS += 1
 	meth.StackOps[meth.TOS] = frames.OpInt
 
+	return 1
+}
+
+// IMUL 0x68 multiply two popped int values and push their product. Note: we do
+// Jacobin-specific bytecode optimizations with instruction rewriting.
+func checkImul(meth *methData) int {
+	if meth.TOS < 1 {
+		errMsg := fmt.Sprintf("%s:\n %s at %d: stack underflow",
+			excNames.JVMexceptionNames[excNames.VerifyError], opcodes.BytecodeNames[meth.Code[meth.PC]], meth.PC)
+		trace.Error(errMsg)
+		return ERROR_OCCURRED
+	}
+
+	if globals.TraceInst || !globals.Ximult { // if tracing or fusion is disabled, no optimization
+		meth.TOS -= 1
+		return 1
+	}
+
+	// Do not rewrite into XIMULT if there aren't two preceding instructions
+	// or if either preceding instruction or the IMUL instruction itself is
+	// the target of a jump.
+	prev1 := meth.Prev1Inst
+	prev2 := meth.Prev2Inst
+	if prev1.pc < 0 || prev2.pc < 0 ||
+		meth.jumpTargets[prev2.pc] || meth.jumpTargets[prev1.pc] ||
+		meth.jumpTargets[meth.PC] {
+		meth.TOS -= 1
+		return 1
+	}
+
+	// Here, we test to see whether the two previous instructions were ILOAD_*s.
+	// If they were, then we rewrite as follows: XIMULT bytecode followed by two
+	// one-byte values indicating which locals to multiply. So XIMULT, 0, 2
+	// computes locals[0] * locals[2].
+	if prev1.opcode >= opcodes.ILOAD_0 && prev1.opcode <= opcodes.ILOAD_3 &&
+		prev2.opcode >= opcodes.ILOAD_0 && prev2.opcode <= opcodes.ILOAD_3 {
+		meth.Code[prev2.pc] = opcodes.XIMULT                 // XIMULT instruction
+		meth.Code[prev1.pc] = prev2.opcode - opcodes.ILOAD_0 // first local index (0-3)
+		meth.Code[meth.PC] = prev1.opcode - opcodes.ILOAD_0  // second local index (0-3)
+		meth.recordFusedInst(opcodes.XIMULT, prev2.pc)
+	}
+
+	meth.TOS -= 1 // we popped 2 locals and pushed 1 product, hence net of -1
 	return 1
 }
 
@@ -1617,7 +1660,7 @@ func CollectJumps(code []byte) ([]JumpEntry, error) {
 			opcodes.GETSTATIC, opcodes.PUTSTATIC, opcodes.GETFIELD, opcodes.PUTFIELD,
 			opcodes.INVOKEVIRTUAL, opcodes.INVOKESPECIAL, opcodes.INVOKESTATIC,
 			opcodes.NEW, opcodes.ANEWARRAY, opcodes.CHECKCAST, opcodes.INSTANCEOF,
-			opcodes.XIADD, opcodes.XISUB, 0xE2, 0xE3: // XIADD, XISUB, XIMUL, XIDIV
+			opcodes.XIADD, opcodes.XISUB, opcodes.XIMULT, 0xE3: // XIADD, XISUB, XIMULT, XIDIV
 			if pc+3 > n {
 				return nil, fmt.Errorf("CollectJumps: truncated 3-byte opcode 0x%02X at PC %d", op, pc)
 			}

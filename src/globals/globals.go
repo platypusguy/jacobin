@@ -126,6 +126,7 @@ var Galt bool // gfunction alternative processing flag -- used strictly for test
 var CacheMeths bool
 var Xiadd bool = true
 var Xisub bool = true
+var Ximult bool = true
 
 // ---- Trace categories
 var TraceClass bool
@@ -157,8 +158,9 @@ var global Globals
 var OnWindows = runtime.GOOS == "windows"
 
 // Optimization trackers
-var XiaddFrequency atomic.Int64 // how many times were XIADD-style optimizations performed
-var XisubFrequency atomic.Int64 // how many times were XISUB-style optimizations performed
+var XiaddFrequency atomic.Int64  // how many times were XIADD-style optimizations performed
+var XisubFrequency atomic.Int64  // how many times were XISUB-style optimizations performed
+var XimultFrequency atomic.Int64 // how many times were XIMULT-style optimizations performed
 
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {
@@ -205,6 +207,8 @@ func InitGlobals(progName string) *Globals {
 	XiaddFrequency.Store(0)
 	Xisub = true
 	XisubFrequency.Store(0)
+	Ximult = true
+	XimultFrequency.Store(0)
 
 	// ----- Tracing flags
 	TraceClass = false

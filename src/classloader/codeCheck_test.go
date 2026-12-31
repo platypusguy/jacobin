@@ -3593,3 +3593,249 @@ func TestPrevInstTracking_AfterFusionWideAndRewrites(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckImul_AllPaths(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
+	savedXimult := globals.Ximult
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
+		globals.Ximult = savedXimult
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.Xisub = true
+	globals.Ximult = true
+	globals.TraceInst = false
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	t.Run("All16LocalPairsFuseToXIMULT", func(t *testing.T) {
+		loads := []byte{opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ILOAD_2, opcodes.ILOAD_3}
+		for i, first := range loads {
+			for j, second := range loads {
+				code := []byte{first, second, opcodes.IMUL, opcodes.IRETURN}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("pair (%d,%d) failed: %v", i, j, err)
+				}
+				if code[0] != opcodes.XIMULT || code[1] != byte(i) || code[2] != byte(j) || code[3] != opcodes.IRETURN {
+					t.Errorf("pair (%d,%d): expected [%02X %02X %02X AC], got % X",
+						i, j, opcodes.XIMULT, i, j, code)
+				}
+			}
+		}
+	})
+
+	t.Run("DisabledByFlags", func(t *testing.T) {
+		// Ximult == false
+		globals.Ximult = false
+		globals.TraceInst = false
+		code := []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.IMUL, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.ILOAD_2 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.IMUL {
+			t.Errorf("expected no fusion when Ximult=false, got % X", code)
+		}
+
+		// TraceInst == true
+		globals.Ximult = true
+		globals.TraceInst = true
+		code = []byte{opcodes.ILOAD_2, opcodes.ILOAD_0, opcodes.IMUL, opcodes.IRETURN}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[0] != opcodes.ILOAD_2 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.IMUL {
+			t.Errorf("expected no fusion when TraceInst=true, got % X", code)
+		}
+
+		globals.TraceInst = false
+	})
+
+	t.Run("StackUnderflowReturnsError", func(t *testing.T) {
+		meth := methData{
+			PC:   0,
+			Code: []byte{opcodes.IMUL},
+			TOS:  0,
+		}
+		var ret int
+		errMsg := captureStderr(func() {
+			ret = checkImul(&meth)
+		})
+		if ret != ERROR_OCCURRED {
+			t.Errorf("expected ERROR_OCCURRED on TOS < 1, got %d", ret)
+		}
+		if !strings.Contains(errMsg, "IMUL at 0: stack underflow") {
+			t.Errorf("expected stack underflow trace, got: %s", errMsg)
+		}
+	})
+
+	t.Run("MalformedBytecodeBlocksFusion", func(t *testing.T) {
+		code := []byte{opcodes.ILOAD_1, opcodes.ILOAD_0, opcodes.IMUL, 0xFF}
+		var err error
+		_ = captureStderr(func() {
+			err = CheckCodeValidity(&code, cp, 5, 4, af, nil)
+		})
+		if err == nil {
+			t.Fatalf("expected error on invalid opcode 0xFF, got nil")
+		}
+		if code[0] != opcodes.ILOAD_1 || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.IMUL {
+			t.Errorf("expected no fusion on malformed bytecode, got % X", code)
+		}
+	})
+
+	t.Run("JumpTargetsOutsideSequence_FusesToXIMULT", func(t *testing.T) {
+		code := []byte{
+			opcodes.ICONST_0,      // 0
+			opcodes.IFEQ, 0x00, 7, // 1..3 -> PC 8 (IRETURN)
+			opcodes.NOP,           // 4
+			opcodes.ILOAD_3,       // 5
+			opcodes.ILOAD_1,       // 6
+			opcodes.IMUL,          // 7
+			opcodes.IRETURN,       // 8
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[5] != opcodes.XIMULT || code[6] != 0x03 || code[7] != 0x01 {
+			t.Errorf("expected XIMULT fusion at PC 5..7, got % X", code[5:8])
+		}
+	})
+
+	t.Run("ForwardJumpTargetsBlockFusion", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			offset byte
+		}{
+			{"FirstLoad_PC4", 3},
+			{"SecondLoad_PC5", 4},
+			{"IMUL_PC6", 5},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := []byte{
+					opcodes.ICONST_0,              // 0
+					opcodes.IFEQ, 0x00, tc.offset, // 1..3
+					opcodes.ILOAD_0,               // 4
+					opcodes.ILOAD_1,               // 5
+					opcodes.IMUL,                  // 6
+					opcodes.IRETURN,               // 7
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[4] != opcodes.ILOAD_0 || code[5] != opcodes.ILOAD_1 || code[6] != opcodes.IMUL {
+					t.Errorf("%s: expected no XIMULT fusion, got % X", tc.name, code[4:7])
+				}
+			})
+		}
+	})
+
+	t.Run("BackwardJumpTargetsBlockFusion", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			offset int16
+		}{
+			{"FirstLoad_PC0", -3},
+			{"SecondLoad_PC1", -2},
+			{"IMUL_PC2", -1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				u := uint16(tc.offset)
+				code := []byte{
+					opcodes.ILOAD_0,                     // 0
+					opcodes.ILOAD_1,                     // 1
+					opcodes.IMUL,                        // 2
+					opcodes.IFNE, byte(u >> 8), byte(u), // 3..5
+					opcodes.IRETURN,                     // 6
+				}
+				if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if code[0] != opcodes.ILOAD_0 || code[1] != opcodes.ILOAD_1 || code[2] != opcodes.IMUL {
+					t.Errorf("%s: expected no XIMULT fusion on backward jump target, got % X", tc.name, code[0:3])
+				}
+			})
+		}
+	})
+
+	t.Run("TableswitchTargetBlocksFusion", func(t *testing.T) {
+		code := []byte{
+			opcodes.ICONST_1,    // 0
+			opcodes.TABLESWITCH, // 1
+			0, 0,                // 2..3 padding
+			0, 0, 0, 22, // 4..7 default -> 23 (IRETURN)
+			0, 0, 0, 1, // 8..11 low=1
+			0, 0, 0, 1, // 12..15 high=1
+			0, 0, 0, 20, // 16..19 case 1 -> 21 (ILOAD_1)
+			opcodes.ILOAD_0, // 20
+			opcodes.ILOAD_1, // 21
+			opcodes.IMUL,    // 22
+			opcodes.IRETURN, // 23
+		}
+		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if code[20] != opcodes.ILOAD_0 || code[21] != opcodes.ILOAD_1 || code[22] != opcodes.IMUL {
+			t.Errorf("expected no XIMULT fusion when TABLESWITCH targets ILOAD_1, got % X", code[20:23])
+		}
+	})
+
+	t.Run("NonMatchingPredecessorsAndEarlyPC", func(t *testing.T) {
+		nonFusing := [][]byte{
+			{opcodes.IMUL},
+			{opcodes.ILOAD_0, opcodes.IMUL},
+			{opcodes.ICONST_1, opcodes.ILOAD_0, opcodes.IMUL, opcodes.IRETURN},
+			{opcodes.ILOAD_0, opcodes.ICONST_1, opcodes.IMUL, opcodes.IRETURN},
+			{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IMUL, opcodes.IRETURN},
+		}
+		for _, orig := range nonFusing {
+			c := append([]byte(nil), orig...)
+			if err := CheckCodeValidity(&c, cp, 5, 4, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed on % X: %v", orig, err)
+			}
+			for i := range orig {
+				if c[i] != orig[i] {
+					t.Errorf("expected % X unchanged, got % X", orig, c)
+					break
+				}
+			}
+		}
+	})
+
+	t.Run("RecordsFusedPrevInstAndCollectJumps3Byte", func(t *testing.T) {
+		meth := methData{
+			PC:          2,
+			Code:        []byte{opcodes.ILOAD_1, opcodes.ILOAD_2, opcodes.IMUL, opcodes.ISTORE_0},
+			TOS:         2,
+			Prev2Inst:   prevInst{opcode: opcodes.ILOAD_1, pc: 0},
+			Prev1Inst:   prevInst{opcode: opcodes.ILOAD_2, pc: 1},
+			jumpTargets: make([]bool, 4),
+		}
+		if ret := checkImul(&meth); ret != 1 {
+			t.Fatalf("checkImul returned %d, want 1", ret)
+		}
+		if !meth.prevUpdated || meth.Prev1Inst != (prevInst{opcode: opcodes.XIMULT, pc: 0}) || meth.Prev2Inst.pc != -1 {
+			t.Errorf("unexpected prev state after XIMULT: prevUpdated=%v Prev1=%+v Prev2=%+v",
+				meth.prevUpdated, meth.Prev1Inst, meth.Prev2Inst)
+		}
+
+		// CollectJumps handles 3-byte XIMULT followed by GOTO back to PC 0
+		code := []byte{
+			opcodes.XIMULT, 1, 2,
+			opcodes.GOTO, 0xFF, 0xFD,
+		}
+		jumps, err := CollectJumps(code)
+		if err != nil {
+			t.Fatalf("CollectJumps failed on XIMULT: %v", err)
+		}
+		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 3, TargetPC: 0}) {
+			t.Errorf("unexpected jumps: %+v", jumps)
+		}
+	})
+}

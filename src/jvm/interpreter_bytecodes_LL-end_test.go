@@ -1798,6 +1798,234 @@ func TestXisub_EndToEndCodeCheckAndInterpretParity(t *testing.T) {
 	}
 }
 
+// XIMULT
+func TestXimult_OpcodeDefinition(t *testing.T) {
+	if opcodes.XIMULT != 0xE2 {
+		t.Fatalf("expected opcodes.XIMULT == 0xE2, got 0x%02X", opcodes.XIMULT)
+	}
+	if int(opcodes.XIMULT) >= len(opcodes.BytecodeNames) || opcodes.BytecodeNames[opcodes.XIMULT] != "XIMULT" {
+		t.Fatalf("expected opcodes.BytecodeNames[0xE2] == \"XIMULT\", got %q", opcodes.BytecodeNames[opcodes.XIMULT])
+	}
+	if DispatchTable[opcodes.XIMULT] == nil {
+		t.Fatalf("expected DispatchTable[opcodes.XIMULT] to be initialized")
+	}
+}
+
+func TestXimult_FastSwitchPath(t *testing.T) {
+	globals.InitGlobals("test")
+	savedTrace := globals.TraceInst
+	savedStats := globals.TraceStats
+	savedFreq := globals.XimultFrequency.Load()
+	defer func() {
+		globals.TraceInst = savedTrace
+		globals.TraceStats = savedStats
+		globals.XimultFrequency.Store(savedFreq)
+	}()
+	globals.TraceInst = false
+	globals.TraceStats = false
+	globals.XimultFrequency.Store(0)
+
+	tests := []struct {
+		name   string
+		locals []int32
+		idx1   byte
+		idx2   byte
+		want   int64
+	}{
+		{"PositiveProduct", []int32{6, 7}, 0, 1, 42},
+		{"NegativeTimesPositive", []int32{-6, 7}, 0, 1, -42},
+		{"NegativeTimesNegative", []int32{-6, -7}, 0, 1, 42},
+		{"MultiplyByZero", []int32{12345, 0}, 0, 1, 0},
+		{"SquareSameLocal", []int32{0, 12, 0, 0}, 1, 1, 144},
+		{"Int32OverflowWrapsToZero", []int32{0x10000, 0x10000}, 0, 1, 0},
+		{"Int32OverflowMaxTimesTwo", []int32{math.MaxInt32, 2}, 0, 1, -2},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fr := frames.CreateFrame(4)
+			fr.ClName = "TestXimult"
+			fr.MethName = tc.name
+			fr.Meth = []byte{opcodes.XIMULT, tc.idx1, tc.idx2}
+			fr.Locals = make([]frames.Operand, len(tc.locals))
+			for i, v := range tc.locals {
+				fr.Locals[i] = frames.SetOpInt(v)
+			}
+
+			fs := frames.CreateFrameStack()
+			_ = frames.PushFrame(fs, fr)
+			interpret(fs)
+
+			if fr.PC != 3 {
+				t.Errorf("expected PC=3, got %d", fr.PC)
+			}
+			if fr.TOS != 0 {
+				t.Fatalf("expected TOS=0, got %d", fr.TOS)
+			}
+			if fr.OpStack[0].Int != tc.want {
+				t.Errorf("expected %d, got %d", tc.want, fr.OpStack[0].Int)
+			}
+			if fr.OpStack[0].Cat != frames.OpInt {
+				t.Errorf("expected Cat=OpInt (%c), got %c", frames.OpInt, fr.OpStack[0].Cat)
+			}
+		})
+	}
+
+	if globals.XimultFrequency.Load() != 0 {
+		t.Errorf("expected XimultFrequency=0 when TraceStats=false, got %d", globals.XimultFrequency.Load())
+	}
+
+	t.Run("ChainedXimultWithTraceStats", func(t *testing.T) {
+		// (locals[3] * locals[1]) + (locals[2] * locals[0]) = (5*4) + (3*2) = 26
+		globals.TraceStats = true
+		globals.XimultFrequency.Store(0)
+
+		fr := frames.CreateFrame(4)
+		fr.ClName = "TestXimult"
+		fr.MethName = "chained"
+		fr.Meth = []byte{
+			opcodes.XIMULT, 3, 1,
+			opcodes.XIMULT, 2, 0,
+			opcodes.IADD,
+		}
+		fr.Locals = []frames.Operand{
+			frames.SetOpInt(2),
+			frames.SetOpInt(4),
+			frames.SetOpInt(3),
+			frames.SetOpInt(5),
+		}
+
+		fs := frames.CreateFrameStack()
+		_ = frames.PushFrame(fs, fr)
+		interpret(fs)
+
+		if fr.PC != 7 || fr.TOS != 0 || fr.OpStack[0].Int != 26 {
+			t.Fatalf("unexpected state: PC=%d TOS=%d top=%d", fr.PC, fr.TOS, fr.OpStack[0].Int)
+		}
+		if globals.XimultFrequency.Load() != 2 {
+			t.Errorf("expected XimultFrequency=2 with TraceStats=true, got %d", globals.XimultFrequency.Load())
+		}
+	})
+}
+
+func TestXimult_TracingAndDispatchTablePath(t *testing.T) {
+	globals.InitGlobals("test")
+	savedTrace := globals.TraceInst
+	savedStats := globals.TraceStats
+	savedFreq := globals.XimultFrequency.Load()
+	defer func() {
+		globals.TraceInst = savedTrace
+		globals.TraceStats = savedStats
+		globals.XimultFrequency.Store(savedFreq)
+	}()
+
+	// Exercise the TraceInst loop -> EmitTraceData + DispatchTable[XIMULT] -> doXimult
+	globals.TraceInst = true
+	globals.TraceStats = true
+	globals.XimultFrequency.Store(0)
+
+	fr := frames.CreateFrame(4)
+	fr.ClName = "TestXimult"
+	fr.MethName = "traced"
+	fr.Meth = []byte{
+		opcodes.XIMULT, 0, 1, // 9 * 8 = 72
+		opcodes.XIMULT, 2, 3, // MaxInt32 * 2 = -2
+	}
+	fr.Locals = []frames.Operand{
+		frames.SetOpInt(9),
+		frames.SetOpInt(8),
+		frames.SetOpInt(math.MaxInt32),
+		frames.SetOpInt(2),
+	}
+
+	fs := frames.CreateFrameStack()
+	_ = frames.PushFrame(fs, fr)
+	interpret(fs)
+
+	if fr.PC != 6 || fr.TOS != 1 {
+		t.Fatalf("expected PC=6 TOS=1, got PC=%d TOS=%d", fr.PC, fr.TOS)
+	}
+	if fr.OpStack[0].Int != 72 || fr.OpStack[0].Cat != frames.OpInt {
+		t.Errorf("OpStack[0]: got (%d, %c), want (72, I)", fr.OpStack[0].Int, fr.OpStack[0].Cat)
+	}
+	if fr.OpStack[1].Int != -2 || fr.OpStack[1].Cat != frames.OpInt {
+		t.Errorf("OpStack[1]: got (%d, %c), want (-2, I)", fr.OpStack[1].Int, fr.OpStack[1].Cat)
+	}
+	if globals.XimultFrequency.Load() != 2 {
+		t.Errorf("expected XimultFrequency=2 with TraceStats=true, got %d", globals.XimultFrequency.Load())
+	}
+
+	// Direct doXimult with TraceStats == false should not increment XimultFrequency
+	globals.TraceStats = false
+	fr2 := frames.CreateFrame(4)
+	fr2.Meth = []byte{opcodes.XIMULT, 1, 0}
+	fr2.Locals = []frames.Operand{frames.SetOpInt(4), frames.SetOpInt(9)}
+	if ret := doXimult(fr2, 0); ret != 3 {
+		t.Fatalf("expected doXimult ret=3, got %d", ret)
+	}
+	if fr2.OpStack[0].Int != 36 || fr2.OpStack[0].Cat != frames.OpInt {
+		t.Errorf("expected (36, I), got (%d, %c)", fr2.OpStack[0].Int, fr2.OpStack[0].Cat)
+	}
+	if globals.XimultFrequency.Load() != 2 {
+		t.Errorf("expected XimultFrequency unchanged (2) with TraceStats=false, got %d", globals.XimultFrequency.Load())
+	}
+}
+
+func TestXimult_EndToEndCodeCheckAndInterpretParity(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXimult := globals.Ximult
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Ximult = savedXimult
+		globals.TraceInst = savedTrace
+	}()
+	globals.TraceInst = false
+
+	origCode := []byte{
+		opcodes.ILOAD_2,
+		opcodes.ILOAD_1,
+		opcodes.IMUL,
+		opcodes.ISTORE_3,
+	}
+	fusedCode := append([]byte(nil), origCode...)
+
+	cp := &classloader.CPool{CpIndex: make([]classloader.CpEntry, 2)}
+	globals.Ximult = true
+	if err := classloader.CheckCodeValidity(&fusedCode, cp, 4, 4, classloader.AccessFlags{}, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+	if fusedCode[0] != opcodes.XIMULT || fusedCode[1] != 2 || fusedCode[2] != 1 {
+		t.Fatalf("expected XIMULT fusion [E2 02 01 ...], got % X", fusedCode)
+	}
+
+	runCode := func(code []byte) *frames.Frame {
+		fr := frames.CreateFrame(4)
+		fr.ClName = "TestXimult"
+		fr.MethName = "e2e"
+		fr.Meth = code
+		fr.Locals = []frames.Operand{
+			frames.SetOpInt(0),
+			frames.SetOpInt(7),
+			frames.SetOpInt(6),
+			frames.SetOpInt(0),
+		}
+		fs := frames.CreateFrameStack()
+		_ = frames.PushFrame(fs, fr)
+		interpret(fs)
+		return fr
+	}
+
+	frOrig := runCode(origCode)
+	frFused := runCode(fusedCode)
+
+	if frFused.Locals[3].Int != 42 || frOrig.Locals[3].Int != 42 {
+		t.Fatalf("expected locals[3]=42, got fused=%d orig=%d", frFused.Locals[3].Int, frOrig.Locals[3].Int)
+	}
+	if frFused.PC != frOrig.PC || frFused.TOS != frOrig.TOS {
+		t.Fatalf("PC/TOS mismatch: fused=(%d,%d) orig=(%d,%d)", frFused.PC, frFused.TOS, frOrig.PC, frOrig.TOS)
+	}
+}
+
 // 31. WIDE
 func TestBcLL_WIDE(t *testing.T) {
 	globals.InitGlobals("test")
