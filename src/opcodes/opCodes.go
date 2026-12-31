@@ -215,6 +215,7 @@ const WIDE = 0xC4
 // Jacobin-specific opcodes
 const XIADD = 0xE0
 const XISUB = 0xE1
+const XIMULT = 0xE2
 
 var BytecodeNames = []string{
 	"NOP",             // 0x00
