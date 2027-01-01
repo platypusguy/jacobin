@@ -1203,6 +1203,14 @@ func interpret(fs *list.List) {
 			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) + int32(locals[meth[pc+2]].Int))
 			opStack[tos].Cat = frames.OpInt
 			pc += 3
+
+			// if the XIADD fuses the ILOAD instruction, then there is an extra
+			// bytecode that must be skipped over. We replace it with a NOP. There
+			// could be two ILOAD instructions in a fused XIADD, so two
+			// possible NOPs. Rather than actually execute a NOP, we just advance
+			// pc past it. Rather than use a loop to count the NOPs, we unroll the
+			// loop and use successive if-statements. This also enables the branch
+			// predictor in the CPU to work more efficiently.
 			if pc < len(meth) && meth[pc] == opcodes.NOP {
 				pc++
 				if pc < len(meth) && meth[pc] == opcodes.NOP {
