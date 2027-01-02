@@ -274,8 +274,8 @@ var DispatchTable = [256]BytecodeFunc{
 	doXiadd,           // 0xE0 // XIADD Jacobin-optimization
 	doXisub,           // 0xE1 // XISUB Jacobin-optimization
 	doXimult,          // 0xE2 // XIMULT Jacobin-optimization
-	invalidBytecode,   // 0xE3
-	invalidBytecode,   // 0xE4
+	doXiaddc,          // 0xE3 // XIADDC Jacobin-optimization
+	doXimultc,         // 0xE4 // XIMULTC Jacobin-optimization
 	invalidBytecode,   // 0xE5
 	invalidBytecode,   // 0xE6
 	invalidBytecode,   // 0xE7
@@ -1257,6 +1257,40 @@ func interpret(fs *list.List) {
 			}
 
 			continue
+		case opcodes.XIADDC: // 0xE3 XIADDC
+			tos++
+			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) + int32(int8(meth[pc+2])))
+			opStack[tos].Cat = frames.OpInt
+			pc += 3
+			if pc < len(meth) && meth[pc] == opcodes.NOP {
+				pc++
+				if pc < len(meth) && meth[pc] == opcodes.NOP {
+					pc++
+				}
+			}
+
+			if globals.TraceStats {
+				globals.XiaddcFrequency.Add(1)
+			}
+
+			continue
+		case opcodes.XIMULTC: // 0xE4 XIMULTC
+			tos++
+			opStack[tos].Int = int64(int32(locals[meth[pc+1]].Int) * int32(int8(meth[pc+2])))
+			opStack[tos].Cat = frames.OpInt
+			pc += 3
+			if pc < len(meth) && meth[pc] == opcodes.NOP {
+				pc++
+				if pc < len(meth) && meth[pc] == opcodes.NOP {
+					pc++
+				}
+			}
+
+			if globals.TraceStats {
+				globals.XimultcFrequency.Add(1)
+			}
+
+			continue
 
 		// ---- Invalid bytecodes ----
 		default:
@@ -2162,12 +2196,12 @@ func doDadd(fr *frames.Frame, _ int64) int {
 	return 1
 }
 
-// Ox64 ISUB subtract subtract TOS-1 from TOS
+// 0x64 ISUB subtract TOS from TOS-1
 // in subtraction: minuend - subtrahend = difference
 func doIsub(fr *frames.Frame, _ int64) int {
-	subtrahend := fr.OpStack[fr.TOS].Int
+	subtrahend := int32(fr.OpStack[fr.TOS].Int)
 	fr.TOS -= 1
-	fr.OpStack[fr.TOS].Int -= subtrahend
+	fr.OpStack[fr.TOS].Int = int64(int32(fr.OpStack[fr.TOS].Int) - subtrahend)
 	return 1
 }
 
@@ -2197,9 +2231,9 @@ func doDsub(fr *frames.Frame, _ int64) int {
 
 // 0x68 IMUL multiply two int32s
 func doImul(fr *frames.Frame, _ int64) int {
-	multiplier := fr.OpStack[fr.TOS].Int
+	multiplier := int32(fr.OpStack[fr.TOS].Int)
 	fr.TOS -= 1
-	fr.OpStack[fr.TOS].Int *= multiplier
+	fr.OpStack[fr.TOS].Int = int64(int32(fr.OpStack[fr.TOS].Int) * multiplier)
 	return 1
 }
 
@@ -4513,6 +4547,50 @@ func doXimult(fr *frames.Frame, _ int64) int {
 	}
 
 	ret := 3 // two locals[] one-byte indexes, + next bytecode
+	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+		ret++
+		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+			ret++
+		}
+	}
+	return ret
+}
+
+// 0xE3 XIADDC Jacobin-optimization of IADD/ISUB with an int8 constant
+func doXiaddc(fr *frames.Frame, _ int64) int {
+	fr.TOS += 1
+	fr.OpStack[fr.TOS].Int = int64(
+		int32(fr.Locals[fr.Meth[fr.PC+1]].Int) +
+			int32(int8(fr.Meth[fr.PC+2])))
+	fr.OpStack[fr.TOS].Cat = frames.OpInt
+
+	if globals.TraceStats {
+		globals.XiaddcFrequency.Add(1)
+	}
+
+	ret := 3 // local index + int8 constant + next bytecode
+	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+		ret++
+		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
+			ret++
+		}
+	}
+	return ret
+}
+
+// 0xE4 XIMULTC Jacobin-optimization of IMUL with an int8 constant
+func doXimultc(fr *frames.Frame, _ int64) int {
+	fr.TOS += 1
+	fr.OpStack[fr.TOS].Int = int64(
+		int32(fr.Locals[fr.Meth[fr.PC+1]].Int) *
+			int32(int8(fr.Meth[fr.PC+2])))
+	fr.OpStack[fr.TOS].Cat = frames.OpInt
+
+	if globals.TraceStats {
+		globals.XimultcFrequency.Add(1)
+	}
+
+	ret := 3 // local index + int8 constant + next bytecode
 	if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {
 		ret++
 		if fr.PC+ret < len(fr.Meth) && fr.Meth[fr.PC+ret] == opcodes.NOP {

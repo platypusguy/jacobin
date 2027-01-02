@@ -2330,6 +2330,250 @@ func TestXiadd_Int32OverflowWrap(t *testing.T) {
 	}
 }
 
+func TestXiaddcAndXimultc_FastSwitchAndDispatchTable(t *testing.T) {
+	globals.InitGlobals("test")
+	savedTrace := globals.TraceInst
+	savedStats := globals.TraceStats
+	savedAddc := globals.XiaddcFrequency.Load()
+	savedMultc := globals.XimultcFrequency.Load()
+	defer func() {
+		globals.TraceInst = savedTrace
+		globals.TraceStats = savedStats
+		globals.XiaddcFrequency.Store(savedAddc)
+		globals.XimultcFrequency.Store(savedMultc)
+	}()
+
+	if opcodes.XIADDC != 0xE3 || opcodes.BytecodeNames[opcodes.XIADDC] != "XIADDC" || DispatchTable[opcodes.XIADDC] == nil {
+		t.Fatalf("XIADDC opcode/name/dispatch not properly initialized")
+	}
+	if opcodes.XIMULTC != 0xE4 || opcodes.BytecodeNames[opcodes.XIMULTC] != "XIMULTC" || DispatchTable[opcodes.XIMULTC] == nil {
+		t.Fatalf("XIMULTC opcode/name/dispatch not properly initialized")
+	}
+
+	cases := []struct {
+		name  string
+		op    byte
+		idx   byte
+		val   int32
+		c     int8
+		want  int64
+		nops  int
+		isMul bool
+	}{
+		{"XIADDC_Pos_0NOP", opcodes.XIADDC, 0, 100, 27, 127, 0, false},
+		{"XIADDC_Neg_1NOP", opcodes.XIADDC, 5, 100, -13, 87, 1, false},
+		{"XIADDC_MinInt8_2NOP", opcodes.XIADDC, 255, 200, -128, 72, 2, false},
+		{"XIADDC_OverflowWrap", opcodes.XIADDC, 4, math.MaxInt32, 1, math.MinInt32, 1, false},
+		{"XIADDC_UnderflowWrap", opcodes.XIADDC, 4, math.MinInt32, -1, math.MaxInt32, 2, false},
+		{"XIADDC_3NOP_CapAt2", opcodes.XIADDC, 1, 10, 5, 15, 3, false},
+		{"XIMULTC_Pos_0NOP", opcodes.XIMULTC, 2, 11, 3, 33, 0, true},
+		{"XIMULTC_Neg_1NOP", opcodes.XIMULTC, 6, 17, -5, -85, 1, true},
+		{"XIMULTC_MinInt8_2NOP", opcodes.XIMULTC, 255, -2, -128, 256, 2, true},
+		{"XIMULTC_Zero_1NOP", opcodes.XIMULTC, 3, 99999, 0, 0, 1, true},
+		{"XIMULTC_OverflowWrap", opcodes.XIMULTC, 4, math.MaxInt32, 2, -2, 0, true},
+		{"XIMULTC_MinInt32TimesNeg1", opcodes.XIMULTC, 4, math.MinInt32, -1, math.MinInt32, 2, true},
+		{"XIMULTC_3NOP_CapAt2", opcodes.XIMULTC, 1, 9, 7, 63, 3, true},
+	}
+
+	for _, traceMode := range []bool{false, true} {
+		modeName := "FastSwitch"
+		if traceMode {
+			modeName = "DispatchTable"
+		}
+		t.Run(modeName, func(t *testing.T) {
+			globals.TraceInst = traceMode
+			globals.TraceStats = true
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					globals.XiaddcFrequency.Store(0)
+					globals.XimultcFrequency.Store(0)
+
+					meth := []byte{tc.op, tc.idx, byte(tc.c)}
+					for i := 0; i < tc.nops; i++ {
+						meth = append(meth, opcodes.NOP)
+					}
+					meth = append(meth, opcodes.ICONST_4)
+
+					fr := frames.CreateFrame(4)
+					fr.ClName = "TestConstFusion"
+					fr.MethName = tc.name
+					fr.Meth = meth
+					fr.Locals = make([]frames.Operand, 256)
+					fr.Locals[tc.idx] = frames.SetOpInt(tc.val)
+
+					fs := frames.CreateFrameStack()
+					_ = frames.PushFrame(fs, fr)
+					interpret(fs)
+
+					if fr.PC != len(meth) || fr.TOS != 1 {
+						t.Fatalf("expected PC=%d TOS=1, got PC=%d TOS=%d", len(meth), fr.PC, fr.TOS)
+					}
+					if fr.OpStack[0].Int != tc.want || fr.OpStack[0].Cat != frames.OpInt {
+						t.Errorf("OpStack[0]: got (%d, %c), want (%d, I)", fr.OpStack[0].Int, fr.OpStack[0].Cat, tc.want)
+					}
+					if fr.OpStack[1].Int != 4 {
+						t.Errorf("following ICONST_4: got %d, want 4", fr.OpStack[1].Int)
+					}
+					if tc.isMul {
+						if globals.XimultcFrequency.Load() != 1 || globals.XiaddcFrequency.Load() != 0 {
+							t.Errorf("unexpected counters: addc=%d multc=%d",
+								globals.XiaddcFrequency.Load(), globals.XimultcFrequency.Load())
+						}
+					} else {
+						if globals.XiaddcFrequency.Load() != 1 || globals.XimultcFrequency.Load() != 0 {
+							t.Errorf("unexpected counters: addc=%d multc=%d",
+								globals.XiaddcFrequency.Load(), globals.XimultcFrequency.Load())
+						}
+					}
+				})
+			}
+		})
+	}
+
+	// Direct doXiaddc / doXimultc return-length check (0, 1, 2, 3 trailing NOPs -> 3, 4, 5, 5)
+	globals.TraceInst = false
+	globals.TraceStats = false
+	for _, fn := range []struct {
+		name string
+		op   byte
+		doFn func(*frames.Frame, int64) int
+	}{
+		{"doXiaddc", opcodes.XIADDC, doXiaddc},
+		{"doXimultc", opcodes.XIMULTC, doXimultc},
+	} {
+		for _, tc := range []struct{ nops, wantRet int }{{0, 3}, {1, 4}, {2, 5}, {3, 5}} {
+			fr := frames.CreateFrame(4)
+			fr.Meth = []byte{fn.op, 4, 7}
+			for i := 0; i < tc.nops; i++ {
+				fr.Meth = append(fr.Meth, opcodes.NOP)
+			}
+			fr.Locals = make([]frames.Operand, 8)
+			fr.Locals[4] = frames.SetOpInt(10)
+			if got := fn.doFn(fr, 0); got != tc.wantRet {
+				t.Errorf("%s with %d NOPs returned %d, want %d", fn.name, tc.nops, got, tc.wantRet)
+			}
+		}
+	}
+}
+
+func TestXiaddcAndXimultc_EndToEndParityWithSlowDoHandlers(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
+	savedXimult := globals.Ximult
+	savedXiaddc := globals.Xiaddc
+	savedXimultc := globals.Ximultc
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
+		globals.Ximult = savedXimult
+		globals.Xiaddc = savedXiaddc
+		globals.Ximultc = savedXimultc
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.Xisub = true
+	globals.Ximult = true
+	globals.Xiaddc = true
+	globals.Ximultc = true
+	globals.TraceInst = false
+
+	// Exercises all constant fusion shapes + reversed commutative order + ISUB sign reversal
+	// + unfused ISUB -128 + unfused (const - local) + overflow wraparound in a 4-iteration loop.
+	origCode := []byte{
+		opcodes.NOP, // 0 (loop target)
+		// 1..3: locals[2] = locals[2] + 5 (3B -> XIADDC 2 5)
+		opcodes.ILOAD_2, opcodes.ICONST_5, opcodes.IADD, opcodes.ISTORE_2, // 1..4
+		// 5..9: locals[4] = locals[4] - 13 (5B -> XIADDC 4 -13 NOP NOP)
+		opcodes.ILOAD, 4, opcodes.BIPUSH, 13, opcodes.ISUB, opcodes.ISTORE, 4, // 5..11
+		// 12..16: locals[5] = 31 * locals[5] (5B reversed -> XIMULTC 5 31 NOP NOP)
+		opcodes.BIPUSH, 31, opcodes.ILOAD, 5, opcodes.IMUL, opcodes.ISTORE, 5, // 12..18
+		// 19..22: locals[6] = locals[6] * 3 (4B -> XIMULTC 6 3 NOP)
+		opcodes.ILOAD, 6, opcodes.ICONST_3, opcodes.IMUL, opcodes.ISTORE, 6, // 19..24
+		// 25..28: locals[7] = locals[7] - (-128) (unfused edge case!)
+		opcodes.ILOAD, 7, opcodes.BIPUSH, 0x80, opcodes.ISUB, opcodes.ISTORE, 7, // 25..31
+		// 32..36: locals[8] = 100 - locals[8] (unfused non-commutative const - local!)
+		opcodes.BIPUSH, 100, opcodes.ILOAD, 8, opcodes.ISUB, opcodes.ISTORE, 8, // 32..38
+		// 39..42: locals[9] = locals[1] - 1 (3B -> XIADDC 1 -1, tests MinInt32 - 1 -> MaxInt32 wrap)
+		opcodes.ILOAD_1, opcodes.ICONST_1, opcodes.ISUB, opcodes.ISTORE, 9, // 39..43
+		// 44..47: locals[1] = locals[1] + (-128) (4B -> XIADDC 1 -128 NOP)
+		opcodes.ILOAD_1, opcodes.BIPUSH, 0x80, opcodes.IADD, opcodes.ISTORE_1, // 44..48
+		// 49..51: locals[3] -= 1
+		opcodes.IINC, 3, 0xFF, // 49..51
+		// 52..55: if locals[3] != 0 goto PC 0 (offset = -53 = 0xFFCB)
+		opcodes.ILOAD_3, opcodes.IFNE, 0xFF, 0xCB, // 52..55
+	}
+
+	fusedCode := append([]byte(nil), origCode...)
+	cp := &classloader.CPool{CpIndex: make([]classloader.CpEntry, 2)}
+	if err := classloader.CheckCodeValidity(&fusedCode, cp, 8, 12, classloader.AccessFlags{}, nil); err != nil {
+		t.Fatalf("CheckCodeValidity failed: %v", err)
+	}
+
+	// Spot-check that expected fusions occurred and edge cases stayed unfused
+	if fusedCode[1] != opcodes.XIADDC || fusedCode[5] != opcodes.XIADDC ||
+		fusedCode[12] != opcodes.XIMULTC || fusedCode[19] != opcodes.XIMULTC ||
+		fusedCode[39] != opcodes.XIADDC || fusedCode[44] != opcodes.XIADDC {
+		t.Fatalf("expected XIADDC/XIMULTC fusions did not all occur: % X", fusedCode)
+	}
+	if fusedCode[25] != opcodes.ILOAD || fusedCode[29] != opcodes.ISUB {
+		t.Fatalf("expected ISUB -128 at PC 25..29 to remain unfused, got % X", fusedCode[25:30])
+	}
+	if fusedCode[32] != opcodes.BIPUSH || fusedCode[36] != opcodes.ISUB {
+		t.Fatalf("expected (100 - local) at PC 32..36 to remain unfused, got % X", fusedCode[32:37])
+	}
+
+	run := func(code []byte, traceInst bool) *frames.Frame {
+		globals.TraceInst = traceInst
+		fr := frames.CreateFrame(8)
+		fr.ClName = "TestConstParity"
+		fr.MethName = "loop"
+		fr.Meth = code
+		fr.Locals = make([]frames.Operand, 12)
+		fr.Locals[1] = frames.SetOpInt(math.MinInt32) // triggers underflow wrap on ISUB 1 and IADD -128
+		fr.Locals[2] = frames.SetOpInt(math.MaxInt32 - 3)
+		fr.Locals[3] = frames.SetOpInt(4) // 4 iterations
+		fr.Locals[4] = frames.SetOpInt(50)
+		fr.Locals[5] = frames.SetOpInt(100000) // triggers int32 overflow on * 31
+		fr.Locals[6] = frames.SetOpInt(-7)
+		fr.Locals[7] = frames.SetOpInt(10)
+		fr.Locals[8] = frames.SetOpInt(35)
+		fs := frames.CreateFrameStack()
+		_ = frames.PushFrame(fs, fr)
+		interpret(fs)
+		return fr
+	}
+
+	// Compare:
+	// 1. Unfused bytecode via slow DispatchTable (doIload/doBipush/doIadd/doIsub/doImul)
+	// 2. Unfused bytecode via fast switch
+	// 3. Fused bytecode via fast switch (XIADDC/XIMULTC)
+	// 4. Fused bytecode via DispatchTable (doXiaddc/doXimultc)
+	frSlowUnfused := run(origCode, true)
+	frFastUnfused := run(origCode, false)
+	frFastFused := run(fusedCode, false)
+	frSlowFused := run(fusedCode, true)
+
+	for _, idx := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9} {
+		want := frSlowUnfused.Locals[idx].Int
+		if frFastUnfused.Locals[idx].Int != want {
+			t.Errorf("locals[%d]: fastUnfused=%d != slowUnfused=%d", idx, frFastUnfused.Locals[idx].Int, want)
+		}
+		if frFastFused.Locals[idx].Int != want {
+			t.Errorf("locals[%d]: fastFused=%d != slowUnfused=%d", idx, frFastFused.Locals[idx].Int, want)
+		}
+		if frSlowFused.Locals[idx].Int != want {
+			t.Errorf("locals[%d]: slowFused=%d != slowUnfused=%d", idx, frSlowFused.Locals[idx].Int, want)
+		}
+	}
+	if frFastFused.PC != frSlowUnfused.PC || frSlowFused.PC != frSlowUnfused.PC {
+		t.Errorf("PC mismatch: fastFused=%d slowFused=%d slowUnfused=%d",
+			frFastFused.PC, frSlowFused.PC, frSlowUnfused.PC)
+	}
+}
+
 // 31. WIDE
 func TestBcLL_WIDE(t *testing.T) {
 	globals.InitGlobals("test")

@@ -746,39 +746,57 @@ func extractIloadIndex(meth *methData, inst prevInst) (byte, bool) {
 	return 0, false
 }
 
+// extractInt8Const returns the signed 8-bit constant and true if inst is a
+// fusible small int constant push (ICONST_M1..ICONST_5 or BIPUSH).
+func extractInt8Const(meth *methData, inst prevInst) (int8, bool) {
+	if inst.pc < 0 {
+		return 0, false
+	}
+	if inst.opcode >= opcodes.ICONST_M1 && inst.opcode <= opcodes.ICONST_5 {
+		return int8(int(inst.opcode) - int(opcodes.ICONST_0)), true
+	}
+	if inst.opcode == opcodes.BIPUSH {
+		if inst.pc+1 >= len(meth.Code) {
+			return 0, false
+		}
+		return int8(meth.Code[inst.pc+1]), true
+	}
+	return 0, false
+}
+
 // tryFuseIntBinOp rewrites two preceding ILOAD_0..3 / ILOAD instructions and
 // the binary int op at meth.PC (IADD, ISUB, or IMUL) into a 3-byte fused
 // instruction [fusedOp, idx1, idx2] starting at Prev2Inst.pc. When either or
 // both loads are 2-byte ILOAD instructions, the original span is 4 or 5 bytes
 // and the trailing 1 or 2 bytes are padded with NOP (0x00) to preserve all
 // subsequent PCs, jump offsets, switch padding, and exception table ranges.
-func tryFuseIntBinOp(meth *methData, fusedOp byte) {
+func tryFuseIntBinOp(meth *methData, fusedOp byte) bool {
 	prev1 := meth.Prev1Inst
 	prev2 := meth.Prev2Inst
 	if prev1.pc < 0 || prev2.pc < 0 {
-		return
+		return false
 	}
 
 	base := prev2.pc
 	span := (meth.PC + 1) - base
 	if span < 3 || span > 5 {
-		return
+		return false
 	}
 
 	for pc := base; pc <= meth.PC; pc++ {
 		if meth.jumpTargets[pc] {
-			return
+			return false
 		}
 	}
 
 	// Read both local indices before mutating any bytes in meth.Code.
 	idx1, ok1 := extractIloadIndex(meth, prev2)
 	if !ok1 {
-		return
+		return false
 	}
 	idx2, ok2 := extractIloadIndex(meth, prev1)
 	if !ok2 {
-		return
+		return false
 	}
 
 	// Write relative to base (prev2.pc) rather than prev1.pc / meth.PC,
@@ -790,19 +808,91 @@ func tryFuseIntBinOp(meth *methData, fusedOp byte) {
 		meth.Code[base+i] = opcodes.NOP
 	}
 	meth.recordFusedInst(fusedOp, base)
+	return true
+}
+
+// tryFuseIntConstOp rewrites a preceding (ILOAD* + int8-const) pair—or
+// (int8-const + ILOAD*) when commutative is true—plus the binary int op at
+// meth.PC into a 3-byte fused instruction [fusedOp, localIdx, byte(constVal)]
+// starting at Prev2Inst.pc, padding any leftover 1–2 bytes with NOP.
+// When negateConst is true (used to fold ISUB into XIADDC), constVal is
+// negated; c == -128 is skipped because +128 does not fit in int8.
+func tryFuseIntConstOp(meth *methData, fusedOp byte, commutative bool, negateConst bool) bool {
+	prev1 := meth.Prev1Inst
+	prev2 := meth.Prev2Inst
+	if prev1.pc < 0 || prev2.pc < 0 {
+		return false
+	}
+
+	base := prev2.pc
+	span := (meth.PC + 1) - base
+	if span < 3 || span > 5 {
+		return false
+	}
+
+	for pc := base; pc <= meth.PC; pc++ {
+		if meth.jumpTargets[pc] {
+			return false
+		}
+	}
+
+	// Read local index and signed 8-bit constant before mutating meth.Code.
+	var localIdx byte
+	var c int8
+
+	if idx, ok := extractIloadIndex(meth, prev2); ok {
+		if val, okC := extractInt8Const(meth, prev1); okC {
+			localIdx = idx
+			c = val
+		} else {
+			return false
+		}
+	} else if commutative {
+		if val, okC := extractInt8Const(meth, prev2); okC {
+			if idx, okL := extractIloadIndex(meth, prev1); okL {
+				localIdx = idx
+				c = val
+			} else {
+				return false
+			}
+		} else {
+			return false
+		}
+	} else {
+		return false
+	}
+
+	if negateConst {
+		if c == math.MinInt8 { // -(-128) = +128 overflows signed int8
+			return false
+		}
+		c = -c
+	}
+
+	meth.Code[base] = fusedOp
+	meth.Code[base+1] = localIdx
+	meth.Code[base+2] = byte(c)
+	for i := 3; i < span; i++ {
+		meth.Code[base+i] = opcodes.NOP
+	}
+	meth.recordFusedInst(fusedOp, base)
+	return true
 }
 
 // IADD 0x60 add the two popped TOS values and push their sum. Note: we do
 // Jacobin-specific bytecode optimizations with instruction rewriting.
 func checkIadd(meth *methData) int {
-	if globals.TraceInst || globals.Xiadd == false { // if we're tracing, then no optimization
-		meth.TOS -= 1
-		return 1
+	if !globals.TraceInst { // if we're tracing, then no optimization
+		fused := false
+		if globals.Xiadd {
+			fused = tryFuseIntBinOp(meth, opcodes.XIADD)
+		}
+		if !fused && globals.Xiaddc {
+			tryFuseIntConstOp(meth, opcodes.XIADDC, true, false)
+		}
 	}
 
-	tryFuseIntBinOp(meth, opcodes.XIADD)
-
-	meth.TOS -= 1 // we popped 2 locals and pushed 1 sum, hence net of -1
+	meth.TOS -= 1 // we popped 2 values and pushed 1 sum, hence net of -1
 	return 1
 }
 
@@ -922,14 +1012,17 @@ func checkImul(meth *methData) int {
 		return ERROR_OCCURRED
 	}
 
-	if globals.TraceInst || !globals.Ximult { // if tracing or fusion is disabled, no optimization
-		meth.TOS -= 1
-		return 1
+	if !globals.TraceInst {
+		fused := false
+		if globals.Ximult {
+			fused = tryFuseIntBinOp(meth, opcodes.XIMULT)
+		}
+		if !fused && globals.Ximultc {
+			tryFuseIntConstOp(meth, opcodes.XIMULTC, true, false)
+		}
 	}
 
-	tryFuseIntBinOp(meth, opcodes.XIMULT)
-
-	meth.TOS -= 1 // we popped 2 locals and pushed 1 product, hence net of -1
+	meth.TOS -= 1 // we popped 2 values and pushed 1 product, hence net of -1
 	return 1
 }
 
@@ -1190,14 +1283,17 @@ func checkIsub(meth *methData) int {
 		return ERROR_OCCURRED
 	}
 
-	if globals.TraceInst || !globals.Xisub { // if tracing or fusion is disabled, no optimization
-		meth.TOS -= 1
-		return 1
+	if !globals.TraceInst {
+		fused := false
+		if globals.Xisub {
+			fused = tryFuseIntBinOp(meth, opcodes.XISUB)
+		}
+		if !fused && globals.Xiaddc {
+			tryFuseIntConstOp(meth, opcodes.XIADDC, false, true)
+		}
 	}
 
-	tryFuseIntBinOp(meth, opcodes.XISUB)
-
-	meth.TOS -= 1 // we popped 2 locals and pushed 1 difference, hence net of -1
+	meth.TOS -= 1 // we popped 2 values and pushed 1 difference, hence net of -1
 	return 1
 }
 
@@ -1657,12 +1753,12 @@ func CollectJumps(code []byte) ([]JumpEntry, error) {
 			}
 			pc += 2
 
-		// 3-byte non-jump instructions (including Jacobin's 0xE0-0xE3 fused instructions)
+		// 3-byte non-jump instructions (including Jacobin's 0xE0-0xE4 fused instructions)
 		case opcodes.SIPUSH, opcodes.LDC_W, opcodes.LDC2_W, opcodes.IINC,
 			opcodes.GETSTATIC, opcodes.PUTSTATIC, opcodes.GETFIELD, opcodes.PUTFIELD,
 			opcodes.INVOKEVIRTUAL, opcodes.INVOKESPECIAL, opcodes.INVOKESTATIC,
 			opcodes.NEW, opcodes.ANEWARRAY, opcodes.CHECKCAST, opcodes.INSTANCEOF,
-			opcodes.XIADD, opcodes.XISUB, opcodes.XIMULT, 0xE3: // XIADD, XISUB, XIMULT, XIDIV
+			opcodes.XIADD, opcodes.XISUB, opcodes.XIMULT, opcodes.XIADDC, opcodes.XIMULTC:
 			if pc+3 > n {
 				return nil, fmt.Errorf("CollectJumps: truncated 3-byte opcode 0x%02X at PC %d", op, pc)
 			}

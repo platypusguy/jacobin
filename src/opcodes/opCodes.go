@@ -216,6 +216,8 @@ const WIDE = 0xC4
 const XIADD = 0xE0
 const XISUB = 0xE1
 const XIMULT = 0xE2
+const XIADDC = 0xE3
+const XIMULTC = 0xE4
 
 var BytecodeNames = []string{
 	"NOP",             // 0x00
@@ -445,4 +447,6 @@ var BytecodeNames = []string{
 	"XIADD",           // 0xE0
 	"XISUB",           // 0xE1
 	"XIMULT",          // 0xE2
+	"XIADDC",          // 0xE3
+	"XIMULTC",         // 0xE4
 }

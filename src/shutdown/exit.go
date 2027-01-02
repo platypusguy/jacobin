@@ -84,6 +84,8 @@ func showStats() {
 	_, _ = fmt.Fprintf(os.Stderr, "XIADD-style optimizations:   %6d\n", globals.XiaddFrequency.Load())
 	_, _ = fmt.Fprintf(os.Stderr, "XISUB-style optimizations:   %6d\n", globals.XisubFrequency.Load())
 	_, _ = fmt.Fprintf(os.Stderr, "XIMULT-style optimizations:  %6d\n", globals.XimultFrequency.Load())
+	_, _ = fmt.Fprintf(os.Stderr, "XIADDC-style optimizations:  %6d\n", globals.XiaddcFrequency.Load())
+	_, _ = fmt.Fprintf(os.Stderr, "XIMULTC-style optimizations: %6d\n", globals.XimultcFrequency.Load())
 
 	// Read full memory statistics
 	var m runtime.MemStats

@@ -127,6 +127,8 @@ var CacheMeths bool
 var Xiadd bool = true
 var Xisub bool = true
 var Ximult bool = true
+var Xiaddc bool = true
+var Ximultc bool = true
 
 // ---- Trace categories
 var TraceClass bool
@@ -158,9 +160,11 @@ var global Globals
 var OnWindows = runtime.GOOS == "windows"
 
 // Optimization trackers
-var XiaddFrequency atomic.Int64  // how many times were XIADD-style optimizations performed
-var XisubFrequency atomic.Int64  // how many times were XISUB-style optimizations performed
-var XimultFrequency atomic.Int64 // how many times were XIMULT-style optimizations performed
+var XiaddFrequency atomic.Int64   // how many times were XIADD-style optimizations performed
+var XisubFrequency atomic.Int64   // how many times were XISUB-style optimizations performed
+var XimultFrequency atomic.Int64  // how many times were XIMULT-style optimizations performed
+var XiaddcFrequency atomic.Int64  // how many times were XIADDC-style optimizations performed
+var XimultcFrequency atomic.Int64 // how many times were XIMULTC-style optimizations performed
 
 // InitGlobals initializes the global values that are known at start-up
 func InitGlobals(progName string) *Globals {

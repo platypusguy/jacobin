@@ -3224,13 +3224,13 @@ func TestCheckIadd_JumpTargetGuard(t *testing.T) {
 	})
 
 	t.Run("OperandByteNotConfusedForLoadAndEarlyPCNoPanic", func(t *testing.T) {
-		// BIPUSH 26 has operand byte 0x1A (same numeric value as ILOAD_0)
-		code := []byte{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN}
+		// SIPUSH 26 has second operand byte 0x1A (same numeric value as ILOAD_0)
+		code := []byte{opcodes.SIPUSH, 0x00, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN}
 		if err := CheckCodeValidity(&code, cp, 5, 4, af, nil); err != nil {
 			t.Fatalf("CheckCodeValidity failed: %v", err)
 		}
-		if code[0] != opcodes.BIPUSH || code[1] != opcodes.ILOAD_0 || code[2] != opcodes.ILOAD_1 || code[3] != opcodes.IADD {
-			t.Errorf("BIPUSH operand byte should not trigger XIADD fusion, got % X", code)
+		if code[0] != opcodes.SIPUSH || code[1] != 0x00 || code[2] != opcodes.ILOAD_0 || code[3] != opcodes.ILOAD_1 || code[4] != opcodes.IADD {
+			t.Errorf("SIPUSH operand byte should not trigger XIADD fusion, got % X", code)
 		}
 
 		// IADD at PC 0 and PC 1 must not panic
@@ -3452,8 +3452,8 @@ func TestCheckIsub_AllPaths(t *testing.T) {
 			{opcodes.ISUB},
 			{opcodes.ILOAD_0, opcodes.ISUB},
 			{opcodes.ICONST_1, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN},
-			{opcodes.ILOAD_0, opcodes.ICONST_1, opcodes.ISUB, opcodes.IRETURN},
-			{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.ILOAD_0, opcodes.SIPUSH, 0x01, 0x00, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.SIPUSH, 0x00, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.ISUB, opcodes.IRETURN},
 		}
 		for _, orig := range nonFusing {
 			c := append([]byte(nil), orig...)
@@ -3790,9 +3790,9 @@ func TestCheckImul_AllPaths(t *testing.T) {
 		nonFusing := [][]byte{
 			{opcodes.IMUL},
 			{opcodes.ILOAD_0, opcodes.IMUL},
-			{opcodes.ICONST_1, opcodes.ILOAD_0, opcodes.IMUL, opcodes.IRETURN},
-			{opcodes.ILOAD_0, opcodes.ICONST_1, opcodes.IMUL, opcodes.IRETURN},
-			{opcodes.BIPUSH, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IMUL, opcodes.IRETURN},
+			{opcodes.ICONST_1, opcodes.ICONST_2, opcodes.IMUL, opcodes.IRETURN},
+			{opcodes.ILOAD_0, opcodes.SIPUSH, 0x01, 0x00, opcodes.IMUL, opcodes.IRETURN},
+			{opcodes.SIPUSH, 0x00, opcodes.ILOAD_0, opcodes.ILOAD_1, opcodes.IMUL, opcodes.IRETURN},
 		}
 		for _, orig := range nonFusing {
 			c := append([]byte(nil), orig...)
@@ -4081,6 +4081,214 @@ func TestFuseIntBinOp_WithILOAD(t *testing.T) {
 			if code[i] != want[i] {
 				t.Fatalf("back-to-back mixed fusions: got % X, want % X", code, want)
 			}
+		}
+	})
+}
+
+func TestFuseIntConstOp_XIADDC_XIMULTC(t *testing.T) {
+	globals.InitGlobals("test")
+	savedXiadd := globals.Xiadd
+	savedXisub := globals.Xisub
+	savedXimult := globals.Ximult
+	savedXiaddc := globals.Xiaddc
+	savedXimultc := globals.Ximultc
+	savedTrace := globals.TraceInst
+	defer func() {
+		globals.Xiadd = savedXiadd
+		globals.Xisub = savedXisub
+		globals.Ximult = savedXimult
+		globals.Xiaddc = savedXiaddc
+		globals.Ximultc = savedXimultc
+		globals.TraceInst = savedTrace
+	}()
+	globals.Xiadd = true
+	globals.Xisub = true
+	globals.Ximult = true
+	globals.Xiaddc = true
+	globals.Ximultc = true
+	globals.TraceInst = false
+
+	cp := createBasicCP()
+	af := AccessFlags{}
+
+	t.Run("IADD_AllConstantShapesAndOrders", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			in        []byte
+			want      []byte
+			maxLocals int
+		}{
+			{"ILOAD_n_ICONST_M1_3B", []byte{opcodes.ILOAD_2, opcodes.ICONST_M1, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 2, 0xFF, opcodes.IRETURN}, 4},
+			{"ILOAD_n_ICONST_5_3B", []byte{opcodes.ILOAD_0, opcodes.ICONST_5, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 0, 5, opcodes.IRETURN}, 4},
+			{"ICONST_3_ILOAD_n_3B", []byte{opcodes.ICONST_3, opcodes.ILOAD_1, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 1, 3, opcodes.IRETURN}, 4},
+			{"ILOAD_n_BIPUSH_pos_4B", []byte{opcodes.ILOAD_3, opcodes.BIPUSH, 127, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 3, 127, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"ILOAD_n_BIPUSH_min_4B", []byte{opcodes.ILOAD_1, opcodes.BIPUSH, 0x80, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 1, 0x80, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"BIPUSH_ILOAD_n_4B", []byte{opcodes.BIPUSH, 42, opcodes.ILOAD_2, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 2, 42, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"ILOAD_ICONST_0_4B", []byte{opcodes.ILOAD, 10, opcodes.ICONST_0, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 10, 0, opcodes.NOP, opcodes.IRETURN}, 12},
+			{"ICONST_M1_ILOAD_4B", []byte{opcodes.ICONST_M1, opcodes.ILOAD, 255, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 255, 0xFF, opcodes.NOP, opcodes.IRETURN}, 256},
+			{"ILOAD_BIPUSH_5B", []byte{opcodes.ILOAD, 7, opcodes.BIPUSH, 0xF3, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 7, 0xF3, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 10},
+			{"BIPUSH_ILOAD_5B", []byte{opcodes.BIPUSH, 101, opcodes.ILOAD, 14, opcodes.IADD, opcodes.IRETURN}, []byte{opcodes.XIADDC, 14, 101, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 16},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := append([]byte(nil), tc.in...)
+				if err := CheckCodeValidity(&code, cp, 6, tc.maxLocals, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				if len(code) != len(tc.want) {
+					t.Fatalf("len mismatch: got %d want %d", len(code), len(tc.want))
+				}
+				for i := range tc.want {
+					if code[i] != tc.want[i] {
+						t.Fatalf("got % X, want % X", code, tc.want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("ISUB_SignReversalIntoXIADDC", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			in        []byte
+			want      []byte
+			maxLocals int
+		}{
+			{"ILOAD_n_ICONST_1_3B", []byte{opcodes.ILOAD_2, opcodes.ICONST_1, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 2, 0xFF, opcodes.IRETURN}, 4},
+			{"ILOAD_n_ICONST_M1_3B", []byte{opcodes.ILOAD_2, opcodes.ICONST_M1, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 2, 1, opcodes.IRETURN}, 4},
+			{"ILOAD_n_ICONST_0_3B", []byte{opcodes.ILOAD_1, opcodes.ICONST_0, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 1, 0, opcodes.IRETURN}, 4},
+			{"ILOAD_n_BIPUSH_13_4B", []byte{opcodes.ILOAD_3, opcodes.BIPUSH, 13, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 3, 0xF3, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"ILOAD_ICONST_5_4B", []byte{opcodes.ILOAD, 6, opcodes.ICONST_5, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 6, 0xFB, opcodes.NOP, opcodes.IRETURN}, 8},
+			{"ILOAD_BIPUSH_127_5B", []byte{opcodes.ILOAD, 8, opcodes.BIPUSH, 127, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 8, 0x81, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 10},
+			{"ILOAD_BIPUSH_neg127_5B", []byte{opcodes.ILOAD, 8, opcodes.BIPUSH, 0x81, opcodes.ISUB, opcodes.IRETURN}, []byte{opcodes.XIADDC, 8, 127, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 10},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := append([]byte(nil), tc.in...)
+				if err := CheckCodeValidity(&code, cp, 6, tc.maxLocals, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				for i := range tc.want {
+					if code[i] != tc.want[i] {
+						t.Fatalf("got % X, want % X", code, tc.want)
+					}
+				}
+			})
+		}
+
+		// ISUB with BIPUSH -128 (0x80) and reversed const - local must NOT fuse
+		nonFusing := [][]byte{
+			{opcodes.ILOAD_1, opcodes.BIPUSH, 0x80, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.ILOAD, 5, opcodes.BIPUSH, 0x80, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.ICONST_1, opcodes.ILOAD_0, opcodes.ISUB, opcodes.IRETURN},
+			{opcodes.BIPUSH, 10, opcodes.ILOAD, 5, opcodes.ISUB, opcodes.IRETURN},
+		}
+		for _, orig := range nonFusing {
+			code := append([]byte(nil), orig...)
+			if err := CheckCodeValidity(&code, cp, 6, 10, af, nil); err != nil {
+				t.Fatalf("CheckCodeValidity failed on % X: %v", orig, err)
+			}
+			for i := range orig {
+				if code[i] != orig[i] {
+					t.Fatalf("expected % X unchanged, got % X", orig, code)
+				}
+			}
+		}
+	})
+
+	t.Run("IMUL_AllConstantShapesAndOrders", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			in        []byte
+			want      []byte
+			maxLocals int
+		}{
+			{"ILOAD_n_ICONST_2_3B", []byte{opcodes.ILOAD_2, opcodes.ICONST_2, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 2, 2, opcodes.IRETURN}, 4},
+			{"ICONST_M1_ILOAD_n_3B", []byte{opcodes.ICONST_M1, opcodes.ILOAD_3, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 3, 0xFF, opcodes.IRETURN}, 4},
+			{"ILOAD_n_BIPUSH_17_4B", []byte{opcodes.ILOAD_2, opcodes.BIPUSH, 17, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 2, 17, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"BIPUSH_31_ILOAD_n_4B", []byte{opcodes.BIPUSH, 31, opcodes.ILOAD_1, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 1, 31, opcodes.NOP, opcodes.IRETURN}, 4},
+			{"ILOAD_ICONST_3_4B", []byte{opcodes.ILOAD, 4, opcodes.ICONST_3, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 4, 3, opcodes.NOP, opcodes.IRETURN}, 6},
+			{"ICONST_5_ILOAD_4B", []byte{opcodes.ICONST_5, opcodes.ILOAD, 9, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 9, 5, opcodes.NOP, opcodes.IRETURN}, 10},
+			{"ILOAD_BIPUSH_min_5B", []byte{opcodes.ILOAD, 5, opcodes.BIPUSH, 0x80, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 5, 0x80, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 8},
+			{"BIPUSH_31_ILOAD_5B", []byte{opcodes.BIPUSH, 31, opcodes.ILOAD, 12, opcodes.IMUL, opcodes.IRETURN}, []byte{opcodes.XIMULTC, 12, 31, opcodes.NOP, opcodes.NOP, opcodes.IRETURN}, 16},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code := append([]byte(nil), tc.in...)
+				if err := CheckCodeValidity(&code, cp, 6, tc.maxLocals, af, nil); err != nil {
+					t.Fatalf("CheckCodeValidity failed: %v", err)
+				}
+				for i := range tc.want {
+					if code[i] != tc.want[i] {
+						t.Fatalf("got % X, want % X", code, tc.want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("FlagsAndJumpTargetsAndCollectJumps", func(t *testing.T) {
+		// Independent flags: Xiadd=false does not block Xiaddc, and Xiaddc=false blocks XIADDC
+		globals.Xiadd = false
+		globals.Xisub = false
+		globals.Xiaddc = true
+		c1 := []byte{opcodes.ILOAD_1, opcodes.BIPUSH, 7, opcodes.IADD, opcodes.IRETURN}
+		if err := CheckCodeValidity(&c1, cp, 6, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if c1[0] != opcodes.XIADDC || c1[1] != 1 || c1[2] != 7 || c1[3] != opcodes.NOP {
+			t.Fatalf("expected XIADDC when Xiadd=false and Xiaddc=true, got % X", c1)
+		}
+
+		globals.Xiaddc = false
+		globals.Ximultc = false
+		c2 := []byte{opcodes.ILOAD_1, opcodes.BIPUSH, 7, opcodes.ISUB, opcodes.IRETURN}
+		c3 := []byte{opcodes.ILOAD_1, opcodes.ICONST_3, opcodes.IMUL, opcodes.IRETURN}
+		if err := CheckCodeValidity(&c2, cp, 6, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if err := CheckCodeValidity(&c3, cp, 6, 4, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		if c2[0] != opcodes.ILOAD_1 || c3[0] != opcodes.ILOAD_1 {
+			t.Fatalf("expected no const fusion when flags false, got % X / % X", c2, c3)
+		}
+		globals.Xiadd = true
+		globals.Xisub = true
+		globals.Xiaddc = true
+		globals.Ximultc = true
+
+		// Jump targeting middle BIPUSH blocks fusion
+		guarded := []byte{
+			opcodes.ICONST_0,
+			opcodes.IFEQ, 0x00, 5, // 1 + 5 = 6 (BIPUSH)
+			opcodes.ILOAD, 5, // 4..5
+			opcodes.BIPUSH, 13, // 6..7
+			opcodes.ISUB,    // 8
+			opcodes.IRETURN, // 9
+		}
+		orig := append([]byte(nil), guarded...)
+		if err := CheckCodeValidity(&guarded, cp, 6, 8, af, nil); err != nil {
+			t.Fatalf("CheckCodeValidity failed: %v", err)
+		}
+		for i := range orig {
+			if guarded[i] != orig[i] {
+				t.Fatalf("jump target should block const fusion, got % X", guarded)
+			}
+		}
+
+		// CollectJumps parses 3-byte XIADDC and XIMULTC + trailing NOPs + GOTO
+		fused := []byte{
+			opcodes.XIADDC, 4, 0xF3, opcodes.NOP, opcodes.NOP, // 0..4
+			opcodes.XIMULTC, 5, 3, opcodes.NOP, // 5..8
+			opcodes.GOTO, 0xFF, 0xF7, // 9..11 -> 9 - 9 = 0
+		}
+		jumps, err := CollectJumps(fused)
+		if err != nil {
+			t.Fatalf("CollectJumps failed on XIADDC/XIMULTC: %v", err)
+		}
+		if len(jumps) != 1 || jumps[0] != (JumpEntry{JumpPC: 9, TargetPC: 0}) {
+			t.Fatalf("unexpected jumps: %+v", jumps)
 		}
 	})
 }

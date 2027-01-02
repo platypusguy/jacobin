@@ -114,6 +114,8 @@ func TestShowStatsIncludesOptimizationCounters(t *testing.T) {
 	globals.XiaddFrequency.Store(3)
 	globals.XisubFrequency.Store(5)
 	globals.XimultFrequency.Store(7)
+	globals.XiaddcFrequency.Store(11)
+	globals.XimultcFrequency.Store(13)
 
 	normalStderr := os.Stderr
 	r, w, _ := os.Pipe()
@@ -130,6 +132,8 @@ func TestShowStatsIncludesOptimizationCounters(t *testing.T) {
 		"XIADD-style optimizations:",
 		"XISUB-style optimizations:",
 		"XIMULT-style optimizations:",
+		"XIADDC-style optimizations:",
+		"XIMULTC-style optimizations:",
 	} {
 		if !strings.Contains(msg, expected) {
 			t.Errorf("expected stats output to contain %q, got:\n%s", expected, msg)
